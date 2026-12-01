@@ -4,14 +4,17 @@ using System.Security.Cryptography.X509Certificates;
 namespace DeviceMaster.Core.Updating;
 
 /// <summary>
-/// Authenticode check for downloaded installers: only ever run a setup the owner signed (SecurityStack #41).
+/// Authenticode check for downloaded installers: only ever run a setup the owner signed (#133, SecurityStack #41).
 /// Releases are signed with the owner's Certum open-source certificate (#123). The auto-updater runs the
 /// downloaded setup silently, elevated when DeviceMaster runs via its admin task, so a release published with
 /// a stolen GitHub token would otherwise reach every user. A file passes only if Windows accepts its signature
 /// (valid, chains to a trusted root, revocation checked when reachable) AND the signer is the owner's certificate:
-/// full identity (CN, O, L, S, C) pinned, issued by a Certum CA, chaining to Certum's own root. Pinned by identity,
-/// not thumbprint, so the Nov 2027 renewal keeps working while the details stay the same; if they change, ship the
-/// new values in a release signed with the old certificate first.
+/// full identity (CN, O, L, S, C, each exactly once) pinned, issued by a Certum CA. Pinned by identity, not
+/// thumbprint, so the Nov 2027 renewal keeps working while the details stay the same; if they change, ship the new
+/// values in a release signed with the old certificate first.
+/// Accepted risk: if Certum's revocation server is unreachable the file is re-checked WITHOUT revocation (otherwise
+/// any proxy would stall updates forever); that only matters if the owner's cloud-held key were stolen AND revoked
+/// AND the attacker controlled the network. The skipped check is reported in <c>reason</c> on success too.
 /// </summary>
 public static class Signing
 {
@@ -21,35 +24,51 @@ public static class Signing
     public const string OwnerS = "New South Wales";
     public const string OwnerC = "AU";
     public const string IssuerPrefix = "Certum ";
-    public const string RootPrefix = "Certum Trusted Network CA";
 
     private const int CryptENoRevocationCheck = unchecked((int)0x80092012);
     private const int CryptERevocationOffline = unchecked((int)0x80092013);
+    private const int CertERevocationFailure = unchecked((int)0x800B010E);
+
+    /// <summary>WinVerifyTrust results that are a property of the file, not the network: retrying won't help.</summary>
+    private static readonly int[] DefiniteFailures =
+    [
+        unchecked((int)0x800B0100), // TRUST_E_NOSIGNATURE
+        unchecked((int)0x80096010), // TRUST_E_BAD_DIGEST (modified after signing)
+        unchecked((int)0x800B010C), // CERT_E_REVOKED
+        unchecked((int)0x800B0111), // TRUST_E_EXPLICIT_DISTRUST
+    ];
 
     /// <summary>The signer pin on its own (pure, for tests).</summary>
-    public static bool IsOwnerCert(string? cn, string? o, string? l, string? st, string? c, string? issuerCN, string? rootCN) =>
+    public static bool IsOwnerCert(string? cn, string? o, string? l, string? st, string? c, string? issuerCN) =>
         cn == OwnerCN && o == OwnerO && l == OwnerL && st == OwnerS && c == OwnerC
-        && issuerCN is not null && issuerCN.StartsWith(IssuerPrefix, StringComparison.Ordinal)
-        && rootCN is not null && rootCN.StartsWith(RootPrefix, StringComparison.Ordinal);
+        && issuerCN is not null && issuerCN.StartsWith(IssuerPrefix, StringComparison.Ordinal);
 
-    /// <summary>One attribute of an X.500 name ("CN=a, O=b, L=c"); our values never contain commas or quotes.</summary>
-    public static string? Rdn(string? dn, string key)
+    /// <summary>The value of an attribute (by OID) that appears exactly once in the name; null if missing or
+    /// repeated, so a second L= or O= can't smuggle in a different value.</summary>
+    public static string? UniqueRdn(X500DistinguishedName name, string oid)
     {
-        if (dn is null) return null;
-        foreach (var part in dn.Split(','))
+        string? found = null;
+        var count = 0;
+        foreach (var rdn in name.EnumerateRelativeDistinguishedNames())
         {
-            var t = part.Trim();
-            if (t.StartsWith(key + "=", StringComparison.Ordinal)) return t[(key.Length + 1)..];
+            if (rdn.HasMultipleElements) return null; // multi-valued RDNs aren't used by Certum; refuse ambiguity
+            if (rdn.GetSingleElementType().Value == oid)
+            {
+                found = rdn.GetSingleElementValue();
+                count++;
+            }
         }
 
-        return null;
+        return count == 1 ? found : null;
     }
 
-    /// <summary>True only if <paramref name="path"/> is validly signed by the owner; otherwise a reason.
-    /// May block on the network (revocation lookups): never call it on the UI thread.</summary>
-    public static bool VerifyOwnerSigned(string path, out string reason)
+    /// <summary>True only if <paramref name="path"/> is validly signed by the owner. On failure, <paramref name="definite"/>
+    /// says the file itself is bad (wrong signer, tampered, unsigned, revoked: don't retry this release) rather than a
+    /// network or chain problem worth retrying. May block on the network: never call it on the UI thread.</summary>
+    public static bool VerifyOwnerSigned(string path, out string reason, out bool definite)
     {
         reason = "";
+        definite = false;
         if (!File.Exists(path))
         {
             reason = "the file is missing";
@@ -63,17 +82,16 @@ public static class Signing
         }
 
         var rc = VerifyTrust(path, revocation: true);
-        if (rc is CryptERevocationOffline or CryptENoRevocationCheck)
+        if (rc is CryptERevocationOffline or CryptENoRevocationCheck or CertERevocationFailure)
         {
-            // Certum's revocation server unreachable (proxy, captive portal): signature + signer pin still decide;
-            // only "has the certificate been revoked" is skipped - otherwise updates would stall forever
-            rc = VerifyTrust(path, revocation: false);
+            rc = VerifyTrust(path, revocation: false); // see "Accepted risk" above
             if (rc == 0) reason = "revocation check skipped (server unreachable)";
         }
 
         if (rc != 0)
         {
             reason = $"Windows rejected its signature (0x{rc:X8})";
+            definite = Array.IndexOf(DefiniteFailures, rc) >= 0;
             return false;
         }
 
@@ -82,26 +100,15 @@ public static class Signing
 #pragma warning disable SYSLIB0057 // reading the Authenticode signer of a PE file has no non-obsolete equivalent
             using var signer = new X509Certificate2(X509Certificate.CreateFromSignedFile(path));
 #pragma warning restore SYSLIB0057
-            string? root = null;
-            using (var chain = new X509Chain())
-            {
-                chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck; // WinVerifyTrust made the trust decision
-                chain.Build(signer);
-                if (chain.ChainElements.Count > 0)
-                {
-                    root = chain.ChainElements[^1].Certificate.GetNameInfo(X509NameType.SimpleName, forIssuer: false);
-                }
-            }
-
-            var cn = signer.GetNameInfo(X509NameType.SimpleName, forIssuer: false);
-            var subject = signer.Subject;
-            if (IsOwnerCert(cn, Rdn(subject, "O"), Rdn(subject, "L"), Rdn(subject, "S"), Rdn(subject, "C"),
-                    signer.GetNameInfo(X509NameType.SimpleName, forIssuer: true), root))
+            var n = signer.SubjectName;
+            if (IsOwnerCert(UniqueRdn(n, "2.5.4.3"), UniqueRdn(n, "2.5.4.10"), UniqueRdn(n, "2.5.4.7"),
+                    UniqueRdn(n, "2.5.4.8"), UniqueRdn(n, "2.5.4.6"), signer.GetNameInfo(X509NameType.SimpleName, forIssuer: true)))
             {
                 return true;
             }
 
-            reason = $"it is signed by \"{cn}\", not DeviceMaster's publisher";
+            reason = $"it is signed by \"{signer.GetNameInfo(X509NameType.SimpleName, forIssuer: false)}\", not DeviceMaster's publisher";
+            definite = true;
             return false;
         }
         catch (Exception ex)

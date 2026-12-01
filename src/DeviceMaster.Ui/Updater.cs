@@ -92,6 +92,12 @@ public static class Updater
     /// (the file wasn't signed by the owner); empty for network failures.</summary>
     public static string LastDownloadError { get; private set; } = "";
 
+    /// <summary>The last failure was about the file itself (wrong signer, tampered...): don't retry this release.</summary>
+    public static bool LastDownloadDefinite { get; private set; }
+
+    /// <summary>A note from the last successful signature check (empty when nothing was skipped).</summary>
+    public static string LastVerifyNote { get; private set; } = "";
+
     /// <summary>A release whose setup failed the signature check this session: not auto-downloaded again.</summary>
     public static string? BlockedTag { get; set; }
 
@@ -106,6 +112,8 @@ public static class Updater
     public static async Task<string?> DownloadInstallerAsync(string url)
     {
         LastDownloadError = "";
+        LastDownloadDefinite = false;
+        LastVerifyNote = "";
         string? path = null;
         try
         {
@@ -131,13 +139,15 @@ public static class Updater
         }
 
         // WinVerifyTrust can block on the network (revocation lookups): keep it off the UI thread
-        var (ok, reason) = await Task.Run(() => (Signing.VerifyOwnerSigned(path, out var why), why));
+        var (ok, reason, definite) = await Task.Run(() => (Signing.VerifyOwnerSigned(path, out var why, out var def), why, def));
         if (ok)
         {
+            LastVerifyNote = reason; // e.g. "revocation check skipped" - logged by the caller
             return path;
         }
 
         LastDownloadError = reason;
+        LastDownloadDefinite = definite;
         TryDelete(path);
         return null;
     }
