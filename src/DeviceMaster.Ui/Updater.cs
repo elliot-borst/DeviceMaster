@@ -92,6 +92,9 @@ public static class Updater
     /// (the file wasn't signed by the owner); empty for network failures.</summary>
     public static string LastDownloadError { get; private set; } = "";
 
+    /// <summary>A release whose setup failed the signature check this session: not auto-downloaded again.</summary>
+    public static string? BlockedTag { get; set; }
+
     /// <summary>Where installers are downloaded. Elevated, the setup runs as admin, so it goes to an admin-only
     /// folder that no user-level process can swap it in; otherwise %TEMP%.</summary>
     public static string UpdateDir => ElevationBroker.IsElevated
@@ -127,7 +130,9 @@ public static class Updater
             return null;
         }
 
-        if (Signing.VerifyOwnerSigned(path, out var reason))
+        // WinVerifyTrust can block on the network (revocation lookups): keep it off the UI thread
+        var (ok, reason) = await Task.Run(() => (Signing.VerifyOwnerSigned(path, out var why), why));
+        if (ok)
         {
             return path;
         }

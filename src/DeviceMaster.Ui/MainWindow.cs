@@ -2360,6 +2360,11 @@ public sealed class MainWindow : Window
             return;
         }
 
+        if (auto && _pendingUpdate.Tag == Updater.BlockedTag)
+        {
+            return; // already failed its signature check this session: don't re-download it every check
+        }
+
         _downloading = true;
         var installerPath = await Updater.DownloadInstallerAsync(setupUrl);
         if (installerPath is null && Updater.LastDownloadError.Length > 0)
@@ -2367,8 +2372,9 @@ public sealed class MainWindow : Window
             // downloaded fine but NOT signed by the owner: never run it, and don't open the releases page either
             // (it may offer the same file). Retried at the next check.
             _downloading = false;
+            Updater.BlockedTag = _pendingUpdate.Tag;
             LogLine($"auto-update: {_pendingUpdate.Tag} blocked: {Updater.LastDownloadError}");
-            _checkLabel.Text = $"⚠  Update {_pendingUpdate.Tag} blocked: not signed by DeviceMaster's publisher";
+            _checkLabel.Text = $"⚠  Update {_pendingUpdate.Tag} blocked: {Updater.LastDownloadError}";
             await Task.Delay(auto ? 0 : 5000);
             RestoreCheckButton();
             return;
@@ -2394,11 +2400,16 @@ public sealed class MainWindow : Window
 
         _downloading = false;
         _checkLabel.Text = $"↻  Installing {_pendingUpdate.Tag}…";
-        if (!Signing.VerifyOwnerSigned(installerPath, out var why)) // re-check right before running it
+        // re-check right before running it, off the UI thread (WinVerifyTrust can block on the network)
+        var path = installerPath;
+        var (signedOk, why) = await Task.Run(() => (Signing.VerifyOwnerSigned(path, out var r), r));
+        if (!signedOk)
         {
-            _downloading = false;
+            Updater.BlockedTag = _pendingUpdate.Tag;
             LogLine($"auto-update: {_pendingUpdate.Tag} blocked: {why}");
             try { System.IO.File.Delete(installerPath); } catch { /* best effort */ }
+            _checkLabel.Text = $"⚠  Update {_pendingUpdate.Tag} blocked: {why}";
+            await Task.Delay(auto ? 0 : 5000);
             RestoreCheckButton();
             return;
         }

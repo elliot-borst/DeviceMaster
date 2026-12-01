@@ -4,16 +4,36 @@ namespace DeviceMaster.Core.Tests;
 
 public class SigningTests
 {
+    private const string Cn = "Open Source Developer Elliot Borst", O = "Open Source Developer", L = "Wollongong",
+        St = "New South Wales", C = "AU", Iss = "Certum Code Signing 2021 CA", Root = "Certum Trusted Network CA 2";
+
+    [Fact]
+    public void OwnerCertFromCertumIsAccepted() => Assert.True(Signing.IsOwnerCert(Cn, O, L, St, C, Iss, Root));
+
+    [Fact]
+    public void RenewedCertumCaAndRootStillAccepted() =>
+        Assert.True(Signing.IsOwnerCert(Cn, O, L, St, C, "Certum Code Signing 2027 CA", "Certum Trusted Network CA 3"));
+
     [Theory]
-    [InlineData("Open Source Developer Elliot Borst", "Certum Code Signing 2021 CA", true)]
-    [InlineData("Open Source Developer Elliot Borst", "Certum Code Signing 2027 CA", true)] // renewal, new CA name
-    [InlineData("Open Source Developer Elliot Borst ", "Certum Code Signing 2021 CA", false)] // near-miss CN
-    [InlineData("open source developer elliot borst", "Certum Code Signing 2021 CA", false)] // case-sensitive
-    [InlineData("Open Source Developer Elliot Borst", "Evil CA", false)] // owner's name from another CA
-    [InlineData("Someone Else", "Certum Code Signing 2021 CA", false)] // another Certum customer
-    [InlineData(null, null, false)]
-    public void OwnerCertPin(string? subject, string? issuer, bool expected) =>
-        Assert.Equal(expected, Signing.IsOwnerCert(subject, issuer));
+    [InlineData(Cn + " ", O, L, St, C, Iss, Root)] // near-miss CN
+    [InlineData("open source developer elliot borst", O, L, St, C, Iss, Root)] // case-sensitive
+    [InlineData(Cn, O, "Sydney", St, C, Iss, Root)] // a namesake elsewhere
+    [InlineData(Cn, "Some Company", L, St, C, Iss, Root)] // other organisation
+    [InlineData(Cn, O, L, St, C, "Evil CA", Root)] // owner identity from another CA
+    [InlineData(Cn, O, L, St, C, Iss, "Evil Root")] // chain to a non-Certum root
+    [InlineData("Someone Else", O, L, St, C, Iss, Root)]
+    [InlineData(null, null, null, null, null, null, null)]
+    public void EverythingElseIsRejected(string? cn, string? o, string? l, string? st, string? c, string? iss, string? root) =>
+        Assert.False(Signing.IsOwnerCert(cn, o, l, st, c, iss, root));
+
+    [Fact]
+    public void RdnReadsAttributes()
+    {
+        const string dn = "CN=Open Source Developer Elliot Borst, O=Open Source Developer, L=Wollongong, S=New South Wales, C=AU";
+        Assert.Equal("Wollongong", Signing.Rdn(dn, "L"));
+        Assert.Equal("AU", Signing.Rdn(dn, "C"));
+        Assert.Null(Signing.Rdn("CN=x, O=y", "L"));
+    }
 
     [Fact]
     public void UnsignedFileIsRejectedWithAReason()
