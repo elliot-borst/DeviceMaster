@@ -88,23 +88,59 @@ public static class Updater
         }
     }
 
-    /// <summary>Downloads the setup exe to a temp file; returns its path or null on failure.</summary>
+    /// <summary>Why the last <see cref="DownloadInstallerAsync"/> returned null after a successful download
+    /// (the file wasn't signed by the owner); empty for network failures.</summary>
+    public static string LastDownloadError { get; private set; } = "";
+
+    /// <summary>Where installers are downloaded. Elevated, the setup runs as admin, so it goes to an admin-only
+    /// folder that no user-level process can swap it in; otherwise %TEMP%.</summary>
+    public static string UpdateDir => ElevationBroker.IsElevated
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DeviceMaster", "updates")
+        : Path.GetTempPath();
+
+    /// <summary>Downloads the setup exe and checks it is signed by the owner (<see cref="Signing"/>);
+    /// returns its path, or null on failure.</summary>
     public static async Task<string?> DownloadInstallerAsync(string url)
     {
+        LastDownloadError = "";
+        string? path = null;
         try
         {
-            var path = Path.Combine(Path.GetTempPath(),
-                $"DeviceMaster-Setup-{Guid.NewGuid().ToString("N")[..8]}.exe");
+            var dir = UpdateDir;
+            Directory.CreateDirectory(dir);
+            foreach (var old in Directory.GetFiles(dir, "DeviceMaster-Setup-*.exe"))
+            {
+                try { File.Delete(old); } catch { /* still running or locked: next time */ }
+            }
+
+            path = Path.Combine(dir, $"DeviceMaster-Setup-{Guid.NewGuid().ToString("N")[..8]}.exe");
             using var response = await DownloadHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
             response.EnsureSuccessStatusCode();
-            await using var file = File.Create(path);
-            await response.Content.CopyToAsync(file);
-            return path;
+            await using (var file = File.Create(path))
+            {
+                await response.Content.CopyToAsync(file);
+            }
         }
         catch
         {
+            TryDelete(path);
             return null;
         }
+
+        if (Signing.VerifyOwnerSigned(path, out var reason))
+        {
+            return path;
+        }
+
+        LastDownloadError = reason;
+        TryDelete(path);
+        return null;
+    }
+
+    private static void TryDelete(string? path)
+    {
+        if (path is null) return;
+        try { File.Delete(path); } catch { /* best effort */ }
     }
 
     private static HttpClient CreateClient(TimeSpan timeout)

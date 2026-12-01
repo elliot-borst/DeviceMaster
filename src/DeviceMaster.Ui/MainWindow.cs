@@ -2362,6 +2362,18 @@ public sealed class MainWindow : Window
 
         _downloading = true;
         var installerPath = await Updater.DownloadInstallerAsync(setupUrl);
+        if (installerPath is null && Updater.LastDownloadError.Length > 0)
+        {
+            // downloaded fine but NOT signed by the owner: never run it, and don't open the releases page either
+            // (it may offer the same file). Retried at the next check.
+            _downloading = false;
+            LogLine($"auto-update: {_pendingUpdate.Tag} blocked: {Updater.LastDownloadError}");
+            _checkLabel.Text = $"⚠  Update {_pendingUpdate.Tag} blocked: not signed by DeviceMaster's publisher";
+            await Task.Delay(auto ? 0 : 5000);
+            RestoreCheckButton();
+            return;
+        }
+
         if (installerPath is null)
         {
             _downloading = false;
@@ -2382,6 +2394,15 @@ public sealed class MainWindow : Window
 
         _downloading = false;
         _checkLabel.Text = $"↻  Installing {_pendingUpdate.Tag}…";
+        if (!Signing.VerifyOwnerSigned(installerPath, out var why)) // re-check right before running it
+        {
+            _downloading = false;
+            LogLine($"auto-update: {_pendingUpdate.Tag} blocked: {why}");
+            try { System.IO.File.Delete(installerPath); } catch { /* best effort */ }
+            RestoreCheckButton();
+            return;
+        }
+
         LogLine($"auto-update: installing {_pendingUpdate.Tag}");
         PrepareExit(); // release devices and the tray icon before the installer replaces us
         Process.Start(new ProcessStartInfo(installerPath, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /FORCECLOSEAPPLICATIONS")
