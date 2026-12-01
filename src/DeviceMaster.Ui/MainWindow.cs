@@ -2360,8 +2360,28 @@ public sealed class MainWindow : Window
             return;
         }
 
+        if (auto && _pendingUpdate.Tag == Updater.BlockedTag)
+        {
+            return; // definitely failed its signature check this session (wrong signer/tampered): don't re-download it
+        }
+
         _downloading = true;
         var installerPath = await Updater.DownloadInstallerAsync(setupUrl);
+        if (installerPath is null && Updater.LastDownloadError.Length > 0)
+        {
+            // downloaded but failed the signature check: never run it, and don't open the releases page (it may
+            // offer the same file). A definite failure (wrong signer, tampered) blocks this release for the
+            // session; a network/chain problem is retried at the next check.
+            _downloading = false;
+            if (Updater.LastDownloadDefinite) Updater.BlockedTag = _pendingUpdate.Tag;
+            var verdict = Updater.LastDownloadDefinite ? "blocked" : "not installed yet (will retry)";
+            LogLine($"auto-update: {_pendingUpdate.Tag} {verdict}: {Updater.LastDownloadError}");
+            _checkLabel.Text = $"⚠  Update {_pendingUpdate.Tag} {verdict}: {Updater.LastDownloadError}";
+            await Task.Delay(5000);
+            RestoreCheckButton();
+            return;
+        }
+
         if (installerPath is null)
         {
             _downloading = false;
@@ -2382,6 +2402,21 @@ public sealed class MainWindow : Window
 
         _downloading = false;
         _checkLabel.Text = $"↻  Installing {_pendingUpdate.Tag}…";
+        // re-check right before running it, off the UI thread (WinVerifyTrust can block on the network)
+        var path = installerPath;
+        var (signedOk, why, definite) = await Task.Run(() => (Signing.VerifyOwnerSigned(path, out var r, out var d), r, d));
+        if (!signedOk)
+        {
+            if (definite) Updater.BlockedTag = _pendingUpdate.Tag;
+            LogLine($"auto-update: {_pendingUpdate.Tag} {(definite ? "blocked" : "not installed yet (will retry)")}: {why}");
+            try { System.IO.File.Delete(installerPath); } catch { /* best effort */ }
+            _checkLabel.Text = $"⚠  Update {_pendingUpdate.Tag} {(definite ? "blocked" : "not installed yet")}: {why}";
+            await Task.Delay(5000);
+            RestoreCheckButton();
+            return;
+        }
+
+        if (Updater.LastVerifyNote.Length > 0) LogLine($"auto-update: {_pendingUpdate.Tag} signature OK ({Updater.LastVerifyNote})");
         LogLine($"auto-update: installing {_pendingUpdate.Tag}");
         PrepareExit(); // release devices and the tray icon before the installer replaces us
         Process.Start(new ProcessStartInfo(installerPath, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /FORCECLOSEAPPLICATIONS")
