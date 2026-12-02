@@ -30,7 +30,15 @@ flock -n 9 || { log "another update is already running"; exit 0; }
 [ -n "${POWER_DIR:-}" ] && rm -f "$POWER_DIR/update-request"
 
 running_version() {
-  curl -fsS -m 5 "$STATUS_URL" 2>/dev/null | grep -o '"Version" *: *"[0-9]*' | grep -o '[0-9]*$'
+  # DeviceMaster's own top-level "Version" only: status.json also carries the OS report's version (#129),
+  # and a plain text match picked up both, so a good update looked like a failed one and was rolled back
+  local json
+  json=$(curl -fsS -m 5 "$STATUS_URL" 2>/dev/null) || return 0
+  if command -v python3 >/dev/null; then
+    printf '%s' "$json" | python3 -c 'import json,sys; print(str(json.load(sys.stdin).get("Version") or "").split(".")[0])' 2>/dev/null
+  else
+    printf '%s' "$json" | grep -o '"Version" *: *"[0-9]*' | head -1 | grep -o '[0-9]*$'
+  fi
 }
 
 wait_for_version() { # $1 = version the agent must report within ~2 minutes
