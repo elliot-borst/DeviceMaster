@@ -18,6 +18,8 @@ public sealed partial class HeadlessLoop
     private const int MotherboardRefreshTicks = 30;
     private const int TurzxFrameMs = 3_000;          // a full 480×1920 serial push takes ~2.3 s
     private const int TurzxRetryMs = 15_000;
+    private const int TurzxOffRefreshMs = 10_000;     // Off: black frame + brightness 0 again this often (#134)
+    private const int TurzxLandscapeWidth = 1920, TurzxLandscapeHeight = 480;
     private const int StrataPollMs = 2_000;
     private const int GpuFanPollMs = 2_000;
 
@@ -552,6 +554,7 @@ public sealed partial class HeadlessLoop
         TurzxUsbScreen? usb = null;
         int? brightness = null;
         long retryAt = 0;
+        long offRefreshAt = 0;
         while (!token.IsCancellationRequested)
         {
             var cfg = _config;
@@ -593,9 +596,23 @@ public sealed partial class HeadlessLoop
                         screen?.SetBrightness(wanted);
                         usb?.SetBrightness(wanted);
                         brightness = wanted;
+                        offRefreshAt = 0;
                     }
 
-                    if (mode != LcdMode.Off)
+                    if (mode == LcdMode.Off)
+                    {
+                        // brightness 0 alone leaves the panels lit (#134): show black too, and repeat both
+                        // now and then so the firmware never falls back to its own picture
+                        if (Environment.TickCount64 >= offRefreshAt)
+                        {
+                            screen?.SetBrightness(0);
+                            usb?.SetBrightness(0);
+                            screen?.SendJpegFrame(LcdFrames.Solid(TurzxLandscapeWidth, TurzxLandscapeHeight, 0, 0, 0));
+                            usb?.SendJpeg(TurzxDashboard.SolidJpeg(0, 0, 0));
+                            offRefreshAt = Environment.TickCount64 + TurzxOffRefreshMs;
+                        }
+                    }
+                    else
                     {
                         if (screen is not null)
                         {

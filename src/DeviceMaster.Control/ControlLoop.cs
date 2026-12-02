@@ -1469,6 +1469,8 @@ public sealed class ControlLoop : IDisposable
     // never touches the port, so a multi-second full-frame push can't stall fan control.
     private const int TurzxLandscapeWidth = 1920;
     private const int TurzxLandscapeHeight = 480;
+    private const int TurzxOffRefreshMs = 10_000; // Off: black frame + brightness 0 again this often (#134)
+    private long _turzxOffRefreshAt;
 
     private Thread? _turzxThread;
     private UsbHubHealer? _usbHealer;
@@ -1719,7 +1721,17 @@ public sealed class ControlLoop : IDisposable
                 switch (mode)
                 {
                     case LcdMode.Off:
-                        break; // backlight already driven to 0 above
+                        // brightness 0 alone leaves the panel lit (#134): show black too, and repeat both
+                        // now and then so the firmware never falls back to its own picture
+                        if (_turzxShownKey != "off" || Environment.TickCount64 >= _turzxOffRefreshAt)
+                        {
+                            _turzx.SetBrightness(0);
+                            _turzx.SendJpegFrame(LcdFrames.Solid(TurzxLandscapeWidth, TurzxLandscapeHeight, 0, 0, 0));
+                            _turzxShownKey = "off";
+                            _turzxOffRefreshAt = Environment.TickCount64 + TurzxOffRefreshMs;
+                        }
+
+                        break;
                     case LcdMode.Black:
                         if (_turzxShownKey != "black")
                         {
@@ -1895,6 +1907,13 @@ public sealed class ControlLoop : IDisposable
 
             switch (mode)
             {
+                case LcdMode.Off when _turzxUsbShownKey != "off" || Environment.TickCount64 >= _turzxOffRefreshAt:
+                    // brightness 0 alone leaves the panel lit (#134): black frame too, repeated now and then
+                    _turzxUsb.SetBrightness(0);
+                    _turzxUsb.SendJpeg(Lcd.Skia.TurzxDashboard.SolidJpeg(0, 0, 0));
+                    _turzxUsbShownKey = "off";
+                    _turzxOffRefreshAt = Environment.TickCount64 + TurzxOffRefreshMs;
+                    break;
                 case LcdMode.Black when _turzxUsbShownKey != "black":
                     _turzxUsb.SendJpeg(Lcd.Skia.TurzxDashboard.SolidJpeg(0, 0, 0));
                     _turzxUsbShownKey = "black";
