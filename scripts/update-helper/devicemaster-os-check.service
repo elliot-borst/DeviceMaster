@@ -1,0 +1,11 @@
+# DeviceMaster OS-update report (#129): writes os-updates.json into the agent's shared folder.
+# Read-only (never installs anything). Set the path to this host's power folder.
+[Unit]
+Description=DeviceMaster OS-update report
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=/usr/local/sbin/os-updates-status.sh /srv/devicemaster/power/os-updates.json

@@ -665,6 +665,7 @@ h1 { font-size:24px; font-weight:700; margin:0 0 4px 2px; }
 .banner { border-radius:11px; padding:10px 14px; margin:12px 0 0; font-weight:600; font-size:13px; }
 .banner.bad { background:#3a1214; color:#fca5a5; border:1px solid #5b1d20; }
 .banner.off { background:var(--inset); color:var(--dim); border:1px solid var(--line); }
+.osup { font-size:12.5px; color:var(--faint); margin:10px 0 0 2px; } .osup.behind { color:var(--warn); font-weight:600; }
 .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
 .chip { font-size:11.5px; padding:3px 10px; border-radius:99px; background:var(--card2); border:1px solid var(--line); color:var(--dim); }
 ul.warn { margin:12px 0 0 18px; color:var(--warn); font-size:12.5px; }
@@ -714,7 +715,7 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 const deg = v => v == null ? "—" : `${v.toFixed(0)} °C`;
 const pct = v => v == null ? "—" : `${v}%`;
 const load = v => v == null ? "load —" : `${Math.round(v)}% load`;
-const state = m => !m.Online ? "bad" : (m.Failsafe ? "bad" : (m.WarningCount ? "warn" : "ok"));
+const state = m => !m.Online ? "bad" : (m.Failsafe ? "bad" : (m.WarningCount || m.OsBehind ? "warn" : "ok"));
 const seen = m => m.Online ? "online" : (m.SecondsSinceSeen == null ? "never seen" : `offline · seen ${ago(m.SecondsSinceSeen)}`);
 const ago = s => s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s/60)} min ago` : `${Math.round(s/3600)} h ago`;
 function hottest(m){ const v = [m.CpuTemperatureC, m.GpuTemperatureC].filter(x => x != null); return v.length ? Math.max(...v) : null; }
@@ -741,7 +742,11 @@ function stats(m, big){
 }
 function banners(m){
   if (!m.Online) return `<div class="banner off">Not answering${m.Error ? ` — ${esc(m.Error)}` : ""}. It keeps running on its own settings.</div>`;
-  return m.Failsafe ? `<div class="banner bad">Failsafe: fans at 100 % (temperature unreadable)</div>` : "";
+  return (m.Failsafe ? `<div class="banner bad">Failsafe: fans at 100 % (temperature unreadable)</div>` : "") + osLine(m);
+}
+/* OS updates waiting (#129): one line, amber when the machine is behind (reported only, never installed) */
+function osLine(m){
+  return m.OsSummary ? `<div class="osup${m.OsBehind ? " behind" : ""}">${m.OsBehind ? "⚠" : "✓"} OS: ${esc(m.OsSummary)}</div>` : "";
 }
 /* ---- fleet lighting (phase 4): one setting for every server, or a server's own ---- */
 let settings = null, editing = false;
