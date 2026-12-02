@@ -32,8 +32,23 @@ public static class WindowsUpdateProbe
                 }
             }
 
-            dynamic systemInfo = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.SystemInfo", throwOnError: true)!)!;
-            bool reboot = systemInfo.RebootRequired;
+            // the API's flag can come back empty: fall back to the key Windows Update sets while a restart is due
+            var reboot = false;
+            try
+            {
+                dynamic systemInfo = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.SystemInfo", throwOnError: true)!)!;
+                object flag = systemInfo.RebootRequired;
+                reboot = flag is true;
+            }
+            catch
+            {
+                // read the registry below
+            }
+
+            using (var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired"))
+            {
+                reboot |= key is not null;
+            }
 
             DateTimeOffset? lastInstalled = null;
             try
