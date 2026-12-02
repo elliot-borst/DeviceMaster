@@ -415,6 +415,7 @@ public sealed partial class HeadlessLoop : IDisposable
             UptimeSeconds = SystemInfo.UptimeSeconds(),
             Storage = _storage.Get(cfg.StoragePaths),
             Docker = cfg.DockerSocket is { Length: > 0 } sock ? (_docker ??= new DockerProbe(sock)).Get() : null,
+            OsUpdates = ReadOsUpdates(cfg),
             Capabilities = new MachineCapabilities
             {
                 CorsairHubs = _hubs.Count > 0,
@@ -633,6 +634,28 @@ public sealed partial class HeadlessLoop : IDisposable
     private readonly double? _ramInstalledGb = SmbiosMemory.ReadInstalledGb(); // the sticks' total, read once (#106)
     private readonly StorageSampler _storage = new();
     private DockerProbe? _docker;
+    private OsUpdateStatus? _osUpdates;
+    private long _osUpdatesReadAt;
+
+    /// <summary>
+    /// The host's OS-update report (#129): os-updates.json, written into the folder the agent shares with
+    /// its host (ShutdownRequestDir) by scripts/update-helper/os-updates-status.sh. Re-read once a minute.
+    /// </summary>
+    private OsUpdateStatus? ReadOsUpdates(HeadlessConfig cfg)
+    {
+        if (cfg.ShutdownRequestDir is not { Length: > 0 } dir)
+        {
+            return null;
+        }
+
+        if (Environment.TickCount64 >= _osUpdatesReadAt)
+        {
+            _osUpdates = OsUpdateStatus.ReadFile(Path.Combine(dir, "os-updates.json"));
+            _osUpdatesReadAt = Environment.TickCount64 + 60_000;
+        }
+
+        return _osUpdates;
+    }
 
     private static double? MbToGb(double? mb) => mb is null ? null : mb.Value / 1024.0;
 

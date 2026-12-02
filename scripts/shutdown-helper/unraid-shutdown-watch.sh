@@ -20,6 +20,10 @@ clean() { # $1 = "" for power off, "-r" for reboot
 # a shutdown request still gets through while it runs.
 UPDATER="$(dirname "$0")/devicemaster-update.sh"
 UPDATE_CONF="$(dirname "$0")/update.conf"
+# OS-update report (#129): every 6 h, os-updates-status.sh (next to this script) writes os-updates.json
+# into DIR for the agent to show on the fleet page. Read-only: it never installs anything.
+OS_CHECK="$(dirname "$0")/os-updates-status.sh"
+os_check_due=$(( $(date +%s) + 300 ))
 
 while true; do
   if [ -f "$DIR/update-request" ]; then
@@ -30,6 +34,10 @@ while true; do
     else
       logger -t devicemaster "fleet update: no update helper installed next to $0"
     fi
+  fi
+  if [ -f "$OS_CHECK" ] && [ "$(date +%s)" -ge "$os_check_due" ]; then
+    os_check_due=$(( $(date +%s) + 21600 ))
+    setsid bash "$OS_CHECK" "$DIR/os-updates.json" >/dev/null 2>&1 </dev/null &
   fi
   for kind in shutdown reboot; do
     REQ="$DIR/$kind-request"

@@ -79,6 +79,9 @@ public sealed record ControlStatus
     /// <summary>Container counts where the agent can see its host's Docker (null = not reported).</summary>
     public DockerInfo? Docker { get; init; }
 
+    /// <summary>Operating-system updates waiting on this machine (#129); null = not reported.</summary>
+    public OsUpdateStatus? OsUpdates { get; init; }
+
     public IReadOnlyList<DeviceReading> Devices { get; init; } = [];
     public IReadOnlyList<string> Warnings { get; init; } = [];
 
@@ -598,9 +601,38 @@ public sealed class ControlLoop : IDisposable
             Capabilities = BuildCapabilities(),
             UptimeSeconds = SystemInfo.UptimeSeconds(),
             Storage = _storage.Get(),
+            OsUpdates = PollOsUpdates(),
             Devices = readings,
             Warnings = warnings,
         };
+    }
+
+    // OS updates for the fleet page (#129): Windows Update's own last scan, read every 6 h in the background
+    private const int OsUpdateCheckMs = 6 * 60 * 60 * 1000;
+    private OsUpdateStatus? _osUpdates;
+    private long _osUpdateCheckDue = Environment.TickCount64 + 2 * 60 * 1000; // not during start-up
+    private int _osUpdateCheckRunning;
+
+    private OsUpdateStatus? PollOsUpdates()
+    {
+        if (Environment.TickCount64 >= _osUpdateCheckDue && Interlocked.Exchange(ref _osUpdateCheckRunning, 1) == 0)
+        {
+            _osUpdateCheckDue = Environment.TickCount64 + OsUpdateCheckMs;
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    _osUpdates = WindowsUpdateProbe.Check();
+                    _log?.Invoke($"os updates: {_osUpdates.Summary(DateTimeOffset.UtcNow)}");
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _osUpdateCheckRunning, 0);
+                }
+            });
+        }
+
+        return _osUpdates;
     }
 
     // a Turzx screen nobody manages is never opened: probe for it now and then so the fleet UI knows it exists

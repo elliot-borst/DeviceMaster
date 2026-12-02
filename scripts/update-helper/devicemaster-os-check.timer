@@ -1,0 +1,12 @@
+# Runs devicemaster-os-check.service 5 min after boot and every 6 h (#129).
+#   systemctl daemon-reload && systemctl enable --now devicemaster-os-check.timer
+[Unit]
+Description=DeviceMaster OS-update report every 6 h
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
