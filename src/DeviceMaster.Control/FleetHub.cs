@@ -116,6 +116,9 @@ public sealed record MachineSnapshot
         UptimeSeconds = Status?.UptimeSeconds,
         Storage = Status?.Storage ?? [],
         Docker = Status?.Docker,
+        OsUpdates = Status?.OsUpdates,
+        OsBehind = Status?.OsUpdates?.IsBehind(nowUtc) ?? false,
+        OsSummary = Status?.OsUpdates?.Summary(nowUtc),
     };
 }
 
@@ -150,6 +153,11 @@ public sealed record MachineSummary
     public double? UptimeSeconds { get; init; }
     public IReadOnlyList<StorageInfo> Storage { get; init; } = [];
     public DockerInfo? Docker { get; init; }
+
+    /// <summary>OS updates waiting (#129), with the hub's verdict and a one-line summary for the page.</summary>
+    public OsUpdateStatus? OsUpdates { get; init; }
+    public bool OsBehind { get; init; }
+    public string? OsSummary { get; init; }
 
     /// <summary>Whether the fleet can power this machine on (set by the hub).</summary>
     public bool CanWake { get; init; }

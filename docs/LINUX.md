@@ -302,6 +302,23 @@ Install the helper (as root):
 Every release therefore carries the Linux build next to the Windows setup exe:
 `scripts/update-helper/build-linux-release.sh <commit> <dir>` (Docker, memory-capped SDK container).
 
+## OS update report (#129)
+
+Each machine reports its operating system's pending updates to the fleet page (count, security updates,
+restart pending, last update; for Unraid a newer OS release). The machine's dot turns amber and the line
+shows ⚠ when it falls behind: security updates waiting, a restart pending, a newer Unraid release, or
+updates waiting more than 14 days since the last update. DeviceMaster only reports; it never installs.
+
+- **Linux hosts:** `scripts/update-helper/os-updates-status.sh <power dir>/os-updates.json` runs on the host
+  as root every 6 h and the agent reads that file (its `ShutdownRequestDir`). Arch/CachyOS: `checkupdates`,
+  the last full upgrade in pacman.log, a removed running kernel = restart pending. Debian/Ubuntu: a dry-run
+  `apt-get dist-upgrade` (security = `-security` pockets), `/var/run/reboot-required`, the last upgrade in
+  apt's history. Unraid: Unraid's own update check (`/tmp/unraidcheck/result.json`).
+  - systemd hosts: install the script to `/usr/local/sbin/`, `devicemaster-os-check.service` (set the path)
+    and `.timer` to `/etc/systemd/system/`, `systemctl enable --now devicemaster-os-check.timer`.
+  - Unraid: put the script next to `unraid-shutdown-watch.sh`; the watcher runs it every 6 h.
+- **Windows:** the app reads Windows Update's own last scan (Windows Update Agent API, no new scan) every 6 h.
+
 ## Automations on the fleet hub (#83)
 
 An agent or a scheduled job (e.g. "blackout at 23:00, lights on at 07:00") can change fleet settings
