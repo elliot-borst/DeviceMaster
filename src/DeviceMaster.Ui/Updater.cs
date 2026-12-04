@@ -107,6 +107,27 @@ public static class Updater
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DeviceMaster", "updates")
         : Path.GetTempPath();
 
+    /// <summary>
+    /// The script that runs the installer after this app has exited (#140). Setup started while
+    /// the app was still shutting down hit "could not be shut down" and aborted silently, leaving
+    /// the PC with no fan control. The waiter waits for <paramref name="pid"/> to exit (up to a
+    /// minute), runs setup and waits for it, then makes sure DeviceMaster is running again: the
+    /// startup task, or the exe if the task is missing. Pure, for tests.
+    /// </summary>
+    public static string InstallWaiterScript(int pid, string installerPath, string appExe)
+    {
+        static string Q(string s) => "'" + s.Replace("'", "''") + "'";
+        return string.Join("; ",
+            $"$p = Get-Process -Id {pid} -ErrorAction SilentlyContinue",
+            "if ($p) { [void]$p.WaitForExit(60000) }",
+            "Start-Sleep -Seconds 1",
+            $"Start-Process -FilePath {Q(installerPath)} -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /FORCECLOSEAPPLICATIONS' -Wait",
+            "Start-Sleep -Seconds 8",
+            "if (-not (Get-Process -Name DeviceMaster -ErrorAction SilentlyContinue)) { "
+                + "try { Start-ScheduledTask -TaskName 'DeviceMaster Startup' -ErrorAction Stop } "
+                + $"catch {{ Start-Process -FilePath {Q(appExe)} -ArgumentList '--minimized' }} }}");
+    }
+
     /// <summary>Downloads the setup exe and checks it is signed by the owner (<see cref="Signing"/>);
     /// returns its path, or null on failure.</summary>
     public static async Task<string?> DownloadInstallerAsync(string url)
@@ -119,9 +140,13 @@ public static class Updater
         {
             var dir = UpdateDir;
             Directory.CreateDirectory(dir);
-            foreach (var old in Directory.GetFiles(dir, "DeviceMaster-Setup-*.exe"))
+            // older builds left one setup per update in %TEMP% too (#140)
+            foreach (var folder in new[] { dir, Path.GetTempPath() })
             {
-                try { File.Delete(old); } catch { /* still running or locked: next time */ }
+                foreach (var old in Directory.GetFiles(folder, "DeviceMaster-Setup-*.exe"))
+                {
+                    try { File.Delete(old); } catch { /* still running or locked: next time */ }
+                }
             }
 
             path = Path.Combine(dir, $"DeviceMaster-Setup-{Guid.NewGuid().ToString("N")[..8]}.exe");
