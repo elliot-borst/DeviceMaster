@@ -2419,9 +2419,13 @@ public sealed class MainWindow : Window
         if (Updater.LastVerifyNote.Length > 0) LogLine($"auto-update: {_pendingUpdate.Tag} signature OK ({Updater.LastVerifyNote})");
         LogLine($"auto-update: installing {_pendingUpdate.Tag}");
         PrepareExit(); // release devices and the tray icon before the installer replaces us
-        Process.Start(new ProcessStartInfo(installerPath, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /FORCECLOSEAPPLICATIONS")
+        // setup runs only once we've exited, and the waiter relaunches us if it fails (#140)
+        var script = Updater.InstallWaiterScript(Environment.ProcessId, installerPath, Environment.ProcessPath ?? "DeviceMaster.exe");
+        var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+        Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}")
         {
-            UseShellExecute = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
         });
         Application.Current.Shutdown();
     }
