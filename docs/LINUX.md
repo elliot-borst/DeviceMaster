@@ -285,22 +285,31 @@ user or an automation token, audited) updates a machine at once:
 - **Linux:** the agent writes `update-request` into its `ShutdownRequestDir`; the host's update helper
   `scripts/update-helper/devicemaster-update.sh` (root, on the host — the container never downloads
   or swaps anything) reads the newest GitHub release, downloads its **`DeviceMaster-linux-x64.tar.gz`**
-  + `.sha256`, verifies it, rebuilds the runtime image (or swaps `/opt/devicemaster` on a native
-  install), restarts the agent and the hub, waits for the agent to report the new version and rolls
-  back if it doesn't. Logs: `journalctl -t devicemaster-update` / `/var/log/devicemaster-update.log`
-  (Unraid). No helper set up ⇒ the agent answers 501.
+  + `.sha256` + **`.sig`**, checks the `.sha256` (not corrupted) **and verifies the `.sig` was made by
+  the owner's Certum certificate** (#143 — it installs as root, so it must prove WE published the
+  release, not just that it downloaded intact; the Linux mirror of the Windows Authenticode pin). It
+  refuses to install if the signature is missing or doesn't verify. Then it rebuilds the runtime image
+  (or swaps `/opt/devicemaster` on a native install), restarts the agent and the hub, waits for the
+  agent to report the new version and rolls back if it doesn't. Logs: `journalctl -t devicemaster-update`
+  / `/var/log/devicemaster-update.log` (Unraid). No helper set up ⇒ the agent answers 501.
 
 Install the helper (as root):
 
-- **systemd hosts:** copy `devicemaster-update.sh` to `/usr/local/sbin/`, write
-  `/etc/devicemaster/update.conf` from `update.conf.example`, set the path in
-  `devicemaster-update.path` to the agent's power folder, copy both units to `/etc/systemd/system/`,
-  `systemctl daemon-reload && systemctl enable --now devicemaster-update.path`.
-- **Unraid:** put `devicemaster-update.sh` and `update.conf` next to `unraid-shutdown-watch.sh`
-  (`/boot/config/devicemaster/`); the watcher (this version or newer) starts the helper detached.
+`devicemaster-update.sh` needs `verify-signature.sh` and `certum-codesign-ca.pem` (both in
+`scripts/update-helper/`) **in the same directory** — it refuses to run without them (#143).
 
-Every release therefore carries the Linux build next to the Windows setup exe:
-`scripts/update-helper/build-linux-release.sh <commit> <dir>` (Docker, memory-capped SDK container).
+- **systemd hosts:** copy `devicemaster-update.sh`, `verify-signature.sh` and `certum-codesign-ca.pem`
+  to `/usr/local/sbin/`, write `/etc/devicemaster/update.conf` from `update.conf.example`, set the path
+  in `devicemaster-update.path` to the agent's power folder, copy both units to `/etc/systemd/system/`,
+  `systemctl daemon-reload && systemctl enable --now devicemaster-update.path`.
+- **Unraid:** put `devicemaster-update.sh`, `verify-signature.sh`, `certum-codesign-ca.pem` and
+  `update.conf` next to `unraid-shutdown-watch.sh` (`/boot/config/devicemaster/`); the watcher (this
+  version or newer) starts the helper detached.
+
+Every **shippable** release carries a *signed* Linux build next to the Windows setup exe, built with
+`scripts/linux-release/build-release-linux.sh <commit> <dir> --require-signing` (Docker + the Certum
+token) → tarball + `.sha256` + `.sig`. The dev-only `scripts/update-helper/build-linux-release.sh`
+produces an unsigned tarball that updated hosts will refuse.
 
 ## OS update report (#129)
 

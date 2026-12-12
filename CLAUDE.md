@@ -65,11 +65,18 @@ docs/REFERENCES.md maps each device family to the open-source implementation we 
    owner must be logged in to SimplySign Desktop. Not logged in ⇒ the build warns and stays unsigned; pass
    `-RequireSigning` to stop instead. The certificate expires every year (renew in the Certum shop).
 3. Commit + push (plain messages, authored as the repo owner — never AI attribution).
-4. Linux build for the hosts' update helper (#110), on a Linux box with Docker (not the Unraid host):
-   `scripts/update-helper/build-linux-release.sh <commit> <dir>` → `DeviceMaster-linux-x64.tar.gz` + `.sha256`.
-5. `gh release create v<N> dist\DeviceMaster-Setup.exe <dir>/DeviceMaster-linux-x64.tar.gz <dir>/DeviceMaster-linux-x64.tar.gz.sha256 --title "DeviceMaster <N>" --notes ...`
+4. Linux build for the hosts' update helper, on a Linux box with Docker (not the Unraid host). For a
+   **shippable** release use the signing builder (#143): `scripts/linux-release/build-release-linux.sh
+   <commit> <dir> --require-signing` → `DeviceMaster-linux-x64.tar.gz` + `.sha256` + **`.tar.gz.sig`**
+   (a detached CMS signature from the Certum cert — the SimplySign token must be reachable, as in step 7).
+   The update helper installs as root and now REFUSES any tarball without a valid owner signature, so a
+   build with no `.sig` (e.g. the dev-only `scripts/update-helper/build-linux-release.sh`) won't install.
+5. `gh release create v<N> dist\DeviceMaster-Setup.exe <dir>/DeviceMaster-linux-x64.tar.gz <dir>/DeviceMaster-linux-x64.tar.gz.sha256 <dir>/DeviceMaster-linux-x64.tar.gz.sig --title "DeviceMaster <N>" --notes ...`
    The Windows asset MUST be the setup exe (the in-app updater looks for an .exe asset with
-   "setup" in the name); the Linux asset names are fixed (the update helper downloads them by name).
+   "setup" in the name); the Linux asset names are fixed (the update helper downloads them by name), and
+   the `.sig` MUST be present or updated Linux hosts will refuse the release.
+   One-time per host when rolling this out: deploy `scripts/update-helper/verify-signature.sh` and
+   `certum-codesign-ca.pem` next to `devicemaster-update.sh` (the helper refuses to run without them).
 6. Update the fleet: the hub's ⇪ Update per machine (or `POST /api/fleet/machines/{name}/update`).
 7. **Second release location (#128), when the Windows PC is off:** a Linux desktop machine with SimplySign Desktop
    logged in builds the whole release (both assets, signed): `git -C ~/GitHub/DeviceMaster pull &&
