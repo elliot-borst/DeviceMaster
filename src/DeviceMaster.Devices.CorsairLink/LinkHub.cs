@@ -964,7 +964,14 @@ public sealed class LinkHub : IDisposable
         stream.ReadTimeout = 1;
         try
         {
-            while (true)
+            // Bounded by a total deadline and an iteration cap: a continuously-streaming or
+            // malicious device would otherwise never let the 1 ms read time out, wedging the
+            // single control-tick thread and defeating the 100%-on-error thermal fail-safe
+            // (SecurityStack audit 2026-12-12, #148). A real queue drains well within these.
+            const int budgetMs = 100;
+            const int maxReports = 1024;
+            var deadline = Environment.TickCount64 + budgetMs;
+            for (var i = 0; i < maxReports && Environment.TickCount64 <= deadline; i++)
             {
                 _ = stream.Read();
             }
