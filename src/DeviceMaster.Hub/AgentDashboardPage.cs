@@ -260,6 +260,9 @@ td.dim { color:var(--dim); }
 <div id="toast"></div>
 <script>
 const $ = id => document.getElementById(id);
+/* escape device/agent-reported strings before they go into innerHTML: a tampered agent status or a
+   malicious device name would otherwise inject script into the hub's authenticated origin (#144). */
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
 const f = (n,d=1) => n == null ? "—" : (Math.round(n*Math.pow(10,d))/Math.pow(10,d)).toString();
 let cfg = null;
 
@@ -402,7 +405,7 @@ function deviceRows(s, withDuty){
   return (s.Devices||[]).map(d => {
     const type = "fan";
     const duty = withDuty && s.Mode !== 0 ? s.TargetDutyPercent + "%" : "";
-    return `<tr><td class="dim">${(d.HubSerial||"").slice(0,8)}…</td><td>${d.Channel}</td><td>${d.Name||"—"}</td>
+    return `<tr><td class="dim">${esc((d.HubSerial||"").slice(0,8))}…</td><td>${esc(d.Channel)}</td><td>${esc(d.Name||"—")}</td>
       <td>${d.Rpm == null ? "—" : d.Rpm}</td>
       ${withDuty ? `<td class="dim">${duty}</td>` : ""}
       <td><span class="pill ${type}">${type}</span></td></tr>`;
@@ -510,7 +513,7 @@ function tick(){
     $("duty").textContent = s.TargetDutyPercent + "%";
     $("dutySub").textContent = s.Mode === 2 ? "from curve" : "";
     const family = f => ({"corsair-link":"Corsair","motherboard":"Motherboard","lian-li":"Lian Li"})[f] || f;
-    $("fanGrid").innerHTML = fans.map(x => `<div class="fanpill"><span class="n">${family(x.Family)} · ${x.Name||"fan"}</span>`
+    $("fanGrid").innerHTML = fans.map(x => `<div class="fanpill"><span class="n">${esc(family(x.Family))} · ${esc(x.Name||"fan")}</span>`
       + `<span class="r${x.Rpm == null ? " none" : ""}">${x.Rpm == null ? "no rpm" : x.Rpm + " rpm"}</span></div>`).join("");
     $("dashWarnings").innerHTML = (s.Warnings||[]).filter(w => !String(w).includes("LED registry"))
       .map(w => `<div class="dashwarn">⚠&nbsp; ${String(w).replace(/</g,"&lt;")}</div>`).join("")

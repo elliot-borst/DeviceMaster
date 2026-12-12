@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -377,9 +378,20 @@ public sealed class HubFailover : IDisposable
     public HubStateTransfer? Export() =>
         _store is null ? null : new HubStateTransfer(_store.State, _store.RecentAudit(200).Reverse().ToList());
 
-    /// <summary>Whether a request carries the group's peer token.</summary>
-    public bool Authorized(string? authorization) =>
-        _token is { Length: > 0 } t && authorization is { } a && a == $"Bearer {t}";
+    /// <summary>Whether a request carries the group's peer token. Constant-time compare so the peer
+    /// token can't be recovered byte by byte through a timing side-channel, matching the agent and
+    /// automation token checks (#150).</summary>
+    public bool Authorized(string? authorization)
+    {
+        const string scheme = "Bearer ";
+        if (_token is not { Length: > 0 } t || authorization is not { } a || !a.StartsWith(scheme, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(a[scheme.Length..].Trim()), Encoding.UTF8.GetBytes(t));
+    }
 
     /// <summary>
     /// Sends a user's write to the active hub (this one is standby) and returns its answer.

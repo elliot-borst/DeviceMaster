@@ -191,17 +191,29 @@ public sealed class HeadlessWebServer : IDisposable
     /// </summary>
     private void HandleConfigPost(HttpListenerContext ctx)
     {
+        // Read at most the limit (+1 to detect overflow) rather than buffering the whole body first:
+        // an unauthenticated POST with a huge body would otherwise force a large allocation before
+        // the size check (#149). Capping the read bounds the memory regardless of Content-Length.
+        const int maxBody = 64 * 1024;
         string body;
         using (var reader = new StreamReader(ctx.Request.InputStream, ctx.Request.ContentEncoding ?? Encoding.UTF8))
         {
-            body = reader.ReadToEnd();
-        }
+            var buf = new char[maxBody + 1];
+            var n = 0;
+            int read;
+            while (n < buf.Length && (read = reader.Read(buf, n, buf.Length - n)) > 0)
+            {
+                n += read;
+            }
 
-        if (body.Length > 64 * 1024)
-        {
-            ctx.Response.StatusCode = 413;
-            Write(ctx, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"payload too large\"}");
-            return;
+            if (n > maxBody)
+            {
+                ctx.Response.StatusCode = 413;
+                Write(ctx, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"payload too large\"}");
+                return;
+            }
+
+            body = new string(buf, 0, n);
         }
 
         lock (_configLock)
