@@ -186,12 +186,22 @@ public sealed class WinUsbDevice : IDisposable
         throw new Win32Exception(error, "WinUsb_ReadPipe failed");
     }
 
-    /// <summary>Discard any stale queued input.</summary>
+    /// <summary>Discard any stale queued input. Bounded by a total deadline and a read cap: a
+    /// continuously-streaming or malicious device would otherwise keep returning data and wedge the
+    /// single control-tick thread, defeating the 100%-on-error thermal fail-safe (SecurityStack
+    /// audit 2026-12-12, #148). A real stale queue drains well within these bounds.</summary>
     public void FlushInput()
     {
         var scratch = new byte[512];
-        while (Read(scratch, 5) > 0)
+        const int budgetMs = 100;
+        const int maxReads = 1024;
+        var deadline = Environment.TickCount64 + budgetMs;
+        for (var i = 0; i < maxReads && Environment.TickCount64 <= deadline; i++)
         {
+            if (Read(scratch, 5) <= 0)
+            {
+                break;
+            }
         }
     }
 
