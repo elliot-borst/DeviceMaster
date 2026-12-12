@@ -369,10 +369,16 @@ public static class AgentToken
 
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        File.WriteAllText(path, token + "\n");
+        // Create the file owner-only from the start: writing then chmod'ing left a brief window where
+        // the token was world-readable, so a second local user could race in and read it (#151).
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows())
         {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); // 600
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite; // 600
+        }
+        using (var fs = new FileStream(path, options))
+        {
+            fs.Write(Encoding.UTF8.GetBytes(token + "\n"));
         }
 
         log?.Invoke($"agent api: created a new agent token at {path} (give it to the fleet hub)");

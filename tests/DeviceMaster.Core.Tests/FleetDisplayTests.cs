@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DeviceMaster.Hub;
 using DeviceMaster.Control;
 
@@ -106,6 +107,16 @@ public class HomeDataTests
         Assert.Equal("Some.File", s.Current);
         Assert.False(s.Paused);
     }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"nope\"")]
+    [InlineData("5")]
+    [InlineData("{\"notqueue\":1}")]
+    public void SabnzbdNonObjectOrMissingQueueThrowsJsonException(string json) =>
+        // #147: a non-object root (or missing "queue") used to throw InvalidOperationException, which
+        // escaped FetchAsync's catch and killed the hub poll thread. It must now be a JsonException.
+        Assert.Throws<JsonException>(() => SabnzbdStatus.Parse(json));
 
     [Fact]
     public void StoragePathsTakeAnOptionalLabel()

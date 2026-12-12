@@ -334,11 +334,24 @@ public sealed class FleetHub : IDisposable
         long sabDue = 0;
         while (!_cts.IsCancellationRequested)
         {
-            PollOnce().GetAwaiter().GetResult();
-            if (sab is not null && Environment.TickCount64 >= sabDue)
+            try
             {
-                sabDue = Environment.TickCount64 + 5_000;
-                Sabnzbd = sab.FetchAsync(_cts.Token).GetAwaiter().GetResult();
+                PollOnce().GetAwaiter().GetResult();
+                if (sab is not null && Environment.TickCount64 >= sabDue)
+                {
+                    sabDue = Environment.TickCount64 + 5_000;
+                    Sabnzbd = sab.FetchAsync(_cts.Token).GetAwaiter().GetResult();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // shutdown — the loop condition exits
+            }
+            catch (Exception ex)
+            {
+                // one agent's (or SABnzbd's) malformed reply must not kill the fleet poll thread:
+                // monitoring/collection/pushes would stop silently until restart (#147). Log and keep polling.
+                _log?.Invoke("fleet hub: poll iteration failed: " + ex.Message.Split('?')[0]);
             }
 
             WaitHandle.WaitAny([_cts.Token.WaitHandle, _wake], Math.Max(_config.PollMs, 500));
@@ -503,7 +516,14 @@ public sealed class FleetHub : IDisposable
         }
 
         using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(_cts.Token), cancellationToken: _cts.Token);
-        return doc.RootElement.GetProperty("profile").Deserialize<FleetProfile>(AgentApi.Json) ?? desired;
+        // a 2xx body with no "profile" object (or a non-object root) must not throw out of the poll loop (#147)
+        if (doc.RootElement.ValueKind == JsonValueKind.Object
+            && doc.RootElement.TryGetProperty("profile", out var profile))
+        {
+            return profile.Deserialize<FleetProfile>(AgentApi.Json) ?? desired;
+        }
+
+        return desired;
     }
 
     public void Dispose()
