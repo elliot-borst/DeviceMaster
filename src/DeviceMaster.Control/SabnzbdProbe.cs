@@ -20,7 +20,13 @@ public sealed record SabnzbdStatus
     public static SabnzbdStatus Parse(string json)
     {
         using var doc = JsonDocument.Parse(json);
-        var q = doc.RootElement.GetProperty("queue");
+        if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("queue", out var q))
+        {
+            // a non-object root (e.g. [], "x", 5) would make GetProperty throw InvalidOperationException,
+            // which escaped FetchAsync's catch and killed the hub poll thread (#147); treat it as a parse
+            // failure so FetchAsync reports the service as unreachable instead.
+            throw new JsonException("SABnzbd response has no 'queue' object");
+        }
         string S(string name) => q.TryGetProperty(name, out var v) ? v.ToString() : "";
         double.TryParse(S("kbpersec"), NumberStyles.Float, CultureInfo.InvariantCulture, out var kbps);
         int.TryParse(S("noofslots"), out var items);
@@ -56,7 +62,7 @@ public sealed class SabnzbdProbe(string baseUrl, string apiKeyFile, HttpClient h
             var url = $"{baseUrl.TrimEnd('/')}/api?mode=queue&output=json&limit=1&apikey={Uri.EscapeDataString(key)}";
             return SabnzbdStatus.Parse(await http.GetStringAsync(url, token));
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
         {
             return new SabnzbdStatus { Reachable = false, Error = ex is TaskCanceledException ? "no answer" : ex.Message.Split('?')[0] }; // never echo the key
         }
