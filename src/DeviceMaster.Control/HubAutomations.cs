@@ -95,3 +95,93 @@ public sealed class HubAutomations
         return match;
     }
 }
+
+/// <summary>
+/// The hub's operator token (#145, SecurityStack audit 2026-12-12). A human operator's writes from the
+/// dashboard carry this bearer token; the <c>Tailscale-User-Login</c> header still names them for the
+/// audit log but no longer grants authority, because any process that can reach the hub's loopback port
+/// can forge that header (most sharply on a native hub where every local process shares loopback). The
+/// token is loaded from a file, or generated and persisted there (0600) if none exists, so writes are
+/// always gated and the hub can never silently fall back to trusting the header alone. Compared in
+/// constant time; never logged.
+/// </summary>
+public sealed class HubOperatorToken
+{
+    /// <summary>Tokens shorter than this in a configured file are rejected and a fresh one generated.</summary>
+    public const int MinimumTokenLength = 32;
+
+    private readonly byte[] _token;
+
+    /// <summary>The file the token lives in (the operator reads it to paste into the dashboard).</summary>
+    public string FilePath { get; }
+
+    private HubOperatorToken(byte[] token, string filePath)
+    {
+        _token = token;
+        FilePath = filePath;
+    }
+
+    /// <summary>True only for <c>Authorization: Bearer &lt;the operator token&gt;</c>. Constant-time.</summary>
+    public bool Matches(string? authorization)
+    {
+        if (authorization is null || !authorization.StartsWith("Bearer ", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(authorization["Bearer ".Length..].Trim()), _token);
+    }
+
+    /// <summary>
+    /// Loads the token from <paramref name="file"/> when it holds a long-enough one; otherwise generates
+    /// a random token, writes it to <paramref name="file"/> (created atomically, owner-only on Unix) and
+    /// returns that. A too-short or unreadable file is replaced. Never logs the token itself.
+    /// </summary>
+    public static HubOperatorToken LoadOrCreate(string file, Action<string>? log = null)
+    {
+        try
+        {
+            if (File.Exists(file))
+            {
+                var existing = File.ReadAllText(file).Trim();
+                if (existing.Length >= MinimumTokenLength)
+                {
+                    return new HubOperatorToken(Encoding.UTF8.GetBytes(existing), file);
+                }
+
+                log?.Invoke($"hub: operator token file {file} is too short — generating a new one ({MinimumTokenLength}+ chars)");
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)); // 48 hex chars
+        WriteTokenFile(file, token);
+        log?.Invoke($"hub: operator token written to {file} — paste it into the dashboard to make changes");
+        return new HubOperatorToken(Encoding.UTF8.GetBytes(token), file);
+    }
+
+    private static void WriteTokenFile(string path, string token)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (dir is { Length: > 0 })
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        // atomic create, owner-only on Unix (mirrors AgentToken, SecurityStack #41 token-file-race fix)
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        using var fs = new FileStream(path, options);
+        fs.Write(Encoding.UTF8.GetBytes(token + "\n"));
+    }
+}

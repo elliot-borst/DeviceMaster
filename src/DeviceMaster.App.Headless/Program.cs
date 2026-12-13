@@ -632,7 +632,14 @@ internal static class Program
             log($"hub: automation tokens accepted for {string.Join(", ", automations.Names)}");
         }
 
-        using var web = new HubWebServer(hub, port, log, binds, failover, config.PeerPort, automations);
+        // operator token (#145): a human's dashboard writes carry this; the Tailscale-User-Login header is
+        // forgeable and only names them in the audit log. Beside the fleet state unless OperatorTokenFile says.
+        var operatorTokenPath = config.OperatorTokenFile is { Length: > 0 } otf
+            ? (Path.IsPathRooted(otf) ? otf : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configPath)) ?? ".", otf))
+            : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(statePath)) ?? ".", "operator-token");
+        var operatorToken = HubOperatorToken.LoadOrCreate(operatorTokenPath, log);
+
+        using var web = new HubWebServer(hub, port, log, binds, failover, config.PeerPort, automations, operatorToken);
         SignalWatcher.Install();
         hub.Start();
         failover.Start();

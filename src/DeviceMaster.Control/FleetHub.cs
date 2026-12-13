@@ -64,6 +64,13 @@ public sealed record HubConfig
     /// </summary>
     public List<HubAutomation> Automations { get; init; } = [];
 
+    /// <summary>
+    /// File holding the operator token for dashboard writes (#145). Optional: if unset, the hub uses
+    /// <c>operator-token</c> next to its fleet-state file, generating it on first start. A human's
+    /// writes carry this token; the Tailscale-User-Login header only names them in the audit log.
+    /// </summary>
+    public string? OperatorTokenFile { get; init; }
+
     public static HubConfig Load(string path) =>
         JsonSerializer.Deserialize<HubConfig>(File.ReadAllText(path), AgentApi.Json) ?? new HubConfig();
 }
