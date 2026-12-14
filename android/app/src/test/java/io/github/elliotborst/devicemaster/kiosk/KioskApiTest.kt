@@ -70,11 +70,18 @@ class KioskApiTest {
         for (body in listOf(
             """{"brightness":101}""", """{"brightness":-1}""", """{"brightness":50.5}""", """{"brightness":"50"}""",
             """{"url":"javascript:alert(1)"}""", """{"url":"file:///sdcard/x"}""", """{"url":"/relative"}""",
-            """{"screenOn":"yes"}""", """{"volume":3}""", """not json""", """{"url":{"nested":1}}""",
+            """{"screenOn":"yes"}""", """{"volume":3}""", """{"orientation":"sideways"}""", """{"orientation":true}""", """not json""", """{"url":{"nested":1}}""",
         )) {
             assertEquals(body, 400, api.handle("PUT", "/api/v1/display", auth, tailnet, body).status)
         }
         assertEquals(60, device.state.brightness)
+    }
+
+    @Test fun `orientation can be set and defaults to portrait`() {
+        assertEquals("portrait", device.state.orientation)
+        assertEquals(200, api.handle("PUT", "/api/v1/display", auth, tailnet, """{"orientation":"landscape"}""").status)
+        assertEquals("landscape", device.state.orientation)
+        assertEquals(DisplayUpdate(orientation = "auto"), KioskApi.parseUpdate("""{"orientation":"auto"}"""))
     }
 
     @Test fun `reload and unknown routes`() {

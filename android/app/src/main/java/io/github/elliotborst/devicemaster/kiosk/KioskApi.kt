@@ -10,6 +10,7 @@ data class DisplayState(
     val brightness: Int,
     val screenOn: Boolean,
     val blackout: Boolean,
+    val orientation: String = ORIENTATION_PORTRAIT,
 ) {
     /** The screen is actually lit only when it is on and Blackout is off. */
     val lit: Boolean get() = screenOn && !blackout
@@ -19,10 +20,11 @@ data class DisplayState(
         brightness = u.brightness ?: brightness,
         screenOn = u.screenOn ?: screenOn,
         blackout = u.blackout ?: blackout,
+        orientation = u.orientation ?: orientation,
     )
 
     fun toJson(): Map<String, Any?> =
-        mapOf("url" to url, "brightness" to brightness, "screenOn" to screenOn, "blackout" to blackout, "lit" to lit)
+        mapOf("url" to url, "brightness" to brightness, "screenOn" to screenOn, "blackout" to blackout, "lit" to lit, "orientation" to orientation)
 }
 
 /** A partial change to [DisplayState]; null fields are left as they are. */
@@ -31,7 +33,13 @@ data class DisplayUpdate(
     val brightness: Int? = null,
     val screenOn: Boolean? = null,
     val blackout: Boolean? = null,
+    val orientation: String? = null,
 )
+
+const val ORIENTATION_PORTRAIT = "portrait"
+const val ORIENTATION_LANDSCAPE = "landscape"
+const val ORIENTATION_AUTO = "auto"
+val ORIENTATIONS = setOf(ORIENTATION_PORTRAIT, ORIENTATION_LANDSCAPE, ORIENTATION_AUTO)
 
 /** The device side of the API: the Android code implements it, the tests fake it. */
 interface KioskDevice {
@@ -55,7 +63,8 @@ data class HttpResponse(val status: Int, val body: String) {
  * - `GET  /api/v1/info`    — name, platform, build, capabilities
  * - `GET  /api/v1/status`  — display state plus battery and charging
  * - `GET  /api/v1/display` — display state
- * - `PUT  /api/v1/display` — partial update: url, brightness (0–100), screenOn, blackout
+ * - `PUT  /api/v1/display` — partial update: url, brightness (0–100), screenOn, blackout,
+ *   orientation (portrait, landscape or auto = follow the tablet's sensor)
  * - `POST /api/v1/display/reload` — reload the page
  *
  * Only loopback and tailnet addresses (100.64.0.0/10, fd7a:115c:a1e0::/48) are served, and every
@@ -99,7 +108,7 @@ class KioskApi(private val device: KioskDevice, private val token: () -> String?
             } catch (e: MiniJson.ParseException) {
                 throw IllegalArgumentException("invalid JSON: ${e.message}")
             }
-            val unknown = map.keys - setOf("url", "brightness", "screenOn", "blackout")
+            val unknown = map.keys - setOf("url", "brightness", "screenOn", "blackout", "orientation")
             require(unknown.isEmpty()) { "unknown field: ${unknown.first()}" }
 
             val url = map["url"]?.let {
@@ -113,7 +122,11 @@ class KioskApi(private val device: KioskDevice, private val token: () -> String?
             }
             val screenOn = map["screenOn"]?.let { require(it is Boolean) { "screenOn must be true or false" }; it as Boolean }
             val blackout = map["blackout"]?.let { require(it is Boolean) { "blackout must be true or false" }; it as Boolean }
-            return DisplayUpdate(url, brightness, screenOn, blackout)
+            val orientation = map["orientation"]?.let {
+                require(it is String && it in ORIENTATIONS) { "orientation must be portrait, landscape or auto" }
+                it as String
+            }
+            return DisplayUpdate(url, brightness, screenOn, blackout, orientation)
         }
 
         fun isAllowedUrl(url: String): Boolean {
