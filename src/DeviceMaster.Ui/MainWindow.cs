@@ -1862,7 +1862,7 @@ public sealed class MainWindow : Window
             }
 
             var store = new FleetStore(System.IO.Path.Combine(dir, "fleet-state.json"));
-            _fleetHub = new FleetHub(config with { Agents = config.Agents.Select(a => a with { TokenFile = Resolve(a.TokenFile)! }).ToList() }, LogLine, store: store);
+            _fleetHub = new FleetHub(config with { Agents = config.Agents.Select(a => a with { TokenFile = Resolve(a.TokenFile)! }).ToList(), Displays = config.Displays.Select(d => d with { TokenFile = Resolve(d.TokenFile)! }).ToList() }, LogLine, store: store);
             _hubFailover = new HubFailover(config.Self ?? Environment.MachineName, config.Priority, config.Peers, store, peerToken, LogLine);
             var hub = _fleetHub;
             hub.IsActive = () => _hubFailover.IsActive;

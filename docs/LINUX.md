@@ -332,7 +332,7 @@ and power without a signed-in tailnet user, using a bearer token. Add to `hub.js
   never logs it; a missing, short or unreadable file just skips that automation.
 - Requests send `Authorization: Bearer <token>` to the hub page's address (normally loopback on the
   hub machine). They get the same reach as a signed-in user: `PUT /api/fleet/settings/<section>`,
-  `PUT /api/fleet/machines/<name>/<section>`, `POST /api/fleet/machines/<name>/power`, and a machine's
+  `PUT /api/fleet/machines/<name>/<section>`, `POST /api/fleet/machines/<name>/power`, `PUT /api/fleet/displays/<name>` (kiosk tablets, docs/ANDROID-KIOSK.md), and a machine's
   page (`POST /m/<name>/config.json`). Peer endpoints stay peer-token only.
 - Every change is audited as `<Name> (automation)`. A standby hub forwards the write, and that name,
   to the active hub, so only the hub the automation talks to needs the token.
