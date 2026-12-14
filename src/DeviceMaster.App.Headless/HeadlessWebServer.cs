@@ -191,6 +191,17 @@ public sealed class HeadlessWebServer : IDisposable
     /// </summary>
     private void HandleConfigPost(HttpListenerContext ctx)
     {
+        // Writes need the agent token (#146). GET /config.json and /status.json stay open so the
+        // dashboard still renders on the trusted tailnet/LAN; only changes require the credential.
+        // The 403 { needToken } shape matches the dashboard's opWrite helper, which then prompts for
+        // the token (stored per-session) and retries — the same flow as the hub operator token (#145).
+        if (!_agentApi.CarriesAgentToken(ctx.Request))
+        {
+            ctx.Response.StatusCode = 403;
+            Write(ctx, "application/json; charset=utf-8", "{\"ok\":false,\"needToken\":true,\"error\":\"changes need the agent token (in this machine's agent-token file)\"}");
+            return;
+        }
+
         // Read at most the limit (+1 to detect overflow) rather than buffering the whole body first:
         // an unauthenticated POST with a huge body would otherwise force a large allocation before
         // the size check (#149). Capping the read bounds the memory regardless of Content-Length.
