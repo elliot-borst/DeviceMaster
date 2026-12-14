@@ -14,7 +14,8 @@ pump/fan LCD panels are not supported (a Link chain with a pump on it is left to
 | Turzx / Turing smart screens | 8.8" (`1A86:CA88`) | live metrics dashboard |
 
 Details and protocol notes: [docs/SUPPORTED-DEVICES.md](docs/SUPPORTED-DEVICES.md) ·
-Roadmap: [docs/PLAN.md](docs/PLAN.md) · Protocol sources: [docs/REFERENCES.md](docs/REFERENCES.md)
+Roadmap: [docs/PLAN.md](docs/PLAN.md) · Protocol sources: [docs/REFERENCES.md](docs/REFERENCES.md) ·
+Android wall displays: [docs/ANDROID-KIOSK.md](docs/ANDROID-KIOSK.md)
 
 ## Install
 
