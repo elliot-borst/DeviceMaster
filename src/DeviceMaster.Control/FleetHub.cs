@@ -25,6 +25,9 @@ public sealed record HubConfig
 {
     public List<HubAgent> Agents { get; init; } = [];
 
+    /// <summary>Android kiosk displays (#160): polled, and darkened with the fleet's Blackout.</summary>
+    public List<HubDisplay> Displays { get; init; } = [];
+
     /// <summary>How often each agent is asked for its status.</summary>
     public int PollMs { get; init; } = 2_000;
 
@@ -188,6 +191,7 @@ public sealed class FleetHub : IDisposable
     private readonly AutoResetEvent _wake = new(false);
     private readonly object _gate = new();
     private readonly Dictionary<string, MachineSnapshot> _machines = [];
+    private readonly Dictionary<string, DisplaySnapshot> _displays = [];
     private readonly Dictionary<string, bool> _wasOnline = [];
     private readonly Dictionary<string, string> _pushed = []; // machine -> managed key last pushed successfully
     private readonly Dictionary<(string Machine, FleetSection Section), string> _baseline = []; // section as the machine ran it after the last push
@@ -203,6 +207,131 @@ public sealed class FleetHub : IDisposable
         foreach (var agent in config.Agents)
         {
             _machines[agent.Name] = new MachineSnapshot { Name = agent.Name, Url = agent.Url, Error = "not polled yet" };
+        }
+
+        foreach (var display in config.Displays)
+        {
+            _displays[display.Name] = new DisplaySnapshot { Name = display.Name, FollowBlackout = display.FollowBlackout, Error = "not polled yet" };
+        }
+    }
+
+    /// <summary>Every kiosk display, in configuration order (#160).</summary>
+    public IReadOnlyList<DisplaySnapshot> Displays
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _config.Displays.Select(d => _displays[d.Name]).ToList();
+            }
+        }
+    }
+
+    public bool KnowsDisplay(string name) => _config.Displays.Any(d => d.Name == name);
+
+    /// <summary>
+    /// The Blackout the displays should follow: the fleet's, while the fleet manages lighting;
+    /// null when it doesn't (each display is then left as it is).
+    /// </summary>
+    public bool? FleetBlackout =>
+        _store?.State is { } s && s.Managed.Contains(FleetSection.Lighting) ? s.Profile.Blackout : null;
+
+    /// <summary>
+    /// Changes one display (#160): <paramref name="body"/> is a kiosk <c>PUT /api/v1/display</c> body
+    /// already checked by <see cref="DisplayRequests.Validate"/>. Returns the display's answer; 502 when
+    /// it can't be reached.
+    /// </summary>
+    public async Task<(int Status, string Body)> SetDisplayAsync(string name, string body)
+    {
+        var display = _config.Displays.FirstOrDefault(d => d.Name == name);
+        if (display is null)
+        {
+            return (404, """{"error":"unknown display"}""");
+        }
+
+        try
+        {
+            var (status, answer) = await SendDisplay(display, HttpMethod.Put, "display", body);
+            Nudge(); // refresh its status now
+            return (status, answer);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or UriFormatException or InvalidOperationException)
+        {
+            return (502, JsonSerializer.Serialize(new { error = $"{name} didn't answer ({ex.Message})" }));
+        }
+    }
+
+    private async Task<(int Status, string Body)> SendDisplay(HubDisplay display, HttpMethod method, string route, string? body = null)
+    {
+        var token = File.ReadAllText(display.TokenFile).Trim();
+        using var request = new HttpRequestMessage(method, display.Url.TrimEnd('/') + AgentApi.Prefix + route);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (body is not null)
+        {
+            request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+        }
+
+        using var response = await _http.SendAsync(request, _cts.Token);
+        return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(_cts.Token));
+    }
+
+    private async Task PollDisplay(HubDisplay display)
+    {
+        KioskStatus? status = null;
+        string? error = null;
+        string? syncError = null;
+        try
+        {
+            var (code, body) = await SendDisplay(display, HttpMethod.Get, "status");
+            if (code != 200)
+            {
+                throw new HttpRequestException($"display answered {code}");
+            }
+
+            status = JsonSerializer.Deserialize<KioskStatus>(body, AgentApi.Json);
+
+            // only the active hub of a failover group (#68) changes anything; standbys just watch
+            if (status is not null && display.FollowBlackout && IsActive() && FleetBlackout is { } want && status.Blackout != want)
+            {
+                var (setCode, setBody) = await SendDisplay(display, HttpMethod.Put, "display", JsonSerializer.Serialize(new { blackout = want }));
+                if (setCode == 200)
+                {
+                    status = status with { Blackout = want, Lit = status.ScreenOn && !want };
+                    _log?.Invoke($"fleet hub: display {display.Name}: blackout {(want ? "on" : "off")}");
+                }
+                else
+                {
+                    syncError = $"blackout change answered {setCode}";
+                    _log?.Invoke($"fleet hub: display {display.Name}: {syncError} ({setBody.Split('\n')[0]})");
+                }
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or JsonException or UriFormatException or InvalidOperationException)
+        {
+            error = ex is TaskCanceledException ? "no answer (timed out)" : ex.Message;
+        }
+
+        var now = DateTime.UtcNow;
+        bool online, changed;
+        lock (_gate)
+        {
+            var previous = _displays[display.Name];
+            _displays[display.Name] = status is not null
+                ? previous with { Online = true, LastSeenUtc = now, Error = null, Status = status, SyncError = syncError }
+                : previous with
+                {
+                    Online = previous.LastSeenUtc is { } seen && (now - seen).TotalMilliseconds < OfflineAfterMs,
+                    Error = error,
+                };
+            online = _displays[display.Name].Online;
+            var key = "display:" + display.Name;
+            changed = _wasOnline.GetValueOrDefault(key, !online) != online;
+            _wasOnline[key] = online;
+        }
+
+        if (changed)
+        {
+            _log?.Invoke(online ? $"fleet hub: display {display.Name} is online" : $"fleet hub: display {display.Name} went offline ({error})");
         }
     }
 
@@ -323,6 +452,7 @@ public sealed class FleetHub : IDisposable
         _thread = new Thread(Run) { IsBackground = true, Name = "DeviceMaster fleet hub" };
         _thread.Start();
         _log?.Invoke($"fleet hub: watching {_config.Agents.Count} machine(s): {string.Join(", ", _config.Agents.Select(a => a.Name))}"
+            + (_config.Displays.Count > 0 ? $" and {_config.Displays.Count} display(s): {string.Join(", ", _config.Displays.Select(d => d.Name))}" : "")
             + (_store is null ? " (read-only)" : $" (fleet manages: {string.Join(", ", _store.State.Managed)})"));
     }
 
@@ -362,7 +492,7 @@ public sealed class FleetHub : IDisposable
     public volatile SabnzbdStatus? Sabnzbd;
 
     /// <summary>One round of status requests (and pushes) to every agent, in parallel (public for tests).</summary>
-    public Task PollOnce() => Task.WhenAll(_config.Agents.Select(PollAgent));
+    public Task PollOnce() => Task.WhenAll(_config.Agents.Select(PollAgent).Concat(_config.Displays.Select(PollDisplay)));
 
     private async Task<T?> Get<T>(HubAgent agent, string token, string route)
     {

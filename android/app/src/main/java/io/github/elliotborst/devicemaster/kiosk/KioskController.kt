@@ -41,7 +41,7 @@ class KioskController(private val context: Context) : KioskDevice {
     @Synchronized
     override fun display() = DisplayState(
         url = prefs.getString(KEY_URL, null) ?: DEFAULT_URL,
-        brightness = prefs.getInt(KEY_BRIGHTNESS, 60),
+        brightness = prefs.getInt(KEY_BRIGHTNESS, 100), // full: Android's scale is not linear, so 60 % already looks dim
         screenOn = prefs.getBoolean(KEY_SCREEN_ON, true),
         blackout = prefs.getBoolean(KEY_BLACKOUT, false),
         orientation = prefs.getString(KEY_ORIENTATION, null)?.takeIf { it in ORIENTATIONS } ?: ORIENTATION_PORTRAIT,
