@@ -21,8 +21,8 @@ third-party dependencies).
 |---|---|
 | `GET /api/v1/info` | name (Android's device name), platform `android-kiosk`, version, model, device owner, capabilities |
 | `GET /api/v1/status` | display state plus battery percentage, charging, screen awake |
-| `GET /api/v1/display` | `{url, brightness, screenOn, blackout, lit}` |
-| `PUT /api/v1/display` | partial update of `url` (http/https), `brightness` (0–100), `screenOn`, `blackout` |
+| `GET /api/v1/display` | `{url, brightness, screenOn, blackout, lit, orientation}` |
+| `PUT /api/v1/display` | partial update of `url` (http/https), `brightness` (0–100), `screenOn`, `blackout`, `orientation` (`portrait`, the default; `landscape`; or `auto` to follow the tablet's sensor) |
 | `POST /api/v1/display/reload` | reload the page |
 
 `lit` is `screenOn && !blackout`. When it turns false the app switches the screen off. When it turns
