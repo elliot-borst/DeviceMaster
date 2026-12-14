@@ -31,7 +31,9 @@ echo "Installing $(basename "$apk")…"
 a install -r "$apk" >/dev/null
 
 echo "Setting the page…"
-a shell am broadcast -n "$pkg/.ShellReceiver" -a "$pkg.SET_URL" --es url "'$url'" | grep -q 'result=1' \
+# adb shell re-parses the command on the tablet: single-quote the URL, escaping any ' inside it.
+quoted=${url//\'/\'\\\'\'}
+a shell am broadcast -n "$pkg/.ShellReceiver" -a "$pkg.SET_URL" --es url "'$quoted'" | grep -q 'result=1' \
     || { echo "The app refused the URL (it must be an absolute http or https URL)." >&2; exit 1; }
 
 echo "Allowing the app to turn the screen on…"

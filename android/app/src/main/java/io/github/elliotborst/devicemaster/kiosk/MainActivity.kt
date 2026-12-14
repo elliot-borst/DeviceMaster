@@ -2,6 +2,7 @@ package io.github.elliotborst.devicemaster.kiosk
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -31,6 +32,7 @@ class MainActivity : Activity() {
     private var loadedUrl: String? = null
     private val handler = Handler(Looper.getMainLooper())
     private var retryDelayMs = RETRY_MIN_MS
+    private var lastLoadFailed = false
     private val retry = Runnable { web?.reload() }
 
     private val onState: (DisplayState) -> Unit = { applyState(it) }
@@ -109,10 +111,14 @@ class MainActivity : Activity() {
         w.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = false
 
-            override fun onPageFinished(view: WebView, url: String) { retryDelayMs = RETRY_MIN_MS }
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { lastLoadFailed = false }
+
+            // WebView also "finishes" its error page, so only a load that didn't fail resets the backoff.
+            override fun onPageFinished(view: WebView, url: String) { if (!lastLoadFailed) retryDelayMs = RETRY_MIN_MS }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
+                lastLoadFailed = true
                 handler.removeCallbacks(retry)
                 handler.postDelayed(retry, retryDelayMs)
                 retryDelayMs = (retryDelayMs * 2).coerceAtMost(RETRY_MAX_MS)

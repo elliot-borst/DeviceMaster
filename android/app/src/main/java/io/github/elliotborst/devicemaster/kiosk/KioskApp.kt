@@ -14,7 +14,7 @@ class KioskApp : Application() {
         controller = KioskController(this)
         controller.applyKioskPolicies()
         val api = KioskApi(controller) { controller.token }
-        server = MiniHttpServer(KioskController.API_PORT) { req, remote ->
+        server = MiniHttpServer(KioskController.API_PORT, KioskApi::isAllowedClient) { req, remote ->
             api.handle(req.method, req.path, req.headers["authorization"], remote, req.body)
         }.also {
             runCatching { it.start() }.onFailure { e -> Log.e(KioskController.TAG, "API server did not start", e) }

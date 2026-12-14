@@ -121,6 +121,16 @@ class KioskApiTest {
         } catch (_: MiniHttpServer.RequestTooLarge) { }
     }
 
+    @Test fun `a request past its deadline is dropped`() {
+        val raw = "GET /api/v1/info HTTP/1.1\r\nHost: x\r\n\r\n"
+        try {
+            MiniHttpServer.readRequest(ByteArrayInputStream(raw.toByteArray()), System.nanoTime() - 1)
+            fail()
+        } catch (_: java.net.SocketTimeoutException) { }
+        val ok = MiniHttpServer.readRequest(ByteArrayInputStream(raw.toByteArray()), System.nanoTime() + 5_000_000_000)
+        assertEquals("/api/v1/info", ok!!.path)
+    }
+
     @Test fun `http response is framed`() {
         val out = ByteArrayOutputStream()
         MiniHttpServer.writeResponse(out, HttpResponse.error(401, "unauthorized"))

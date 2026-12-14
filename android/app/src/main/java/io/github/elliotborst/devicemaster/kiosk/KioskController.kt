@@ -46,19 +46,17 @@ class KioskController(private val context: Context) : KioskDevice {
         blackout = prefs.getBoolean(KEY_BLACKOUT, false),
     )
 
-    override fun apply(update: DisplayUpdate): DisplayState {
-        val next = synchronized(this) {
-            display().with(update).also {
-                prefs.edit()
-                    .putString(KEY_URL, it.url)
-                    .putInt(KEY_BRIGHTNESS, it.brightness)
-                    .putBoolean(KEY_SCREEN_ON, it.screenOn)
-                    .putBoolean(KEY_BLACKOUT, it.blackout)
-                    .commit()
-            }
+    override fun apply(update: DisplayUpdate): DisplayState = synchronized(this) {
+        display().with(update).also {
+            prefs.edit()
+                .putString(KEY_URL, it.url)
+                .putInt(KEY_BRIGHTNESS, it.brightness)
+                .putBoolean(KEY_SCREEN_ON, it.screenOn)
+                .putBoolean(KEY_BLACKOUT, it.blackout)
+                .commit()
+            // Posted under the lock so the main thread applies updates in the order they were saved.
+            main.post { applyToDevice(it); listeners.forEach { l -> l(it) } }
         }
-        main.post { applyToDevice(next); listeners.forEach { it(next) } }
-        return next
     }
 
     override fun reload() { main.post { reloadListeners.forEach { it() } } }
