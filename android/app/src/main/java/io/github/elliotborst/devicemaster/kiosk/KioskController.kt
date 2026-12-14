@@ -44,6 +44,7 @@ class KioskController(private val context: Context) : KioskDevice {
         brightness = prefs.getInt(KEY_BRIGHTNESS, 60),
         screenOn = prefs.getBoolean(KEY_SCREEN_ON, true),
         blackout = prefs.getBoolean(KEY_BLACKOUT, false),
+        orientation = prefs.getString(KEY_ORIENTATION, null)?.takeIf { it in ORIENTATIONS } ?: ORIENTATION_PORTRAIT,
     )
 
     override fun apply(update: DisplayUpdate): DisplayState = synchronized(this) {
@@ -53,6 +54,7 @@ class KioskController(private val context: Context) : KioskDevice {
                 .putInt(KEY_BRIGHTNESS, it.brightness)
                 .putBoolean(KEY_SCREEN_ON, it.screenOn)
                 .putBoolean(KEY_BLACKOUT, it.blackout)
+                .putString(KEY_ORIENTATION, it.orientation)
                 .commit()
             // Posted under the lock so the main thread applies updates in the order they were saved.
             main.post { applyToDevice(it); listeners.forEach { l -> l(it) } }
@@ -147,7 +149,7 @@ class KioskController(private val context: Context) : KioskDevice {
         "android" to Build.VERSION.RELEASE,
         "deviceOwner" to isDeviceOwner,
         "apiVersion" to 1,
-        "capabilities" to listOf("display.url", "display.brightness", "display.screen", "display.blackout", "display.reload"),
+        "capabilities" to listOf("display.url", "display.brightness", "display.screen", "display.blackout", "display.reload", "display.orientation"),
     )
 
     override fun status(): Map<String, Any?> {
@@ -172,6 +174,7 @@ class KioskController(private val context: Context) : KioskDevice {
         private const val KEY_BRIGHTNESS = "brightness"
         private const val KEY_SCREEN_ON = "screenOn"
         private const val KEY_BLACKOUT = "blackout"
+        private const val KEY_ORIENTATION = "orientation"
         private const val KEY_RELEASED = "released"
     }
 }

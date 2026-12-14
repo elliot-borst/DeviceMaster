@@ -2,6 +2,7 @@ package io.github.elliotborst.devicemaster.kiosk
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Build
@@ -83,6 +84,11 @@ class MainActivity : Activity() {
     }
 
     private fun applyState(s: DisplayState) {
+        requestedOrientation = when (s.orientation) {
+            ORIENTATION_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            ORIENTATION_AUTO -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         val attrs = window.attributes
         attrs.screenBrightness = KioskApi.brightnessToSystem(s.brightness) / 255f
         window.attributes = attrs
