@@ -255,7 +255,7 @@ public sealed class FleetHub : IDisposable
             Nudge(); // refresh its status now
             return (status, answer);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or UriFormatException or InvalidOperationException)
         {
             return (502, JsonSerializer.Serialize(new { error = $"{name} didn't answer ({ex.Message})" }));
         }
@@ -306,7 +306,7 @@ public sealed class FleetHub : IDisposable
                 }
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or JsonException or UriFormatException or InvalidOperationException)
         {
             error = ex is TaskCanceledException ? "no answer (timed out)" : ex.Message;
         }

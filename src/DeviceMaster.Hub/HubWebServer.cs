@@ -926,7 +926,7 @@ function displaysSection(){
   if (!displays.length) return "";
   return `<h1 style="margin-top:26px">Displays</h1><div class="sub">${displays.filter(d => d.Online).length} of ${displays.length} online`
     + (fleetBlackout == null ? "" : ` · fleet Blackout ${fleetBlackout ? "on" : "off"}`) + `</div><div class="cards">` + displays.map(d => {
-    const s = d.Status || {}, N = JSON.stringify(d.Name).replace(/'/g, "&#39;"), id = "d-" + d.Name.replace(/[^A-Za-z0-9]/g, "");
+    const s = d.Status || {}, N = esc(JSON.stringify(d.Name)).replace(/'/g, "&#39;"), id = "d-" + d.Name.replace(/[^A-Za-z0-9]/g, "");
     const where = !d.Online ? `offline${d.Error ? " · " + d.Error : ""}` : [s.Blackout ? "blackout" : s.ScreenOn ? "on" : "screen off",
       s.BatteryPercent != null ? `battery ${s.BatteryPercent}%${s.Charging ? " ⚡" : ""}` : null, s.Version ? `v${s.Version}` : null].filter(Boolean).join(" · ");
     return `<div class="card light">
@@ -935,7 +935,7 @@ function displaysSection(){
       <div class="ctl"><label>Screen</label><div class="seg">
         <button class="${s.ScreenOn ? "on" : ""}" onclick='putDisplay(${N}, {screenOn:true})'>On</button>
         <button class="${s.ScreenOn ? "" : "on"}" onclick='putDisplay(${N}, {screenOn:false})'>Off</button>
-        <button onclick='changePage(${N}, ${JSON.stringify(s.Url || "").replace(/'/g, "&#39;")})'>Change page</button></div></div>
+        <button onclick='changePage(${N}, ${esc(JSON.stringify(s.Url || "")).replace(/'/g, "&#39;")})'>Change page</button></div></div>
       <div class="ctl"><label>Brightness</label><input type="range" min="0" max="100" value="${s.Brightness ?? 100}"
         oninput='document.getElementById("${id}-b").textContent=this.value+"%"' onchange='putDisplay(${N}, {brightness:+this.value})'><span class="val" id="${id}-b">${s.Brightness ?? 100}%</span></div>
       <div class="ctl"><label>Orientation</label><div class="seg">${["portrait","landscape","auto"].map(o =>
