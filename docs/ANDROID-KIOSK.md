@@ -92,3 +92,25 @@ adb shell am broadcast -n $pkg/.ShellReceiver -a $pkg.RELEASE --ez removeOwner t
 ```
 
 A device-owner app can't be force-stopped. Updating it with `adb install -r` (same key) restarts it.
+
+## On the fleet hub
+
+Add each tablet to `hub.json` (the same list on every hub):
+
+```json
+"Displays": [
+  { "Name": "Tablet1", "Url": "http://100.x.y.z:27004", "TokenFile": "/tokens/display-tablet1" }
+]
+```
+
+`TokenFile` holds the tablet's API token (`SHOW_TOKEN` above); the hub never logs it. Use an absolute
+path; only the Windows app resolves a relative one against the folder of `hub.json`. Use the tablet's tailnet IP if the hub can't resolve MagicDNS names (a Docker
+container usually can't).
+
+The hub polls each tablet every few seconds and shows it under **Displays** on the fleet page:
+screen on/off, brightness, page and orientation. Changes are audited like every other fleet write
+(`GET /api/fleet/displays`, `PUT /api/fleet/displays/<name>` with `url`, `brightness`, `screenOn` or `orientation`).
+
+**Blackout:** while the fleet manages Lighting, the active hub copies the fleet's Blackout onto each
+tablet, so the screens go dark with the lights. Set `"FollowBlackout": false` on a display to opt it
+out. A standby hub never writes to a tablet.

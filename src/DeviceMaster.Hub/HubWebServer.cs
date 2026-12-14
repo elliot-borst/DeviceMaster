@@ -253,7 +253,11 @@ public sealed class HubWebServer : IDisposable
         }
         else if (path == "/api/fleet/home")
         {
-            Json(ctx, 200, new { machines = _hub.Machines.Select(m => m.Summarize(now) with { CanWake = _hub.CanWake(m.Name) }), sabnzbd = _hub.Sabnzbd, at = now });
+            Json(ctx, 200, new { machines = _hub.Machines.Select(m => m.Summarize(now) with { CanWake = _hub.CanWake(m.Name) }), displays = _hub.Displays, sabnzbd = _hub.Sabnzbd, at = now });
+        }
+        else if (path == "/api/fleet/displays")
+        {
+            Json(ctx, 200, new { displays = _hub.Displays, fleetBlackout = _hub.FleetBlackout });
         }
         else if (path.StartsWith("/api/fleet/machines/", StringComparison.Ordinal)
                  && _hub.Machine(Uri.UnescapeDataString(path["/api/fleet/machines/".Length..])) is { } machine)
@@ -483,6 +487,7 @@ public sealed class HubWebServer : IDisposable
     /// <list type="bullet">
     /// <item><c>PUT /api/fleet/settings/lighting</c> — body: the lighting fields plus <c>managed</c> (bool)</item>
     /// <item><c>PUT /api/fleet/machines/{name}/lighting</c> — body: lighting fields for that machine, or <c>{"follow":true}</c></item>
+    /// <item><c>PUT /api/fleet/displays/{name}</c> — a kiosk display's url, brightness, screenOn or orientation (#160)</item>
     /// </list>
     /// </summary>
     private void HandleWrite(HttpListenerContext ctx, string path)
@@ -508,6 +513,12 @@ public sealed class HubWebServer : IDisposable
         if (body.Length > 32 * 1024)
         {
             Json(ctx, 413, new { error = "payload too large" });
+            return;
+        }
+
+        if (path.StartsWith("/api/fleet/displays/", StringComparison.Ordinal))
+        {
+            HandleDisplayWrite(ctx, Uri.UnescapeDataString(path["/api/fleet/displays/".Length..]), body, user, store);
             return;
         }
 
@@ -572,6 +583,31 @@ public sealed class HubWebServer : IDisposable
         {
             Json(ctx, 400, new { error = $"invalid settings: {ex.Message}" });
         }
+    }
+
+    /// <summary>
+    /// <c>PUT /api/fleet/displays/{name}</c> (#160): page, brightness, screen on/off or orientation of
+    /// one kiosk display. Signed-in tailnet users and automations only; always audited.
+    /// </summary>
+    private void HandleDisplayWrite(HttpListenerContext ctx, string name, string body, string user, FleetStore store)
+    {
+        if (!_hub.KnowsDisplay(name))
+        {
+            Json(ctx, 404, new { error = "unknown display" });
+            return;
+        }
+
+        var (request, error) = DisplayRequests.Validate(body);
+        if (request is null)
+        {
+            Json(ctx, 400, new { error });
+            return;
+        }
+
+        var (status, answer) = _hub.SetDisplayAsync(name, request).GetAwaiter().GetResult();
+        store.Audit(user, $"display {name}: {DisplayRequests.Describe(request)}{(status == 200 ? "" : $" → failed ({status})")}");
+        _log($"hub: {user} changed display {name} ({status})");
+        Send(ctx, status, "application/json; charset=utf-8", answer);
     }
 
     private static bool TryParseSection(string text, out FleetSection section) =>
@@ -710,7 +746,7 @@ input[type=number] { background:var(--inset); color:var(--text); border:1px soli
 </aside>
 <main id="main"><h1>Servers</h1><div class="sub">loading…</div></main>
 <script>
-let machines = [], selected = null, detail = null;
+let machines = [], selected = null, detail = null, displays = [], fleetBlackout = null;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
 const deg = v => v == null ? "—" : `${v.toFixed(0)} °C`;
 const pct = v => v == null ? "—" : `${v}%`;
@@ -878,7 +914,35 @@ function overview(){
   return `<h1>Servers</h1><div class="sub">${online} of ${machines.length} online</div>${fleetSectionCard("cooling","Cooling")}${fleetLightingCard()}${fleetSectionCard("screens","Screens")}<div class="cards">` + machines.map(m =>
     `<div class="card click" onclick='pick(${JSON.stringify(m.Name)})'>
       <div class="row"><span class="dot ${state(m)}"></span><span class="cname">${esc(m.Name)}</span>${badge(m)}<span class="cmeta">${esc(seen(m))}</span></div>
-      ${stats(m)}${banners(m)}</div>`).join("") + "</div>";
+      ${stats(m)}${banners(m)}</div>`).join("") + "</div>" + displaysSection();
+}
+// Android kiosk displays (#160): page, brightness, screen on/off and orientation; Blackout follows the fleet
+function putDisplay(name, body){ return put(`/api/fleet/displays/${encodeURIComponent(name)}`, body); }
+function changePage(name, current){
+  const url = prompt(`Page for ${name}:`, current || "https://");
+  if (url && url !== current) putDisplay(name, { url });
+}
+function displaysSection(){
+  if (!displays.length) return "";
+  return `<h1 style="margin-top:26px">Displays</h1><div class="sub">${displays.filter(d => d.Online).length} of ${displays.length} online`
+    + (fleetBlackout == null ? "" : ` · fleet Blackout ${fleetBlackout ? "on" : "off"}`) + `</div><div class="cards">` + displays.map(d => {
+    const s = d.Status || {}, N = JSON.stringify(d.Name).replace(/'/g, "&#39;"), id = "d-" + d.Name.replace(/[^A-Za-z0-9]/g, "");
+    const where = !d.Online ? `offline${d.Error ? " · " + d.Error : ""}` : [s.Blackout ? "blackout" : s.ScreenOn ? "on" : "screen off",
+      s.BatteryPercent != null ? `battery ${s.BatteryPercent}%${s.Charging ? " ⚡" : ""}` : null, s.Version ? `v${s.Version}` : null].filter(Boolean).join(" · ");
+    return `<div class="card light">
+      <div class="row"><span class="dot ${d.Online ? (d.SyncError ? "warn" : "ok") : "bad"}"></span><span class="cname">${esc(d.Name)}</span><span class="cmeta">${esc(where)}</span></div>
+      ${d.Online ? `<div class="sub" style="margin:8px 0 0;word-break:break-all">${esc(s.Url)}</div>
+      <div class="ctl"><label>Screen</label><div class="seg">
+        <button class="${s.ScreenOn ? "on" : ""}" onclick='putDisplay(${N}, {screenOn:true})'>On</button>
+        <button class="${s.ScreenOn ? "" : "on"}" onclick='putDisplay(${N}, {screenOn:false})'>Off</button>
+        <button onclick='changePage(${N}, ${JSON.stringify(s.Url || "").replace(/'/g, "&#39;")})'>Change page</button></div></div>
+      <div class="ctl"><label>Brightness</label><input type="range" min="0" max="100" value="${s.Brightness ?? 100}"
+        oninput='document.getElementById("${id}-b").textContent=this.value+"%"' onchange='putDisplay(${N}, {brightness:+this.value})'><span class="val" id="${id}-b">${s.Brightness ?? 100}%</span></div>
+      <div class="ctl"><label>Orientation</label><div class="seg">${["portrait","landscape","auto"].map(o =>
+        `<button class="${s.Orientation === o ? "on" : ""}" onclick='putDisplay(${N}, {orientation:"${o}"})'>${o[0].toUpperCase() + o.slice(1)}</button>`).join("")}</div></div>
+      ${d.FollowBlackout ? "" : `<div class="note">Doesn't follow the fleet's Blackout.</div>`}
+      ${d.SyncError ? `<div class="note">${esc(d.SyncError)}</div>` : ""}` : ""}</div>`;
+  }).join("") + "</div>";
 }
 function machinePage(m){
   const d = detail && detail.summary && detail.summary.Name === m.Name ? detail.status : null;
@@ -925,6 +989,8 @@ async function refresh(){
   try {
     machines = await (await fetch("/api/fleet/machines")).json();
     settings = await (await fetch("/api/fleet/settings")).json();
+    const ds = await (await fetch("/api/fleet/displays")).json();
+    displays = ds.displays || []; fleetBlackout = ds.fleetBlackout;
     if (selected) detail = await (await fetch("/api/fleet/machines/" + encodeURIComponent(selected))).json();
     render();
   } catch { document.getElementById("alldot").className = "dot bad"; }
