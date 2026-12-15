@@ -326,6 +326,11 @@ public sealed class AgentApi
         ctx.Response.Close();
     }
 
+    /// <summary>True if the request carries this machine's agent token (the same constant-time check
+    /// the <c>/api/v1</c> guard uses). Lets a sibling listener — the dashboard's <c>POST /config.json</c>
+    /// — require the same credential for writes without duplicating the comparison. (#146)</summary>
+    public bool CarriesAgentToken(HttpListenerRequest request) => Authorized(request);
+
     private bool Authorized(HttpListenerRequest request)
     {
         var header = request.Headers["Authorization"];
