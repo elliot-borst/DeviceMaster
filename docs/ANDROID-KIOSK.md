@@ -91,7 +91,8 @@ adb shell am broadcast -n $pkg/.ShellReceiver -a $pkg.LOCK                      
 adb shell am broadcast -n $pkg/.ShellReceiver -a $pkg.RELEASE --ez removeOwner true  # decommission
 ```
 
-A device-owner app can't be force-stopped. Updating it with `adb install -r` (same key) restarts it.
+A device-owner app can't be force-stopped. Updating it with `adb install -r` (same key) restarts it,
+and the app brings the kiosk back on screen afterwards (unless it was released).
 
 ## On the fleet hub
 
