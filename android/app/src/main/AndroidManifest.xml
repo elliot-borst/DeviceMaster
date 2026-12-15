@@ -47,6 +47,15 @@
             </intent-filter>
         </receiver>
 
+        <!-- Relaunches the kiosk after an app update. -->
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- adb-only maintenance: DUMP is held by the adb shell, not by ordinary apps. -->
         <receiver
             android:name=".ShellReceiver"
