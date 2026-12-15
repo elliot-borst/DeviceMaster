@@ -9,8 +9,10 @@
 # Signing (#123): with DM_SIGN_KEY_ID set (hex PKCS#11 object id of the code-signing key; in the environment or
 # ~/.config/devicemaster/release.env) and the token
 # reachable, DeviceMaster.exe, the setup and its uninstaller are Authenticode-signed (SHA-256, timestamped)
-# through sign-pkcs11.sh. For Certum's cloud certificate that means SimplySign Desktop logged in on this
-# machine's desktop. Token not reachable: warning and an unsigned build, or an error with --require-signing.
+# through sign-pkcs11.sh, and the Linux tarball gets a detached CMS signature (#143) the update helper
+# verifies before installing as root. For Certum's cloud certificate that means SimplySign Desktop logged
+# in on this machine's desktop. Token not reachable: warning and an unsigned build, or an error with
+# --require-signing. An unsigned Linux build has no .sig and updated fleet hosts will refuse to install it.
 #
 # Needs: git, a .NET 9 SDK (DOTNET, default ~/.dotnet-dm/dotnet), Wine with Inno Setup 6 (WINEPREFIX,
 # default ~/.wine-dm, ISCC at C:\InnoSetup6\ISCC.exe), xvfb-run, osslsigncode, pkcs11-provider, opensc.
@@ -101,7 +103,28 @@ chmod 755 "$WORK/linux/DeviceMaster.App.Headless"
 tar --owner=0 --group=0 -C "$WORK/linux" -czf dist/DeviceMaster-linux-x64.tar.gz .
 (cd dist && sha256sum DeviceMaster-linux-x64.tar.gz > DeviceMaster-linux-x64.tar.gz.sha256)
 
+# detached CMS signature over the Linux tarball (#143): the update helper installs as root, so it must
+# verify WE published the release, not just that it downloaded intact. It checks this .sig against the
+# pinned Certum root + owner identity (scripts/update-helper/{certum-codesign-ca.pem,verify-signature.sh})
+# — the Linux mirror of the Authenticode signature on the Windows setup, made with the same token/cert.
+if [ $SIGN = 1 ]; then
+  awk -v leaf="$WORK/cms-leaf.pem" -v intf="$WORK/cms-int.pem" \
+    '/-----BEGIN CERTIFICATE-----/{n++} {print > (n==1?leaf:intf)}' "$DM_SIGN_CHAIN"
+  uri_id=$(echo "$DM_SIGN_KEY_ID" | sed 's/../%&/g')
+  PKCS11_PROVIDER_MODULE="$DM_PKCS11_MODULE" \
+    openssl cms -sign -binary -in dist/DeviceMaster-linux-x64.tar.gz \
+      -signer "$WORK/cms-leaf.pem" -certfile "$WORK/cms-int.pem" \
+      -inkey "pkcs11:id=$uri_id;type=private" -provider pkcs11 -provider default \
+      -outform DER -out dist/DeviceMaster-linux-x64.tar.gz.sig
+  # the signature must pass the exact check the fleet runs, or this release is not installable
+  ( . "$HERE/../update-helper/verify-signature.sh"
+    dm_verify_signature dist/DeviceMaster-linux-x64.tar.gz dist/DeviceMaster-linux-x64.tar.gz.sig >/dev/null ) \
+    || { echo "the Linux tarball signature failed its own verification — not shipping" >&2; exit 1; }
+  echo "Linux tarball signed and verified against the pinned Certum root"
+fi
+
 mkdir -p "$OUT"
 cp dist/DeviceMaster-Setup.exe dist/DeviceMaster-linux-x64.tar.gz dist/DeviceMaster-linux-x64.tar.gz.sha256 "$OUT/"
+[ -f dist/DeviceMaster-linux-x64.tar.gz.sig ] && cp dist/DeviceMaster-linux-x64.tar.gz.sig "$OUT/"
 (cd "$OUT" && sha256sum DeviceMaster-Setup.exe DeviceMaster-linux-x64.tar.gz)
 echo "Done: v$VERSION in $OUT ($([ $SIGN = 1 ] && echo signed || echo UNSIGNED))"
