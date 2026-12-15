@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Security.Principal;
+using DeviceMaster.Core.Platform;
 
 namespace DeviceMaster.Ui;
 
@@ -127,7 +128,7 @@ internal static class ElevationBroker
         {
             using var process = Process.Start(new ProcessStartInfo
             {
-                FileName = "schtasks",
+                FileName = SystemExecutables.Path("schtasks.exe"),
                 Arguments = arguments,
                 CreateNoWindow = true,
                 UseShellExecute = false,

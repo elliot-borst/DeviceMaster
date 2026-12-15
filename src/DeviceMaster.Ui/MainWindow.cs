@@ -13,6 +13,7 @@ using DeviceMaster.Core.Lighting;
 using DeviceMaster.Core.Conflicts;
 using DeviceMaster.Core.Devices;
 using DeviceMaster.Core.Discovery;
+using DeviceMaster.Core.Platform;
 using DeviceMaster.Core.Updating;
 using DeviceMaster.Devices.CorsairLink;
 using WinForms = System.Windows.Forms;
@@ -1751,7 +1752,7 @@ public sealed class MainWindow : Window
         {
             try
             {
-                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown", args) { CreateNoWindow = true, UseShellExecute = false })!;
+                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(SystemExecutables.Path("shutdown.exe"), args) { CreateNoWindow = true, UseShellExecute = false })!;
                 p.WaitForExit(5_000);
                 return p.ExitCode == 0;
             }
@@ -1919,7 +1920,7 @@ public sealed class MainWindow : Window
     {
         static (int Code, string Output) Netsh(string args)
         {
-            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("netsh", args)
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(SystemExecutables.Path("netsh.exe"), args)
             {
                 CreateNoWindow = true,
                 UseShellExecute = false,
@@ -2425,7 +2426,7 @@ public sealed class MainWindow : Window
         // setup runs only once we've exited, and the waiter relaunches us if it fails (#140)
         var script = Updater.InstallWaiterScript(Environment.ProcessId, installerPath, Environment.ProcessPath ?? "DeviceMaster.exe");
         var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
-        Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}")
+        Process.Start(new ProcessStartInfo(SystemExecutables.Path("powershell.exe"), $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}")
         {
             UseShellExecute = false,
             CreateNoWindow = true,

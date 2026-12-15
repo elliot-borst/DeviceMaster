@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
+using DeviceMaster.Core.Platform;
 
 namespace DeviceMaster.Sensors;
 
@@ -20,6 +22,11 @@ namespace DeviceMaster.Sensors;
 public sealed class PresentMonFpsReader : IDisposable
 {
     private const string PresentMonUrl = "https://github.com/GameTechDev/PresentMon/releases/download/v2.4.1/PresentMon-2.4.1-x64.exe";
+    // SHA-256 of PresentMon-2.4.1-x64.exe (the Intel release PresentMonUrl points at). DeviceMaster
+    // launches PresentMon — possibly elevated — from a user-writable %LOCALAPPDATA% folder, so a
+    // same-privilege attacker could plant a trojaned PresentMon.exe there. Verify every copy (our own,
+    // StarMaster's, and freshly downloaded bytes) against this pin before running it. (#41 family.)
+    private const string PresentMonSha256 = "D74183E7AE630F72CD3690BE0373ECBFDC6CBB86578148AAB8FA2A7166068F34";
     private const string MsColumn = "msBetweenPresents";
     private const string PidColumn = "ProcessID";
     private const string AppColumn = "Application";
@@ -88,7 +95,7 @@ public sealed class PresentMonFpsReader : IDisposable
             // UseShellExecute=false keeps a real parent/child handle so Kill(entireProcessTree)
             // reliably takes PresentMon down with cmd; CreateNoWindow=true still gives cmd a
             // (windowless) console, which PresentMon needs to emit --output_stdout.
-            var psi = new ProcessStartInfo("cmd.exe")
+            var psi = new ProcessStartInfo(SystemExecutables.Path("cmd.exe"))
             {
                 Arguments = $"/c \"\"{exe}\" {args} > \"{_csvPath}\"\"",
                 UseShellExecute = false,
@@ -541,14 +548,14 @@ public sealed class PresentMonFpsReader : IDisposable
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var ourExe = Path.Combine(local, "DeviceMaster", "PresentMon.exe");
-        if (File.Exists(ourExe))
+        if (VerifiedPresentMon(ourExe))
         {
             return ourExe;
         }
 
         // reuse StarMaster's copy if present — same tool/version, avoids a redundant download
         var starMaster = Path.Combine(local, "StarMaster", "PresentMon.exe");
-        if (File.Exists(starMaster))
+        if (VerifiedPresentMon(starMaster))
         {
             return starMaster;
         }
@@ -560,6 +567,11 @@ public sealed class PresentMonFpsReader : IDisposable
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("DeviceMaster");
             var bytes = http.GetByteArrayAsync(PresentMonUrl).GetAwaiter().GetResult();
+            if (!HashMatches(bytes))
+            {
+                _log?.Invoke("FPS monitor: downloaded PresentMon failed its SHA-256 check — refusing to run it");
+                return null;
+            }
             File.WriteAllBytes(ourExe, bytes);
             return ourExe;
         }
@@ -569,6 +581,33 @@ public sealed class PresentMonFpsReader : IDisposable
             return null;
         }
     }
+
+    /// <summary>True only if <paramref name="path"/> exists and its bytes match the pinned PresentMon
+    /// SHA-256. A tampered or unexpected copy is rejected so it is never launched (and, for our own
+    /// copy, is re-downloaded). (#41 family.)</summary>
+    private bool VerifiedPresentMon(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+            if (HashMatches(File.ReadAllBytes(path)))
+            {
+                return true;
+            }
+            _log?.Invoke($"FPS monitor: {path} failed its SHA-256 check — ignoring it");
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool HashMatches(byte[] bytes) =>
+        Convert.ToHexString(SHA256.HashData(bytes)).Equals(PresentMonSha256, StringComparison.OrdinalIgnoreCase);
 
     private void CleanOldCsvs()
     {
