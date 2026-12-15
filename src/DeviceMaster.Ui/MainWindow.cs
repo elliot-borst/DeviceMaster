@@ -1877,7 +1877,10 @@ public sealed class MainWindow : Window
 
             // automations (#83): bearer tokens that may change settings/power, audited under their own names
             var automations = HubAutomations.Load(config.Automations.Select(x => x with { TokenFile = Resolve(x.TokenFile) ?? "" }), LogLine);
-            _hubWeb = new DeviceMaster.Hub.HubWebServer(hub, 27080, LogLine, ["127.0.0.1"], _hubFailover, config.PeerPort, automations);
+            // operator token (#145): a human's dashboard writes carry this (the Tailscale-User-Login header is forgeable)
+            var operatorTokenPath = Resolve(config.OperatorTokenFile) ?? System.IO.Path.Combine(dir, "operator-token");
+            var operatorToken = HubOperatorToken.LoadOrCreate(operatorTokenPath, LogLine);
+            _hubWeb = new DeviceMaster.Hub.HubWebServer(hub, 27080, LogLine, ["127.0.0.1"], _hubFailover, config.PeerPort, automations, operatorToken);
             hub.Start();
             _hubFailover.Start();
             _hubWeb.Start();

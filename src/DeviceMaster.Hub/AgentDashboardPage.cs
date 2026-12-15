@@ -319,11 +319,22 @@ function syncControls(){
   el.addEventListener("pointerdown", () => el._drag = true);
   window.addEventListener("pointerup", () => el._drag = false);
 });
+// operator token for writes (#145): kept per browser session; asked for once when the hub says it's needed
+async function opWrite(url, opts){
+  opts = opts || {};
+  const send = () => { const h = Object.assign({}, opts.headers); const t = sessionStorage.getItem("dm-op-token");
+    if (t) h["Authorization"] = "Bearer " + t; return fetch(url, Object.assign({}, opts, { headers: h })); };
+  let r = await send();
+  if (r.status === 403) { const j = await r.clone().json().catch(() => null);
+    if (j && j.needToken) { const t = prompt("Hub operator token (in the hub's operator-token file / startup log):", "");
+      if (t) { sessionStorage.setItem("dm-op-token", t.trim()); r = await send(); } } }
+  return r;
+}
 function apply(patch){
   if (!cfg) return;
   // one POST per user action (sliders fire on release, colours are a single batched patch) —
   // no debounce: a dropped POST would leave the UI showing a value the server never got
-  fetch("config.json", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(patch) })
+  opWrite("config.json", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(patch) })
     .then(r => r.json()).then(j => {
       if (!j.ok) throw new Error(j.error || "rejected");
       // re-sync the local copy from the server's CLAMPED values (rgbBrightness=150 -> 100 etc.),

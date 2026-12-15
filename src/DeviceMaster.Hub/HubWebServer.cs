@@ -35,13 +35,17 @@ public sealed class HubWebServer : IDisposable
     /// <summary>Bearer tokens that count as a user for writes (#83: agents, scheduled jobs).</summary>
     private readonly HubAutomations? _automations;
 
+    /// <summary>The operator token a human's dashboard writes must carry (#145); null = none configured (tests).</summary>
+    private readonly HubOperatorToken? _operator;
+
     public HubWebServer(FleetHub hub, int port, Action<string> log, IReadOnlyList<string> binds, HubFailover? failover = null, int peerPort = 0,
-        HubAutomations? automations = null)
+        HubAutomations? automations = null, HubOperatorToken? operatorToken = null)
     {
         _hub = hub;
         _log = log;
         _failover = failover;
         _automations = automations;
+        _operator = operatorToken;
         if (failover is { HasPeers: true } && peerPort > 0)
         {
             _peerListener = new HttpListener();
@@ -169,14 +173,22 @@ public sealed class HubWebServer : IDisposable
         }
         else if (_failover is { IsActive: false } standby && IsWrite(ctx.Request.HttpMethod, path))
         {
-            // standby: the active hub makes every change, so its state, pushes and audit stay the only ones
+            // standby: the active hub makes every change, so its state, pushes and audit stay the only ones.
+            // Authorise here (the direct-client entry point) before forwarding — the active trusts the
+            // forwarded user because the peer token authenticates the hop (#145).
+            if (WriteUser(ctx, fromPeer: false) is not { } forwardUser)
+            {
+                WriteAuthRequired(ctx);
+                return;
+            }
+
             string body;
             using (var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
             {
                 body = reader.ReadToEnd();
             }
 
-            var (status, type, answer) = standby.ForwardToActiveAsync(ctx.Request.HttpMethod, ctx.Request.Url?.PathAndQuery ?? path, body, User(ctx))
+            var (status, type, answer) = standby.ForwardToActiveAsync(ctx.Request.HttpMethod, ctx.Request.Url?.PathAndQuery ?? path, body, forwardUser)
                 .GetAwaiter().GetResult();
             Send(ctx, status, type, answer);
             return;
@@ -196,25 +208,25 @@ public sealed class HubWebServer : IDisposable
 
         if (path.StartsWith("/m/", StringComparison.Ordinal))
         {
-            HandleMachinePage(ctx, path);
+            HandleMachinePage(ctx, path, fromPeer);
             return;
         }
 
         if (ctx.Request.HttpMethod == "PUT")
         {
-            HandleWrite(ctx, path);
+            HandleWrite(ctx, path, fromPeer);
             return;
         }
 
         if (ctx.Request.HttpMethod == "POST" && path.StartsWith("/api/fleet/machines/", StringComparison.Ordinal) && path.EndsWith("/power", StringComparison.Ordinal))
         {
-            HandlePower(ctx, Uri.UnescapeDataString(path["/api/fleet/machines/".Length..^"/power".Length]));
+            HandlePower(ctx, Uri.UnescapeDataString(path["/api/fleet/machines/".Length..^"/power".Length]), fromPeer);
             return;
         }
 
         if (ctx.Request.HttpMethod == "POST" && path.StartsWith("/api/fleet/machines/", StringComparison.Ordinal) && path.EndsWith("/update", StringComparison.Ordinal))
         {
-            HandleUpdate(ctx, Uri.UnescapeDataString(path["/api/fleet/machines/".Length..^"/update".Length]));
+            HandleUpdate(ctx, Uri.UnescapeDataString(path["/api/fleet/machines/".Length..^"/update".Length]), fromPeer);
             return;
         }
 
@@ -276,7 +288,7 @@ public sealed class HubWebServer : IDisposable
     /// <c>status.json</c> ← <c>GET /api/v1/status</c>, <c>config.json</c> ← <c>GET/PATCH /api/v1/settings</c>.
     /// Changes need a signed-in tailnet user and are written to the fleet audit log.
     /// </summary>
-    private void HandleMachinePage(HttpListenerContext ctx, string path)
+    private void HandleMachinePage(HttpListenerContext ctx, string path, bool fromPeer = false)
     {
         var parts = path.Split('/', 4); // "", "m", name, rest
         var name = parts.Length > 2 ? Uri.UnescapeDataString(parts[2]) : "";
@@ -325,9 +337,9 @@ public sealed class HubWebServer : IDisposable
 
             case ("POST", "config.json"):
             {
-                if (User(ctx) is not { } user)
+                if (WriteUser(ctx, fromPeer) is not { } user)
                 {
-                    Json(ctx, 403, new { ok = false, error = "changes need a signed-in tailnet user (open the page through its tailnet address)" });
+                    WriteAuthRequired(ctx);
                     return;
                 }
 
@@ -362,11 +374,11 @@ public sealed class HubWebServer : IDisposable
     /// Power on/off/cancel for one server (#49): <c>POST /api/fleet/machines/{name}/power</c> with
     /// <c>{"action":"on|off|cancel"}</c>. Signed-in tailnet users only; always audited.
     /// </summary>
-    private void HandlePower(HttpListenerContext ctx, string name)
+    private void HandlePower(HttpListenerContext ctx, string name, bool fromPeer = false)
     {
-        if (User(ctx) is not { } user)
+        if (WriteUser(ctx, fromPeer) is not { } user)
         {
-            Json(ctx, 403, new { error = "power needs a signed-in tailnet user (open the page through its tailnet address)" });
+            WriteAuthRequired(ctx);
             return;
         }
 
@@ -398,11 +410,11 @@ public sealed class HubWebServer : IDisposable
     /// Update now for one machine (#110): <c>POST /api/fleet/machines/{name}/update</c> presses its
     /// Check for Updates button. Signed-in tailnet users (and automation tokens) only; always audited.
     /// </summary>
-    private void HandleUpdate(HttpListenerContext ctx, string name)
+    private void HandleUpdate(HttpListenerContext ctx, string name, bool fromPeer = false)
     {
-        if (User(ctx) is not { } user)
+        if (WriteUser(ctx, fromPeer) is not { } user)
         {
-            Json(ctx, 403, new { error = "updates need a signed-in tailnet user (open the page through its tailnet address)" });
+            WriteAuthRequired(ctx);
             return;
         }
 
@@ -482,6 +494,39 @@ public sealed class HubWebServer : IDisposable
         : _automations?.Resolve(ctx.Request.Headers["Authorization"]);
 
     /// <summary>
+    /// Who is authorised to make a WRITE, or null to refuse it (#145). The Tailscale-User-Login header is
+    /// forgeable by any process that can reach the loopback port, so it never authorises on its own: a
+    /// direct write must carry the operator token or an automation token. A write forwarded from a peer
+    /// hub is already authenticated by the peer token (checked in <see cref="Handle"/>), so there the
+    /// header is trusted and names the user. The returned name is only for the audit log.
+    /// </summary>
+    private string? WriteUser(HttpListenerContext ctx, bool fromPeer)
+    {
+        if (fromPeer)
+        {
+            return ctx.Request.Headers["Tailscale-User-Login"] is { Length: > 0 } login ? login : null;
+        }
+
+        var auth = ctx.Request.Headers["Authorization"];
+        if (_automations?.Resolve(auth) is { } automation)
+        {
+            return automation;
+        }
+
+        if (_operator is not null && _operator.Matches(auth))
+        {
+            // the human's tailnet identity (if serve provided it) is the audit name, else just "operator"
+            return ctx.Request.Headers["Tailscale-User-Login"] is { Length: > 0 } login ? login : "operator";
+        }
+
+        return null;
+    }
+
+    /// <summary>Refuse a write that carried no valid token; <c>needToken</c> tells the dashboard to ask for one.</summary>
+    private void WriteAuthRequired(HttpListenerContext ctx) =>
+        Json(ctx, 403, new { ok = false, needToken = true, error = "changes need the hub operator token — paste it in the dashboard (it is in the hub's operator-token file / startup log)" });
+
+    /// <summary>
     /// Fleet settings writes (phase 4). Allowed only for a request that tailscale serve marked with
     /// a tailnet user identity (tagged devices and anything else get 403); every change is audited.
     /// <list type="bullet">
@@ -490,7 +535,7 @@ public sealed class HubWebServer : IDisposable
     /// <item><c>PUT /api/fleet/displays/{name}</c> — a kiosk display's url, brightness, screenOn or orientation (#160)</item>
     /// </list>
     /// </summary>
-    private void HandleWrite(HttpListenerContext ctx, string path)
+    private void HandleWrite(HttpListenerContext ctx, string path, bool fromPeer = false)
     {
         if (_hub.Store is not { } store)
         {
@@ -498,9 +543,9 @@ public sealed class HubWebServer : IDisposable
             return;
         }
 
-        if (User(ctx) is not { } user)
+        if (WriteUser(ctx, fromPeer) is not { } user)
         {
-            Json(ctx, 403, new { error = "changes need a signed-in tailnet user (open the page through its tailnet address)" });
+            WriteAuthRequired(ctx);
             return;
         }
 
@@ -799,8 +844,19 @@ function ownLight(name){
 function lightFor(name){ const f = fleetLight() || {}, o = ownLight(name) || {}; const r = {}; LIGHT_KEYS.forEach(k => r[k] = o[k] ?? f[k]); return r; }
 function badge(m){ return m.InSync === true ? `<span class="badge sync">in sync</span>` : m.InSync === false ? `<span class="badge differs">differs from fleet</span>` : ""; }
 function mode(L){ return L.Blackout ? "blackout" : L.RgbOff ? "off" : L.RgbEffect === "Rainbow" ? "rainbow" : L.RgbEffect === "Gta6" ? "gta6" : "colour"; }
+// operator token for writes (#145): kept per browser session; asked for once when the hub says it's needed
+async function opWrite(url, opts){
+  opts = opts || {};
+  const send = () => { const h = Object.assign({}, opts.headers); const t = sessionStorage.getItem("dm-op-token");
+    if (t) h["Authorization"] = "Bearer " + t; return fetch(url, Object.assign({}, opts, { headers: h })); };
+  let r = await send();
+  if (r.status === 403) { const j = await r.clone().json().catch(() => null);
+    if (j && j.needToken) { const t = prompt("Hub operator token (in the hub's operator-token file / startup log):", "");
+      if (t) { sessionStorage.setItem("dm-op-token", t.trim()); r = await send(); } } }
+  return r;
+}
 async function put(url, body){
-  const r = await fetch(url, { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+  const r = await opWrite(url, { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
   if (!r.ok) { const e = await r.json().catch(() => ({})); alert(e.error || `Not saved (${r.status})`); }
   await refresh();
 }
@@ -961,14 +1017,14 @@ function machinePage(m){
 }
 async function updateNow(name){
   if (!confirm(`Update ${name} now? DeviceMaster installs the newest release and restarts (fans and lighting blip).`)) return;
-  const r = await fetch(`/api/fleet/machines/${encodeURIComponent(name)}/update`, { method:"POST" });
+  const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/update`, { method:"POST" });
   const b = await r.json().catch(() => ({}));
   alert(r.ok ? `${name}: checking for updates — it installs a newer release right away` : `${name}: ${b.error || "failed (" + r.status + ")"}`);
 }
 async function powerAct(name, action){
   const words = { off: "Shut down", reboot: "Reboot", on: "Power on" };
   if (!confirm(`${words[action]} ${name}?`)) return;
-  const r = await fetch(`/api/fleet/machines/${encodeURIComponent(name)}/power`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ action }) });
+  const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/power`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ action }) });
   const b = await r.json().catch(() => ({}));
   alert(r.ok ? `${name}: ${b.how || (action === "on" ? "wake packet sent" : "done")}` : `${name}: ${b.error || "failed (" + r.status + ")"}`);
   refresh();

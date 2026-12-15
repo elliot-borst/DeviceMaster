@@ -133,11 +133,22 @@ function askPower(name, action){
   $("mGo").onclick = () => { closeModal(); power(name, action); };
   $("modal").style.display = "flex";
 }
+// operator token for writes (#145): kept per browser session; asked for once when the hub says it's needed
+async function opWrite(url, opts){
+  opts = opts || {};
+  const send = () => { const h = Object.assign({}, opts.headers); const t = sessionStorage.getItem("dm-op-token");
+    if (t) h["Authorization"] = "Bearer " + t; return fetch(url, Object.assign({}, opts, { headers: h })); };
+  let r = await send();
+  if (r.status === 403) { const j = await r.clone().json().catch(() => null);
+    if (j && j.needToken) { const t = prompt("Hub operator token (in the hub's operator-token file / startup log):", "");
+      if (t) { sessionStorage.setItem("dm-op-token", t.trim()); r = await send(); } } }
+  return r;
+}
 async function power(name, action){
   const a = ACTIONS[action];
   busy[name] = a.busy;
   try {
-    const r = await fetch(`/api/fleet/machines/${encodeURIComponent(name)}/power`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ action }) });
+    const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/power`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ action }) });
     const b = await r.json().catch(() => ({}));
     toast(r.ok ? `${name}: ${b.how || a.done}` : `${name}: ${b.error || "failed (" + r.status + ")"}`);
     if (!r.ok) delete busy[name];
@@ -150,7 +161,7 @@ let lighting = null, briBusy = false;
 async function setLights(patch){
   const body = Object.assign({ RgbEnabled:true, RgbOff:false, RgbEffect:"Static", RgbR:128, RgbG:0, RgbB:255, RgbBrightness:100, RgbSpeed:3, Blackout:false },
     lighting || {}, patch, { managed:true });
-  const r = await fetch("/api/fleet/settings/lighting", { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+  const r = await opWrite("/api/fleet/settings/lighting", { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
   toast(r.ok ? "Lighting set for every server" : ((await r.json().catch(() => ({}))).error || "Lighting not changed"));
   loadLights();
 }

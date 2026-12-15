@@ -343,6 +343,27 @@ and power without a signed-in tailnet user, using a bearer token. Add to `hub.js
 A machine's own settings API also accepts `rgbOff` (bool) now; during blackout it sets what leaving
 blackout restores.
 
+## Operator token for dashboard writes (#145)
+
+The `Tailscale-User-Login` header that `tailscale serve` adds identifies a signed-in operator, but any
+process that can reach the hub's loopback port can set that header itself — so the hub no longer treats
+it as proof of authority. **Every write now needs a bearer token**: an automation token (above) or the
+**operator token**, a human's token for the dashboard. The header still names the operator in the audit
+log; it just doesn't authorise on its own.
+
+- The hub reads the operator token from `OperatorTokenFile` in `hub.json`, or (default) from
+  `operator-token` next to the fleet-state file, **generating one on first start** if it's absent. The
+  path and "paste it into the dashboard" hint are logged at startup (the token value is never logged).
+- Retrieve it once: `cat` the file (container: `docker exec <hub> cat /…/operator-token`). In the
+  dashboard, the first time you change something you're asked to paste it; it's kept for that browser
+  session (`sessionStorage`). Reads (the Servers list, status, config) stay open — no token needed.
+- A write without a valid token gets `403 {"needToken":true}`. A standby hub authorises the write with
+  the token, then forwards it to the active hub over the peer-token channel (no operator token re-entry).
+- Rotate: replace the file's contents (32+ chars) and restart the hub; operators re-paste once.
+
+This mainly matters for a **native hub** (e.g. the Windows app), where every local process shares
+loopback. The containerised hub already shares its loopback only with its Tailscale sidecar.
+
 ## Fleet hub failover (#68)
 
 The fleet hub (`devicemaster hub --config hub.json`) can run on several machines at once. One
