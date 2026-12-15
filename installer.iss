@@ -20,15 +20,26 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL=https://github.com/elliot-borst/DeviceMaster
-DefaultDirName={localappdata}\DeviceMaster
+; Per-machine install under Program Files (#156): an admin-only location that no user-level
+; process can write to. The app runs elevated (/RL HIGHEST logon task), so the elevated image
+; must live where a same-privilege attacker can't swap it out. {autopf} is the 64-bit Program
+; Files because the arch directives below put the installer in 64-bit mode.
+DefaultDirName={autopf}\DeviceMaster
 DefaultGroupName=DeviceMaster
-; Zero-question install: no task/dir/ready pages. Startup-with-Windows is ON by default and
-; controlled from inside the app (scheduled task), not by the installer.
+; Near-zero-question install (one UAC consent, since it is now per-machine): no task/dir/ready
+; pages. Startup-with-Windows is ON by default and controlled from inside the app (scheduled
+; task), not by the installer.
 DisableProgramGroupPage=yes
 DisableDirPage=yes
 DisableReadyPage=yes
 DisableFinishedPage=yes
-PrivilegesRequired=lowest
+; Admin so setup can write to Program Files. Auto-updates launched by the already-elevated app
+; inherit that token and stay silent; a non-elevated (degraded) app triggers one UAC consent.
+PrivilegesRequired=admin
+; Self-contained payload is win-x64: install in 64-bit mode so {autopf} is Program Files, not
+; Program Files (x86). Requires Inno Setup 6.3+ (x64compatible); on older 6.x use x64.
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=dist
 OutputBaseFilename=DeviceMaster-Setup
 Compression=lzma
@@ -64,6 +75,7 @@ Filename: "{app}\{#MyAppExe}"; Parameters: "--minimized"; Flags: nowait
 
 [UninstallRun]
 ; The app registers highest-run-level scheduled tasks for silent elevation and autostart
-; (elevated apps can't launch from shell:startup); clean both up on uninstall.
-Filename: "schtasks"; Parameters: "/Delete /TN ""DeviceMaster"" /F"; Flags: runhidden; RunOnceId: "RemoveRunTask"
-Filename: "schtasks"; Parameters: "/Delete /TN ""DeviceMaster Startup"" /F"; Flags: runhidden; RunOnceId: "RemoveStartupTask"
+; (elevated apps can't launch from shell:startup); clean both up on uninstall. Launch schtasks by
+; its absolute System32 path ({sys}), never a bare name, so the search order can't be hijacked (#156).
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""DeviceMaster"" /F"; Flags: runhidden; RunOnceId: "RemoveRunTask"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""DeviceMaster Startup"" /F"; Flags: runhidden; RunOnceId: "RemoveStartupTask"
