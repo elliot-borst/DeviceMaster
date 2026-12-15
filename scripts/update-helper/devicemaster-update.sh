@@ -73,6 +73,22 @@ if ! (cd "$WORK" && sha256sum -c --status "$ASSET.sha256"); then
   log "v$LATEST: checksum mismatch — nothing installed"
   exit 1
 fi
+# publisher authenticity (#143, SecurityStack #41): the .sha256 proves the download wasn't corrupted,
+# not that WE published it. This helper installs as root, so without this an attacker who could publish
+# or forge a release (e.g. a stolen GitHub token) would get root on every Linux host. Require a detached
+# CMS signature made by the owner's Certum certificate — the Linux mirror of the Windows Authenticode pin.
+curl -fsSL -m 60 -o "$WORK/$ASSET.sig" "$BASE/$ASSET.sig" || true
+VERIFY="$(cd "$(dirname "$0")" && pwd)/verify-signature.sh"
+if [ ! -r "$VERIFY" ]; then
+  log "v$LATEST: verify-signature.sh is not installed next to the helper — refusing to install"
+  exit 1
+fi
+# shellcheck source=/dev/null
+. "$VERIFY"
+if ! msg=$(dm_verify_signature "$WORK/$ASSET" "$WORK/$ASSET.sig" 2>/dev/null); then
+  log "v$LATEST: ${msg:-publisher signature check failed} — nothing installed"
+  exit 1
+fi
 mkdir "$WORK/publish"
 tar -xzf "$WORK/$ASSET" -C "$WORK/publish" --no-same-owner
 if [ ! -f "$WORK/publish/DeviceMaster.App.Headless" ]; then

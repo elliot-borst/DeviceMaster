@@ -4,6 +4,10 @@
 # compiles in a memory-capped dotnet/sdk:9.0 container (never on the Unraid host).
 #   scripts/update-helper/build-linux-release.sh <commit> <out dir>
 # then attach both files to the GitHub release with the Windows setup exe.
+#
+# NOTE (#143): this builds an UNSIGNED tarball — it has no publisher signature (.sig), and updated fleet
+# hosts REFUSE to install an unsigned release. Use it only for local/dev testing. Shippable releases are
+# built by scripts/linux-release/build-release-linux.sh, which signs the tarball with the Certum cert.
 set -eu
 COMMIT="${1:?commit}"
 OUT="${2:?out dir}"
