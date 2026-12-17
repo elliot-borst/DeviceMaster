@@ -130,6 +130,15 @@ public sealed class HubOperatorTokenTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(new[] { "127.0.0.1" }, true, true)]
+    [InlineData(new[] { "127.0.0.1", "::1" }, true, true)]
+    [InlineData(new[] { "0.0.0.0" }, true, false)]
+    [InlineData(new[] { "127.0.0.1", "100.64.0.5" }, true, false)]
+    [InlineData(new[] { "127.0.0.1" }, false, false)]
+    public void TrustingTheLoginNeedsAContainerAndLoopbackOnly(string[] binds, bool inContainer, bool allowed) =>
+        Assert.Equal(allowed, HubWebServer.TrustTailscaleIdentityRefusal(binds, inContainer) is null);
+
     private (HubWebServer Web, FleetStore Store, int Port) StartHub(bool trustTailscaleIdentity = false)
     {
         var store = new FleetStore(Path.Combine(_dir, $"fleet-{Guid.NewGuid():N}.json"));
