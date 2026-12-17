@@ -26,7 +26,7 @@ public sealed class MainWindow : Window
     public static string AppVersion { get; } =
         (Assembly.GetExecutingAssembly().GetName().Version?.Major ?? 0).ToString();
 
-    public const string VersionDate = "2026-12-17";
+    public const string VersionDate = "2026-12-18";
 
     private readonly ControlSettings _controlSettings = ControlSettings.Load();
     private ControlLoop? _loop;
@@ -1430,11 +1430,31 @@ public sealed class MainWindow : Window
             _trayIcon = null;
         }
 
+        // each step logged (#175): a step that hangs here once stranded an auto-update
+        LogLine("exit: stopping the fleet hub");
         StopFleetHub(); // a standby hub elsewhere takes over
+        LogLine("exit: stopping the agent API");
         _agentServer?.Dispose(); // no fleet writes while shutting down
         _agentServer = null;
+        LogLine("exit: stopping the control loop");
         _loop?.Stop(); // Corsair hubs back to hardware mode; SL V3 reverts on its own
         _loop = null;
+        LogLine("exit: ready");
+    }
+
+    /// <summary>
+    /// Ends the process after <paramref name="after"/> even if shutdown hangs (#175), on a background thread
+    /// so a blocked UI thread can't stop it. Used on the auto-update path, where the installer waits for us.
+    /// </summary>
+    private void StartExitWatchdog(TimeSpan after)
+    {
+        var watchdog = new Thread(() =>
+        {
+            Thread.Sleep(after);
+            try { LogLine($"exit: still running after {after.TotalSeconds:0} s — forcing exit"); } catch { /* logging must not block exit */ }
+            Environment.Exit(0);
+        }) { IsBackground = true, Name = "DeviceMaster exit watchdog" };
+        watchdog.Start();
     }
 
     private void ExitApplication()
@@ -2424,8 +2444,8 @@ public sealed class MainWindow : Window
 
         if (Updater.LastVerifyNote.Length > 0) LogLine($"auto-update: {_pendingUpdate.Tag} signature OK ({Updater.LastVerifyNote})");
         LogLine($"auto-update: installing {_pendingUpdate.Tag}");
-        PrepareExit(); // release devices and the tray icon before the installer replaces us
-        // setup runs only once we've exited, and the waiter relaunches us if it fails (#140)
+        // the waiter starts FIRST (#175): it waits for us to exit (force-stopping us after 60 s), runs setup,
+        // and relaunches us if setup fails (#140), so a shutdown that hangs can never strand the update
         var script = Updater.InstallWaiterScript(Environment.ProcessId, installerPath, Environment.ProcessPath ?? "DeviceMaster.exe");
         var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
         Process.Start(new ProcessStartInfo(SystemExecutables.Path("powershell.exe"), $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}")
@@ -2433,6 +2453,8 @@ public sealed class MainWindow : Window
             UseShellExecute = false,
             CreateNoWindow = true,
         });
+        StartExitWatchdog(TimeSpan.FromSeconds(30));
+        PrepareExit(); // release devices and the tray icon before the installer replaces us
         Application.Current.Shutdown();
     }
 }
