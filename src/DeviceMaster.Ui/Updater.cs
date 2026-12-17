@@ -120,7 +120,7 @@ public static class Updater
         static string Q(string s) => "'" + s.Replace("'", "''") + "'";
         return string.Join("; ",
             $"$p = Get-Process -Id {pid} -ErrorAction SilentlyContinue",
-            "if ($p) { [void]$p.WaitForExit(60000) }",
+            "if ($p) { if (-not $p.WaitForExit(60000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 } }",
             "Start-Sleep -Seconds 1",
             $"Start-Process -FilePath {Q(installerPath)} -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /FORCECLOSEAPPLICATIONS' -Wait",
             "Start-Sleep -Seconds 8",
