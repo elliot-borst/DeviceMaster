@@ -2359,7 +2359,7 @@ public sealed class MainWindow : Window
 
     private async Task StartUpdateAsync(bool auto = false)
     {
-        if (_downloading || _pendingUpdate?.SetupUrl is not { } setupUrl)
+        if (_downloading || _pendingUpdate?.SetupUrl is null)
         {
             return;
         }
@@ -2370,7 +2370,8 @@ public sealed class MainWindow : Window
         }
 
         _downloading = true;
-        var installerPath = await Updater.DownloadInstallerAsync(setupUrl);
+        var running = WholeVersion.Parse(AppVersion);
+        var installerPath = await Updater.DownloadInstallerAsync(_pendingUpdate, running);
         if (installerPath is null && Updater.LastDownloadError.Length > 0)
         {
             // downloaded but failed the signature check: never run it, and don't open the releases page (it may
@@ -2408,7 +2409,8 @@ public sealed class MainWindow : Window
         _checkLabel.Text = $"↻  Installing {_pendingUpdate.Tag}…";
         // re-check right before running it, off the UI thread (WinVerifyTrust can block on the network)
         var path = installerPath;
-        var (signedOk, why, definite) = await Task.Run(() => (Signing.VerifyOwnerSigned(path, out var r, out var d), r, d));
+        var tag = _pendingUpdate.Version;
+        var (signedOk, why, definite) = await Task.Run(() => (Updater.VerifyInstaller(path, tag, running, out var r, out var d), r, d));
         if (!signedOk)
         {
             if (definite) Updater.BlockedTag = _pendingUpdate.Tag;
