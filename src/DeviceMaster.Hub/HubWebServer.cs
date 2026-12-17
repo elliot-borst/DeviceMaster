@@ -152,8 +152,7 @@ public sealed class HubWebServer : IDisposable
         if (AgentApi.LengthRequired(ctx.Request.HttpMethod, ctx.Request.Headers["Content-Length"], ctx.Request.Headers["Transfer-Encoding"]))
         {
             // #49: on Linux the listener has already answered 411 yet still hands the request over, so a bare
-            // `curl -X POST .../update` would act. Never act on it.
-            _log($"hub: {ctx.Request.HttpMethod} {path} refused: no Content-Length (411)");
+            // `curl -X POST .../update` would act. Never act on it (no log line: this runs before any auth check).
             try
             {
                 Send(ctx, 411, "text/plain; charset=utf-8", "Content-Length required");

@@ -118,6 +118,7 @@ public sealed class AgentApiTests : IDisposable
     [Theory]
     [InlineData("POST", null, null, true)]
     [InlineData("PUT", null, null, true)]
+    [InlineData("post", null, null, true)]
     [InlineData("POST", "", null, true)]
     [InlineData("POST", "0", null, false)]
     [InlineData("POST", null, "chunked", false)]
@@ -141,6 +142,8 @@ public sealed class AgentApiTests : IDisposable
         var api = new AgentApi(host, Token);
         // Windows (http.sys) answers 411 itself and never hands the request over; the Linux managed listener also
         // answers 411 but still hands it over, which is the case the check in TryHandle covers.
+        // (So on Windows this only checks that nothing acts; the Linux behaviour is covered by LengthRequired's table.)
+        var handled = new TaskCompletionSource();
         _ = Task.Run(() =>
         {
             try
@@ -151,6 +154,10 @@ public sealed class AgentApiTests : IDisposable
             }
             catch (Exception ex) when (ex is ObjectDisposedException or HttpListenerException or InvalidOperationException)
             {
+            }
+            finally
+            {
+                handled.TrySetResult();
             }
         });
 
@@ -164,7 +171,8 @@ public sealed class AgentApiTests : IDisposable
             Assert.StartsWith("HTTP/1.1 411", reply);
         }
 
-        await Task.Delay(500); // let a handed-over request finish
+        // a handed-over request (Linux) has finished by now; one that never arrives (Windows) times out harmlessly
+        await Task.WhenAny(handled.Task, Task.Delay(TimeSpan.FromSeconds(3)));
         Assert.Equal(0, host.Shutdowns);
         Assert.Equal(0, host.Cancels);
     }
