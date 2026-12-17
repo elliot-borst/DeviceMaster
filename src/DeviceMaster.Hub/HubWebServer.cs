@@ -38,9 +38,13 @@ public sealed class HubWebServer : IDisposable
     /// <summary>The operator token a human's dashboard writes must carry (#145); null = none configured (tests).</summary>
     private readonly HubOperatorToken? _operator;
 
+    /// <summary>Accept the serve-provided Tailscale login as a write identity (#170); see HubConfig.TrustTailscaleIdentity.</summary>
+    private readonly bool _trustTailscaleIdentity;
+
     public HubWebServer(FleetHub hub, int port, Action<string> log, IReadOnlyList<string> binds, HubFailover? failover = null, int peerPort = 0,
-        HubAutomations? automations = null, HubOperatorToken? operatorToken = null)
+        HubAutomations? automations = null, HubOperatorToken? operatorToken = null, bool trustTailscaleIdentity = false)
     {
+        _trustTailscaleIdentity = trustTailscaleIdentity;
         _hub = hub;
         _log = log;
         _failover = failover;
@@ -519,8 +523,37 @@ public sealed class HubWebServer : IDisposable
             return ctx.Request.Headers["Tailscale-User-Login"] is { Length: > 0 } login ? login : "operator";
         }
 
+        // opted in (#170): only tailscale serve can reach this listener, so its login header is the real user.
+        // Belt and braces: the request must also come from loopback (serve proxies from there).
+        if (_trustTailscaleIdentity
+            && IPAddress.IsLoopback(ctx.Request.RemoteEndPoint.Address)
+            && ctx.Request.Headers["Tailscale-User-Login"] is { Length: > 0 } tailnetUser)
+        {
+            return tailnetUser;
+        }
+
         return null;
     }
+
+    /// <summary>
+    /// Whether <see cref="HubConfig.TrustTailscaleIdentity"/> may take effect (#170), pure: only when every
+    /// bind address is loopback AND the hub runs in a container (its own network namespace, which it shares
+    /// only with the tailscale sidecar). A native hub's loopback is reachable by every local process, which is
+    /// exactly the forgery #145 closed, so there the option is refused. Returns why not, or null when allowed.
+    /// </summary>
+    public static string? TrustTailscaleIdentityRefusal(IReadOnlyList<string> binds, bool inContainer)
+    {
+        if (!inContainer)
+        {
+            return "the hub isn't running in a container, so any local process could forge the login header";
+        }
+
+        var open = binds.Where(b => !(IPAddress.TryParse(b, out var ip) && IPAddress.IsLoopback(ip))).ToList();
+        return open.Count > 0 ? $"the hub listens on {string.Join(", ", open)}, which clients other than tailscale serve can reach" : null;
+    }
+
+    /// <summary>True when this process runs in a Docker/Podman container.</summary>
+    public static bool InContainer() => File.Exists("/.dockerenv") || File.Exists("/run/.containerenv");
 
     /// <summary>Refuse a write that carried no valid token; <c>needToken</c> tells the dashboard to ask for one.</summary>
     private void WriteAuthRequired(HttpListenerContext ctx) =>

@@ -74,6 +74,14 @@ public sealed record HubConfig
     /// </summary>
     public string? OperatorTokenFile { get; init; }
 
+    /// <summary>
+    /// Trust the Tailscale-User-Login header as the operator for dashboard writes, with no token (#170).
+    /// Only safe where nothing but <c>tailscale serve</c> can reach the hub's listener: e.g. a hub in the
+    /// tailscale sidecar's own network namespace, bound to 127.0.0.1 (the container deployment). Never set
+    /// it on a hub whose port other local processes or the LAN can reach: the header is forgeable there (#145).
+    /// </summary>
+    public bool TrustTailscaleIdentity { get; init; }
+
     public static HubConfig Load(string path) =>
         JsonSerializer.Deserialize<HubConfig>(File.ReadAllText(path), AgentApi.Json) ?? new HubConfig();
 }
