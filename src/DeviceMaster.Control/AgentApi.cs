@@ -91,6 +91,16 @@ public sealed class AgentApi
     public static string Revision(FleetProfile profile) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(profile, Json))))[..12].ToLowerInvariant();
 
+    /// <summary>
+    /// True for a POST or PUT that carries neither a Content-Length nor a chunked body: the request the Linux
+    /// HttpListener answers 411 to by itself (#49). Such a request must never be acted on. Goes by the header
+    /// itself: the Linux listener reports ContentLength64 = 0 for such a request, not -1.
+    /// </summary>
+    public static bool LengthRequired(string method, string? contentLengthHeader, string? transferEncoding) =>
+        (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase) || string.Equals(method, "PUT", StringComparison.OrdinalIgnoreCase))
+        && string.IsNullOrEmpty(contentLengthHeader)
+        && !(transferEncoding?.Contains("chunked", StringComparison.OrdinalIgnoreCase) ?? false);
+
     /// <summary>Handles the request when it is an API route (true); leaves anything else to the caller.</summary>
     public bool TryHandle(HttpListenerContext ctx)
     {
@@ -102,11 +112,31 @@ public sealed class AgentApi
 
         try
         {
+            if (LengthRequired(ctx.Request.HttpMethod, ctx.Request.Headers["Content-Length"], ctx.Request.Headers["Transfer-Encoding"]))
+            {
+                // A POST/PUT with neither Content-Length nor chunked encoding. The Linux (managed) HttpListener has
+                // already answered 411 on its own and disposed the response, but it still hands us the context, so
+                // without this check a bare `curl -X POST .../power/shutdown` shut the machine down anyway (#49).
+                // Never act on it (checked before the token, so no log line). Windows' http.sys answers 411 itself and
+                // never hands such a request over; the 411 below is only a fallback.
+                try
+                {
+                    Respond(ctx, 411, new { error = "Content-Length required (send an empty body: Content-Length: 0)" });
+                }
+                catch (ObjectDisposedException)
+                {
+                    // the listener already sent its own 411
+                }
+
+                return true;
+            }
+
             if (!Authorized(ctx.Request))
             {
                 Respond(ctx, 401, new { error = "unauthorized" });
                 return true;
             }
+
 
             var route = path[Prefix.Length..];
             switch ((ctx.Request.HttpMethod, route))

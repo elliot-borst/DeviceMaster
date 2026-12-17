@@ -151,6 +151,20 @@ public sealed class HeadlessWebServer : IDisposable
 
         var path = ctx.Request.Url?.AbsolutePath ?? "/";
         var method = ctx.Request.HttpMethod;
+        if (AgentApi.LengthRequired(method, ctx.Request.Headers["Content-Length"], ctx.Request.Headers["Transfer-Encoding"]))
+        {
+            // #49: the listener has already answered 411 but still hands the request over: never act on it
+            try
+            {
+                ctx.Response.StatusCode = 411;
+                ctx.Response.Close();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            return;
+        }
 
         var handled = false;
         switch ((method, path))

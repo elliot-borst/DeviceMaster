@@ -149,6 +149,22 @@ public sealed class HubWebServer : IDisposable
     private void Handle(HttpListenerContext ctx, bool fromPeer)
     {
         var path = ctx.Request.Url?.AbsolutePath ?? "/";
+        if (AgentApi.LengthRequired(ctx.Request.HttpMethod, ctx.Request.Headers["Content-Length"], ctx.Request.Headers["Transfer-Encoding"]))
+        {
+            // #49: on Linux the listener has already answered 411 yet still hands the request over, so a bare
+            // `curl -X POST .../update` would act. Never act on it (no log line: this runs before any auth check).
+            try
+            {
+                Send(ctx, 411, "text/plain; charset=utf-8", "Content-Length required");
+            }
+            catch (ObjectDisposedException)
+            {
+                // the listener already sent its own 411
+            }
+
+            return;
+        }
+
         if (fromPeer)
         {
             if (_failover is null || !_failover.Authorized(ctx.Request.Headers["Authorization"]))

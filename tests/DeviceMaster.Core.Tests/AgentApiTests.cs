@@ -24,6 +24,30 @@ public sealed class AgentApiTests : IDisposable
         public bool ApplyProfile(FleetProfile profile) => profile.ApplyTo(Settings);
     }
 
+    private sealed class PowerHost : IAgentHost
+    {
+        public int Shutdowns;
+        public int Cancels;
+
+        public ControlStatus Status { get; } = new() { Running = true, Capabilities = new MachineCapabilities { MachineName = "power-box" } };
+
+        public FleetProfile ReadProfile() => FleetProfile.From(new ControlSettings());
+
+        public bool ApplyProfile(FleetProfile profile) => false;
+
+        public string? RequestShutdown(string reason)
+        {
+            Interlocked.Increment(ref Shutdowns);
+            return "test";
+        }
+
+        public bool CancelShutdown()
+        {
+            Interlocked.Increment(ref Cancels);
+            return true;
+        }
+    }
+
     private readonly FakeHost _host = new();
     private readonly HttpListener _listener = new();
     private readonly HttpClient _client = new();
@@ -89,6 +113,88 @@ public sealed class AgentApiTests : IDisposable
     {
         var response = await _client.SendAsync(Request(HttpMethod.Get, "status", token));
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("POST", null, null, true)]
+    [InlineData("PUT", null, null, true)]
+    [InlineData("post", null, null, true)]
+    [InlineData("POST", "", null, true)]
+    [InlineData("POST", "0", null, false)]
+    [InlineData("POST", null, "chunked", false)]
+    [InlineData("POST", null, "gzip, Chunked", false)]
+    [InlineData("GET", null, null, false)]
+    [InlineData("PATCH", "12", null, false)]
+    public void LengthRequiredOnlyForABodilessPostOrPutWithoutLength(string method, string? length, string? te, bool expected) =>
+        Assert.Equal(expected, AgentApi.LengthRequired(method, length, te));
+
+    [Theory]
+    [InlineData("power/shutdown")]
+    [InlineData("power/cancel")]
+    public async Task APostWithoutContentLengthIsNeverActedOn(string route)
+    {
+        // #49: a bare `curl -X POST` (no Content-Length) shut a Linux agent down even though the listener answered 411
+        var host = new PowerHost();
+        var port = FreePort();
+        using var listener = new HttpListener();
+        listener.Prefixes.Add($"http://localhost:{port}/");
+        listener.Start();
+        var api = new AgentApi(host, Token);
+        // Windows (http.sys) answers 411 itself and never hands the request over; the Linux managed listener also
+        // answers 411 but still hands it over, which is the case the check in TryHandle covers.
+        // (So on Windows this only checks that nothing acts; the Linux behaviour is covered by LengthRequired's table.)
+        var handled = new TaskCompletionSource();
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var ctx = listener.GetContext();
+                api.TryHandle(ctx);
+                ctx.Response.Close();
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or HttpListenerException or InvalidOperationException)
+            {
+            }
+            finally
+            {
+                handled.TrySetResult();
+            }
+        });
+
+        using (var tcp = new TcpClient())
+        {
+            await tcp.ConnectAsync(IPAddress.Loopback, port);
+            var stream = tcp.GetStream();
+            var raw = $"POST {AgentApi.Prefix}{route} HTTP/1.1\r\nHost: localhost:{port}\r\nAuthorization: Bearer {Token}\r\nConnection: close\r\n\r\n";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(raw));
+            var reply = await new StreamReader(stream, Encoding.ASCII).ReadToEndAsync();
+            Assert.StartsWith("HTTP/1.1 411", reply);
+        }
+
+        // a handed-over request (Linux) has finished by now; one that never arrives (Windows) times out harmlessly
+        await Task.WhenAny(handled.Task, Task.Delay(TimeSpan.FromSeconds(3)));
+        Assert.Equal(0, host.Shutdowns);
+        Assert.Equal(0, host.Cancels);
+    }
+
+    [Fact]
+    public async Task APostWithAnEmptyBodyStillWorks()
+    {
+        var host = new PowerHost();
+        var port = FreePort();
+        using var listener = new HttpListener();
+        listener.Prefixes.Add($"http://localhost:{port}/");
+        listener.Start();
+        var api = new AgentApi(host, Token);
+        var served = Task.Run(() => api.TryHandle(listener.GetContext()));
+        var request = new HttpRequestMessage(HttpMethod.Post, $"http://localhost:{port}{AgentApi.Prefix}power/shutdown")
+        {
+            Content = new StringContent("", Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new("Bearer", Token);
+        Assert.Equal(HttpStatusCode.Accepted, (await _client.SendAsync(request)).StatusCode);
+        await served.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, host.Shutdowns);
     }
 
     [Fact]
