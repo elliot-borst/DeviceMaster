@@ -639,7 +639,12 @@ internal static class Program
             : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(statePath)) ?? ".", "operator-token");
         var operatorToken = HubOperatorToken.LoadOrCreate(operatorTokenPath, log);
 
-        using var web = new HubWebServer(hub, port, log, binds, failover, config.PeerPort, automations, operatorToken);
+        if (config.TrustTailscaleIdentity)
+        {
+            log("hub: trusting the Tailscale login for dashboard writes (TrustTailscaleIdentity: only tailscale serve may reach this listener)");
+        }
+
+        using var web = new HubWebServer(hub, port, log, binds, failover, config.PeerPort, automations, operatorToken, config.TrustTailscaleIdentity);
         SignalWatcher.Install();
         hub.Start();
         failover.Start();

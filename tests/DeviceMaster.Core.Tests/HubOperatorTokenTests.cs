@@ -109,7 +109,28 @@ public sealed class HubOperatorTokenTests : IDisposable
         }
     }
 
-    private (HubWebServer Web, FleetStore Store, int Port) StartHub()
+    [Fact]
+    public async Task TrustedTailscaleIdentityWritesWithoutTheTokenOnlyWhenOptedIn()
+    {
+        // #170: a hub only tailscale serve can reach may take the serve-provided login as the operator
+        var (web, store, port) = StartHub(trustTailscaleIdentity: true);
+        using (web)
+        {
+            using var client = new HttpClient();
+            var url = $"http://127.0.0.1:{port}/api/fleet/settings/lighting";
+            using var req = new HttpRequestMessage(HttpMethod.Put, url) { Content = Body() };
+            req.Headers.Add("Tailscale-User-Login", "elliot@example.com");
+            using var ok = await client.SendAsync(req);
+            Assert.True(ok.IsSuccessStatusCode, await ok.Content.ReadAsStringAsync());
+            Assert.Contains("elliot@example.com", JsonSerializer.Serialize(store.RecentAudit(5)));
+
+            // still no write with neither a login nor a token
+            using var anonymous = await client.PutAsync(url, Body());
+            Assert.Equal(HttpStatusCode.Forbidden, anonymous.StatusCode);
+        }
+    }
+
+    private (HubWebServer Web, FleetStore Store, int Port) StartHub(bool trustTailscaleIdentity = false)
     {
         var store = new FleetStore(Path.Combine(_dir, $"fleet-{Guid.NewGuid():N}.json"));
         var hub = new FleetHub(new HubConfig(), _ => { }, store: store);
@@ -117,7 +138,7 @@ public sealed class HubOperatorTokenTests : IDisposable
         File.WriteAllText(opFile, OpToken);  // known value for the assertions
         var op = HubOperatorToken.LoadOrCreate(opFile);
         var port = FreePort();
-        var web = new HubWebServer(hub, port, _ => { }, ["127.0.0.1"], operatorToken: op);
+        var web = new HubWebServer(hub, port, _ => { }, ["127.0.0.1"], operatorToken: op, trustTailscaleIdentity: trustTailscaleIdentity);
         web.Start();
         return (web, store, port);
     }

@@ -38,9 +38,13 @@ public sealed class HubWebServer : IDisposable
     /// <summary>The operator token a human's dashboard writes must carry (#145); null = none configured (tests).</summary>
     private readonly HubOperatorToken? _operator;
 
+    /// <summary>Accept the serve-provided Tailscale login as a write identity (#170); see HubConfig.TrustTailscaleIdentity.</summary>
+    private readonly bool _trustTailscaleIdentity;
+
     public HubWebServer(FleetHub hub, int port, Action<string> log, IReadOnlyList<string> binds, HubFailover? failover = null, int peerPort = 0,
-        HubAutomations? automations = null, HubOperatorToken? operatorToken = null)
+        HubAutomations? automations = null, HubOperatorToken? operatorToken = null, bool trustTailscaleIdentity = false)
     {
+        _trustTailscaleIdentity = trustTailscaleIdentity;
         _hub = hub;
         _log = log;
         _failover = failover;
@@ -517,6 +521,12 @@ public sealed class HubWebServer : IDisposable
         {
             // the human's tailnet identity (if serve provided it) is the audit name, else just "operator"
             return ctx.Request.Headers["Tailscale-User-Login"] is { Length: > 0 } login ? login : "operator";
+        }
+
+        // opted in (#170): only tailscale serve can reach this listener, so its login header is the real user
+        if (_trustTailscaleIdentity && ctx.Request.Headers["Tailscale-User-Login"] is { Length: > 0 } tailnetUser)
+        {
+            return tailnetUser;
         }
 
         return null;
