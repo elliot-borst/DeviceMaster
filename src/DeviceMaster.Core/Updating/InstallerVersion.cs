@@ -11,9 +11,9 @@ public static class InstallerVersion
 {
     public const string ProductName = "DeviceMaster";
 
-    /// <summary>Hard floor: the first release whose setup embeds its version. Every owner-signed setup older than
-    /// this carries no usable version and is refused, whatever the release metadata says.</summary>
-    public const int MinimumRelease = 157;
+    /// <summary>Hard floor: no setup older than release 156 embeds its version (#161), so every older owner-signed
+    /// setup is refused, whatever the release metadata says.</summary>
+    public const int MinimumRelease = 156;
 
     /// <summary>Pure check of a signed setup's embedded <paramref name="product"/> and <paramref name="fileVersion"/>
     /// ("157.0.0.0") against the release <paramref name="tag"/> it came from and the <paramref name="running"/>
