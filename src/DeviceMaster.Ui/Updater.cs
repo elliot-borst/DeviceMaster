@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -128,10 +129,42 @@ public static class Updater
                 + $"catch {{ Start-Process -FilePath {Q(appExe)} -ArgumentList '--minimized' }} }}");
     }
 
-    /// <summary>Downloads the setup exe and checks it is signed by the owner (<see cref="Signing"/>);
-    /// returns its path, or null on failure.</summary>
-    public static async Task<string?> DownloadInstallerAsync(string url)
+    /// <summary>The full check of a downloaded setup: signed by the owner (<see cref="Signing"/>) AND its signed
+    /// version info says it is DeviceMaster release <paramref name="tag"/>, newer than <paramref name="running"/>
+    /// (<see cref="InstallerVersion"/>, #161). May block on the network: never call it on the UI thread.</summary>
+    public static bool VerifyInstaller(string path, int[] tag, int[] running, out string reason, out bool definite)
     {
+        if (!Signing.VerifyOwnerSigned(path, out reason, out definite)) return false;
+        var note = reason; // e.g. "revocation check skipped"
+        string? product, version;
+        try
+        {
+            var info = FileVersionInfo.GetVersionInfo(path);
+            product = info.ProductName;
+            version = $"{info.FileMajorPart}.{info.FileMinorPart}.{info.FileBuildPart}.{info.FilePrivatePart}";
+        }
+        catch (Exception ex)
+        {
+            reason = $"couldn't read its version info ({ex.Message})";
+            definite = false;
+            return false;
+        }
+
+        if (!InstallerVersion.Check(product, version, tag, running, out reason))
+        {
+            definite = true;
+            return false;
+        }
+
+        reason = note;
+        return true;
+    }
+
+    /// <summary>Downloads the setup exe of <paramref name="update"/> and checks it (<see cref="VerifyInstaller"/>);
+    /// returns its path, or null on failure.</summary>
+    public static async Task<string?> DownloadInstallerAsync(UpdateInfo update, int[] running)
+    {
+        if (update.SetupUrl is not { } url) return null;
         LastDownloadError = "";
         LastDownloadDefinite = false;
         LastVerifyNote = "";
@@ -164,7 +197,7 @@ public static class Updater
         }
 
         // WinVerifyTrust can block on the network (revocation lookups): keep it off the UI thread
-        var (ok, reason, definite) = await Task.Run(() => (Signing.VerifyOwnerSigned(path, out var why, out var def), why, def));
+        var (ok, reason, definite) = await Task.Run(() => (VerifyInstaller(path, update.Version, running, out var why, out var def), why, def));
         if (ok)
         {
             LastVerifyNote = reason; // e.g. "revocation check skipped" - logged by the caller

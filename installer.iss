@@ -18,6 +18,11 @@
 AppId={{B7E2D9A4-3C61-4E8F-A52B-90D417C6E8AB}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+; The updater binds a downloaded setup to its release (#161): after the signature check it requires this
+; (signed) version info to say DeviceMaster and the exact release number, newer than the running build.
+VersionInfoVersion={#MyAppVersion}.0.0.0
+VersionInfoProductName={#MyAppName}
+VersionInfoProductVersion={#MyAppVersion}.0.0.0
 AppPublisher={#MyAppPublisher}
 AppPublisherURL=https://github.com/elliot-borst/DeviceMaster
 ; Per-machine install under Program Files (#156): an admin-only location that no user-level
