@@ -113,6 +113,46 @@ public static class UsbHubPorts
         }
     }
 
+    /// <summary>
+    /// Power-cycles the port a USB device is plugged into, on its parent hub: the software equivalent
+    /// of replugging just that device (#184). Needs elevation. Throws on failure; returns the hub and
+    /// port it cycled.
+    /// </summary>
+    public static (string HubInstanceId, int Port) CycleDevicePort(string deviceInstanceId)
+    {
+        var parent = UsbDeviceRestarter.TryGetParentInstanceId(deviceInstanceId)
+                     ?? throw new IOException($"{deviceInstanceId} has no parent hub");
+        var port = PortNumber(deviceInstanceId)
+                   ?? throw new IOException($"{deviceInstanceId} reports no port number on {parent}");
+        CyclePort(parent, port);
+        return (parent, port);
+    }
+
+    /// <summary>
+    /// The USB device node (<c>USB\VID_xxxx&amp;PID_xxxx\…</c>, not an interface <c>&amp;MI_nn</c> node) that a
+    /// HID interface path belongs to, found by walking up the device tree. Null when there is none.
+    /// </summary>
+    public static string? UsbDeviceNodeOf(string interfacePath)
+    {
+        var id = UsbDeviceRestarter.InstanceIdFromInterfacePath(interfacePath);
+        for (var depth = 0; id is not null && depth < 4; depth++)
+        {
+            if (IsUsbDeviceNode(id))
+            {
+                return id;
+            }
+
+            id = UsbDeviceRestarter.TryGetParentInstanceId(id);
+        }
+
+        return null;
+    }
+
+    /// <summary>A whole USB device's node: <c>USB\VID_…</c>, not one of its interfaces and not a root hub.</summary>
+    public static bool IsUsbDeviceNode(string instanceId) =>
+        instanceId.StartsWith(@"USB\VID_", StringComparison.OrdinalIgnoreCase)
+        && !instanceId.Contains("&MI_", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsRootHub(string instanceId) =>
         instanceId.StartsWith(@"USB\ROOT_HUB", StringComparison.OrdinalIgnoreCase);
 

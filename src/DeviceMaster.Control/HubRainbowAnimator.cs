@@ -15,21 +15,27 @@ public sealed class HubRainbowAnimator : IDisposable
 {
     private const int FrameMs = 66;
     private const int FailureBackoffMs = 3_000;
+    private const int QuietLogEvery = 20; // log a failing hub's retries once a minute (20 × 3 s)
 
     private readonly Func<IReadOnlyList<LinkHub>> _hubs;
     private readonly Action<string>? _log;
+    private readonly HubColorRecovery? _recovery;
     private readonly CancellationTokenSource _cts = new();
     private readonly Dictionary<string, long> _retryAt = [];
+    private readonly Dictionary<string, int> _failStreak = [];
     private readonly Thread _thread;
     private volatile Settings? _settings;
 
     private sealed record Settings(RgbEffect Effect, int Speed, int Brightness);
 
     /// <param name="hubs">The hubs open right now (read every frame; the loop owns the list).</param>
-    public HubRainbowAnimator(Func<IReadOnlyList<LinkHub>> hubs, Action<string>? log)
+    /// <param name="recovery">Told about every frame's outcome, so a hub stuck refusing frames gets
+    /// its session reopened or its USB port power-cycled by the loop (#184).</param>
+    public HubRainbowAnimator(Func<IReadOnlyList<LinkHub>> hubs, Action<string>? log, HubColorRecovery? recovery = null)
     {
         _hubs = hubs;
         _log = log;
+        _recovery = recovery;
         _thread = new Thread(Run) { IsBackground = true, Name = "DeviceMaster rainbow", Priority = ThreadPriority.BelowNormal };
         _thread.Start();
     }
@@ -66,12 +72,27 @@ public sealed class HubRainbowAnimator : IDisposable
                         hub.ApplyLedColors(hub.TotalLeds == 0
                             ? ReadOnlySpan<byte>.Empty
                             : RainbowEffect.Frame(hub.TotalLeds, phase, settings.Brightness, settings.Effect));
+                        if (_failStreak.Remove(hub.SerialNumber))
+                        {
+                            _log?.Invoke($"rainbow: hub {Short(hub.SerialNumber)}… frames flowing again");
+                        }
+
+                        _recovery?.NoteSuccess(hub);
                     }
                     catch (Exception ex)
                     {
-                        // the loop handles dropped/reopened hubs; just back off this one for a moment
+                        // back this hub off for a moment; a hub stuck failing is escalated by the
+                        // recovery (session reopen, then a USB power cycle), which the loop carries out
                         _retryAt[hub.SerialNumber] = started + FailureBackoffMs;
-                        _log?.Invoke($"rainbow: hub {hub.SerialNumber[..Math.Min(8, hub.SerialNumber.Length)]}… frame failed ({ex.Message}) — retrying in 3 s");
+                        var streak = _failStreak[hub.SerialNumber] = _failStreak.GetValueOrDefault(hub.SerialNumber) + 1;
+                        _recovery?.NoteFailure(hub, ex, "rainbow");
+
+                        // the first failure of a run, then once a minute: a stuck hub must not flood the log
+                        if (streak == 1 || streak % QuietLogEvery == 0)
+                        {
+                            _log?.Invoke($"rainbow: hub {Short(hub.SerialNumber)}… frame failed ({ex.Message}) — retrying in 3 s"
+                                + (streak > 1 ? $" ({streak} failures in a row)" : ""));
+                        }
                     }
                 }
             }
@@ -81,6 +102,8 @@ public sealed class HubRainbowAnimator : IDisposable
             token.WaitHandle.WaitOne(_settings is null ? 250 : Math.Max(wait, 5));
         }
     }
+
+    private static string Short(string serial) => serial[..Math.Min(8, serial.Length)];
 
     public void Dispose()
     {

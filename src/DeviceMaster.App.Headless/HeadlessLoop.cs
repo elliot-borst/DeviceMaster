@@ -47,6 +47,7 @@ public sealed partial class HeadlessLoop : IDisposable
     // rainbow frames stream from a background animator (shared with the desktop ControlLoop)
     private HubRainbowAnimator? _rainbow;
     private volatile LinkHub[] _hubSnapshot = [];
+    private readonly HubColorRecovery _colorRecovery; // #184: reopen / power-cycle a hub stuck refusing colour
     private readonly Dictionary<string, long> _hubOpenNotBefore = []; // serial -> cooldown (failed opens)
     private readonly HashSet<string> _hubOpenWarned = [];             // warned about this serial's failures
     private readonly Dictionary<string, int> _hubReceivedDuty = [];   // serial -> last duty that reached it
@@ -77,6 +78,7 @@ public sealed partial class HeadlessLoop : IDisposable
         _initial = config;
         _config = config;
         _log = log ?? (static _ => { });
+        _colorRecovery = new HubColorRecovery(_log);
         // skip the "reload" on the first tick: remember the file as we loaded it
         try
         {
@@ -209,6 +211,7 @@ public sealed partial class HeadlessLoop : IDisposable
         var cfg = _config;
         var warnings = new List<string>();
 
+        RunColorRecoverySteps(warnings);
         EnsureHubs(cfg, warnings);
         EnsureGpuRgb(cfg, warnings);
         EnsureRamRgb(cfg);
@@ -337,7 +340,7 @@ public sealed partial class HeadlessLoop : IDisposable
 
         // ---- RGB (hubs + GPU ENE) ----
         _hubSnapshot = _hubs.ToArray();
-        _rainbow ??= new HubRainbowAnimator(() => _hubSnapshot, _log);
+        _rainbow ??= new HubRainbowAnimator(() => _hubSnapshot, _log, _colorRecovery);
         _rainbow.Update(cfg.Control);
         if (cfg.Control.RgbEnabled)
         {
@@ -487,7 +490,8 @@ public sealed partial class HeadlessLoop : IDisposable
                 continue;
             }
 
-            if (Environment.TickCount64 < _hubOpenNotBefore.GetValueOrDefault(serial))
+            if (Environment.TickCount64 < _hubOpenNotBefore.GetValueOrDefault(serial)
+                || _colorRecovery.IsPowerCycling(device.DevicePath))
             {
                 continue;
             }
@@ -541,6 +545,32 @@ public sealed partial class HeadlessLoop : IDisposable
         catch
         {
             return device.DevicePath;
+        }
+    }
+
+    /// <summary>
+    /// #184: carries out the colour-recovery steps queued since the last tick: the stuck hub's session
+    /// is closed (hardware mode meanwhile) and EnsureHubs reopens it right away with the full init; a
+    /// USB power cycle runs in the background and EnsureHubs skips the hub until it is over.
+    /// </summary>
+    private void RunColorRecoverySteps(List<string> warnings)
+    {
+        foreach (var (serial, step) in _colorRecovery.TakePending())
+        {
+            if (_hubs.FirstOrDefault(h => h.SerialNumber == serial) is not { } hub)
+            {
+                continue; // already dropped; EnsureHubs reopens it anyway
+            }
+
+            DropHub(hub, step == HubColorRecoveryStep.PowerCycleUsb
+                ? "colour path stuck — power-cycling its USB port"
+                : "colour path stuck — reopening the session", warnings);
+            _hubSnapshot = _hubs.ToArray(); // no more rainbow frames to this session
+            _hubOpenNotBefore.Remove(serial); // reopen this tick, not after the drop cooldown
+            if (step == HubColorRecoveryStep.PowerCycleUsb)
+            {
+                _colorRecovery.PowerCycleInBackground(hub.SerialNumber, hub.DevicePath);
+            }
         }
     }
 
@@ -769,6 +799,7 @@ public sealed partial class HeadlessLoop : IDisposable
             try
             {
                 hub.ApplyStaticColor(r, g, b);
+                _colorRecovery.NoteSuccess(hub);
                 _appliedHubRgb[hub.SerialNumber] = key;
                 _hubRgbRetryAt.Remove(hub.SerialNumber);
                 _hubRgbRefreshDue[hub.SerialNumber] = Environment.TickCount64 + HubRgbRefreshMs;
@@ -783,6 +814,7 @@ public sealed partial class HeadlessLoop : IDisposable
                 // same retry path as a failed first apply
                 _appliedHubRgb.Remove(hub.SerialNumber);
                 _hubRgbRetryAt[hub.SerialNumber] = Environment.TickCount64 + 10_000;
+                _colorRecovery.NoteFailure(hub, ex, "RGB"); // a hub stuck failing is escalated (#184)
                 warnings.Add($"RGB on hub {hub.SerialNumber[..8]}… failed: {ex.Message} (retry in 10 s)");
                 _log($"RGB on hub {hub.SerialNumber[..8]}… failed: {ex.Message}");
             }

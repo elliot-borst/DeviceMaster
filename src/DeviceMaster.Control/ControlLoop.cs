@@ -217,6 +217,7 @@ public sealed class ControlLoop : IDisposable
     {
         _settings = settings;
         _log = log;
+        _colorRecovery = new HubColorRecovery(log);
     }
 
     public ControlStatus Status => _status;
@@ -567,7 +568,7 @@ public sealed class ControlLoop : IDisposable
         Lap("headers");
 
         _hubSnapshot = _hubs.ToArray();
-        _rainbow ??= new HubRainbowAnimator(() => _hubSnapshot, _log);
+        _rainbow ??= new HubRainbowAnimator(() => _hubSnapshot, _log, _colorRecovery);
         _rainbow.Update(settings);
         if (settings.RgbEnabled)
         {
@@ -763,8 +764,14 @@ public sealed class ControlLoop : IDisposable
     // 100%) gets backed off instead of flapped, and the caller escalates to a software USB replug
     private readonly HubFailureBreaker _hubBreaker = new();
 
+    // #184: a hub stuck refusing colour writes (rainbow frames, static colour) gets its session
+    // reopened, then its USB port power-cycled; the steps are carried out here, on the loop thread
+    private readonly HubColorRecovery _colorRecovery;
+
     private void EnsureDevices(List<string> warnings)
     {
+        RunColorRecoverySteps();
+
         if (_hubs.Count == 0 || Environment.TickCount64 >= _hubRediscoverDue)
         {
             _hubRediscoverDue = Environment.TickCount64 + HubRediscoverMs;
@@ -773,7 +780,8 @@ public sealed class ControlLoop : IDisposable
             {
                 if (openHubPaths.Contains(device.DevicePath)
                     || Environment.TickCount64 < _hubPathRetryNotBefore.GetValueOrDefault(device.DevicePath)
-                    || _hubBreaker.IsBackedOff(device.DevicePath, Environment.TickCount64))
+                    || _hubBreaker.IsBackedOff(device.DevicePath, Environment.TickCount64)
+                    || _colorRecovery.IsPowerCycling(device.DevicePath))
                 {
                     continue;
                 }
@@ -1164,6 +1172,7 @@ public sealed class ControlLoop : IDisposable
             try
             {
                 hub.ApplyStaticColor(r, g, b);
+                _colorRecovery.NoteSuccess(hub);
                 _appliedHubRgb[hub.SerialNumber] = key;
                 _hubRgbRetryAt.Remove(hub.SerialNumber);
                 _hubRgbRefreshDue[hub.SerialNumber] = Environment.TickCount64 + HubRgbRefreshMs;
@@ -1176,9 +1185,11 @@ public sealed class ControlLoop : IDisposable
             catch (Exception ex)
             {
                 // drop the applied key so a failed steady-state refresh recovers through the
-                // same retry path as a failed first apply (and warns until it heals)
+                // same retry path as a failed first apply (and warns until it heals); a hub stuck
+                // failing is escalated like a stuck rainbow (#184)
                 _appliedHubRgb.Remove(hub.SerialNumber);
                 _hubRgbRetryAt[hub.SerialNumber] = Environment.TickCount64 + 10_000;
+                _colorRecovery.NoteFailure(hub, ex, "RGB");
                 warnings.Add($"RGB on hub {hub.SerialNumber[..8]}… failed: {ex.Message}");
 
                 // also into the log — color failures used to be invisible post-mortem
@@ -2141,6 +2152,45 @@ public sealed class ControlLoop : IDisposable
 
     // per-hub fingerprint of the channels that currently report a tach, for reseat detection
     private readonly Dictionary<string, string> _hubTachSignatures = [];
+
+    /// <summary>
+    /// #184: carries out the colour-recovery steps queued since the last tick. The hub's session is
+    /// closed (it falls back to hardware mode, its own safe fan behaviour, for the moment it is
+    /// closed) and rediscovery reopens it this tick with the full init a fresh start does: software
+    /// mode, then the colour endpoint and reset frame on the next colour write. A power cycle runs
+    /// in the background and rediscovery skips the hub until it is over, so the tick never waits.
+    /// Not a session failure: the #211 breaker is not involved.
+    /// </summary>
+    private void RunColorRecoverySteps()
+    {
+        foreach (var (serial, step) in _colorRecovery.TakePending())
+        {
+            var hub = _hubs.FirstOrDefault(h => h.SerialNumber == serial);
+            if (hub is null)
+            {
+                continue; // already closed; rediscovery reopens it anyway
+            }
+
+            _hubs.Remove(hub);
+            _hubSnapshot = _hubs.ToArray(); // no more rainbow frames to this session
+            try
+            {
+                hub.Dispose(); // back to hardware mode, then the handle closes
+            }
+            catch (Exception ex)
+            {
+                _log?.Invoke($"hub {hub.SerialNumber[..8]}… close for recovery: {ex.Message}");
+            }
+
+            _hubTimeoutStreak.Remove(hub.SerialNumber);
+            if (step == HubColorRecoveryStep.PowerCycleUsb)
+            {
+                _colorRecovery.PowerCycleInBackground(hub.SerialNumber, hub.DevicePath);
+            }
+
+            _hubRediscoverDue = 0; // reopen now (a hub being power-cycled waits for its cycle to end)
+        }
+    }
 
     /// <summary>
     /// #211: one failed hub session. Repeated failures trip the <see cref="HubFailureBreaker"/>,

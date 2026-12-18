@@ -53,6 +53,14 @@ is strictly by USB VID/PID (`KnownDeviceRegistry`) — unrecognized devices are 
   detects and heals (LED-power pulse + repaint when the tach returns). (A blipped pump was
   once seen ignoring re-streams until a full colour-path rebuild — `LinkHub.InvalidateColorPath`
   — but pumps are no longer driven.)
+- **A hub can get stuck refusing colour writes while fan duties still work** (seen after the
+  app was force-closed mid-animation: error `0x07` on every reset frame, `0x01` on registry
+  reads, for good). Retrying never heals it, so `HubColorRecoveryPolicy` escalates per hub:
+  after 5 consecutive colour failures (rainbow frames or static colour) the session is closed
+  and reopened with the full init, twice; then the hub's own USB port is power-cycled
+  (Windows: its port on the parent hub, falling back to a restart of its USB device node;
+  Linux: the sysfs authorized toggle), at most once per 10 minutes and 3 times in a row, after
+  which it retries quietly. While closed the hub runs on its hardware fallback.
 - Hardware-mode endpoint reads are rejected (error `0x03`) — enumeration and telemetry
   require software mode. Graceful exit must restore hardware mode (implemented).
 - Chain devices are identified by (model, variant) bytes — see `LinkDeviceCatalog`. Anything
