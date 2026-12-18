@@ -781,7 +781,7 @@ public sealed class ControlLoop : IDisposable
                 if (openHubPaths.Contains(device.DevicePath)
                     || Environment.TickCount64 < _hubPathRetryNotBefore.GetValueOrDefault(device.DevicePath)
                     || _hubBreaker.IsBackedOff(device.DevicePath, Environment.TickCount64)
-                    || _colorRecovery.IsPowerCycling(device.DevicePath))
+                    || (_colorRecovery.AnyPowerCycling && _colorRecovery.IsPowerCycling(TryGetSerial(device))))
                 {
                     continue;
                 }
@@ -2163,14 +2163,12 @@ public sealed class ControlLoop : IDisposable
     /// </summary>
     private void RunColorRecoverySteps()
     {
-        foreach (var (serial, step) in _colorRecovery.TakePending())
+        // only steps for sessions still open: a step queued for an earlier session of the same hub
+        // must not close the healthy one rediscovery has opened since
+        foreach (var (hub, step) in _colorRecovery.TakePendingFor(_hubs))
         {
-            var hub = _hubs.FirstOrDefault(h => h.SerialNumber == serial);
-            if (hub is null)
-            {
-                continue; // already closed; rediscovery reopens it anyway
-            }
-
+            var powerCycle = step == HubColorRecoveryStep.PowerCycleUsb
+                && _colorRecovery.CanPowerCycle(hub.SerialNumber, hub.DevicePath);
             _hubs.Remove(hub);
             _hubSnapshot = _hubs.ToArray(); // no more rainbow frames to this session
             try
@@ -2182,8 +2180,9 @@ public sealed class ControlLoop : IDisposable
                 _log?.Invoke($"hub {hub.SerialNumber[..8]}… close for recovery: {ex.Message}");
             }
 
+            _colorRecovery.Closed(hub);
             _hubTimeoutStreak.Remove(hub.SerialNumber);
-            if (step == HubColorRecoveryStep.PowerCycleUsb)
+            if (powerCycle)
             {
                 _colorRecovery.PowerCycleInBackground(hub.SerialNumber, hub.DevicePath);
             }
@@ -2239,6 +2238,18 @@ public sealed class ControlLoop : IDisposable
                 _log?.Invoke("recover by restarting the container (docker restart devicemaster) or replugging "
                     + "the hub; it runs on its hardware fallback until then");
             }
+        }
+    }
+
+    private static string TryGetSerial(HidSharp.HidDevice device)
+    {
+        try
+        {
+            return device.GetSerialNumber();
+        }
+        catch
+        {
+            return device.DevicePath;
         }
     }
 

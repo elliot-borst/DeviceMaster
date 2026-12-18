@@ -58,7 +58,8 @@ public sealed class HubRainbowAnimator : IDisposable
                 var phase = RainbowEffect.PhaseAt(started, settings.Speed);
                 foreach (var hub in _hubs())
                 {
-                    if (started < _retryAt.GetValueOrDefault(hub.SerialNumber))
+                    if (started < _retryAt.GetValueOrDefault(hub.SerialNumber)
+                        || _recovery?.IsClosing(hub) == true) // the loop is about to close it (#184)
                     {
                         continue;
                     }

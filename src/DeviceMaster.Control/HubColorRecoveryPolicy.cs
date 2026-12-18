@@ -29,7 +29,11 @@ public readonly record struct HubColorRecoveryDecision(HubColorRecoveryStep Step
 /// <c>reopensBeforePowerCycle</c> times), then power-cycle the hub's USB port, at most once per
 /// <c>powerCycleCooldownMs</c> and <c>maxPowerCycles</c> times in a row, then give up (quiet
 /// retries go on). One success resets the escalation; the power-cycle cooldown survives it.
-/// Pure and clock-injected so the thresholds have tests; not thread-safe (callers lock).
+/// The caller reports each power cycle's outcome (<see cref="NotePowerCycleResult"/>): only a cycle
+/// that actually ran is charged to the cooldown and the count; one that could not run (not elevated,
+/// not an identified Link hub) is offered again after <c>failedCycleRetryMs</c>, so the hub is never
+/// closed every few seconds for a cycle that cannot happen. No new step is decided while a cycle is
+/// in flight. Pure and clock-injected so the thresholds have tests; not thread-safe (callers lock).
 /// </summary>
 public sealed class HubColorRecoveryPolicy
 {
@@ -37,11 +41,13 @@ public sealed class HubColorRecoveryPolicy
     public const int DefaultReopensBeforePowerCycle = 2;
     public const long DefaultPowerCycleCooldownMs = 10 * 60_000;
     public const int DefaultMaxPowerCycles = 3;
+    public const long DefaultFailedCycleRetryMs = 5 * 60_000;
 
     private readonly int _failuresPerStep;
     private readonly int _reopensBeforePowerCycle;
     private readonly long _powerCycleCooldownMs;
     private readonly int _maxPowerCycles;
+    private readonly long _failedCycleRetryMs;
     private readonly Dictionary<string, State> _hubs = new(StringComparer.OrdinalIgnoreCase);
 
     private sealed class State
@@ -50,7 +56,9 @@ public sealed class HubColorRecoveryPolicy
         public int SinceLastStep;  // failures since the last escalation step (a step needs a fresh burst)
         public int Reopens;
         public int PowerCycles;
-        public long? LastPowerCycleAt;
+        public long? LastPowerCycleAt;  // last cycle that actually ran
+        public long NextCycleAttemptAt; // after a cycle that could not run
+        public bool CyclePending;       // decided, outcome not reported yet
         public bool GaveUp;
     }
 
@@ -58,16 +66,19 @@ public sealed class HubColorRecoveryPolicy
         int failuresPerStep = DefaultFailuresPerStep,
         int reopensBeforePowerCycle = DefaultReopensBeforePowerCycle,
         long powerCycleCooldownMs = DefaultPowerCycleCooldownMs,
-        int maxPowerCycles = DefaultMaxPowerCycles)
+        int maxPowerCycles = DefaultMaxPowerCycles,
+        long failedCycleRetryMs = DefaultFailedCycleRetryMs)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(failuresPerStep, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(reopensBeforePowerCycle);
         ArgumentOutOfRangeException.ThrowIfNegative(powerCycleCooldownMs);
         ArgumentOutOfRangeException.ThrowIfNegative(maxPowerCycles);
+        ArgumentOutOfRangeException.ThrowIfNegative(failedCycleRetryMs);
         _failuresPerStep = failuresPerStep;
         _reopensBeforePowerCycle = reopensBeforePowerCycle;
         _powerCycleCooldownMs = powerCycleCooldownMs;
         _maxPowerCycles = maxPowerCycles;
+        _failedCycleRetryMs = failedCycleRetryMs;
     }
 
     /// <summary>
@@ -106,14 +117,39 @@ public sealed class HubColorRecoveryPolicy
             return new(first ? HubColorRecoveryStep.GiveUp : HubColorRecoveryStep.None, s.Failures);
         }
 
-        if (s.LastPowerCycleAt is { } last && nowMs - last < _powerCycleCooldownMs)
+        if (s.CyclePending
+            || (s.LastPowerCycleAt is { } last && nowMs - last < _powerCycleCooldownMs)
+            || nowMs < s.NextCycleAttemptAt)
         {
-            return new(HubColorRecoveryStep.None, s.Failures); // back off: quiet retrying until the cooldown ends
+            return new(HubColorRecoveryStep.None, s.Failures); // back off: quiet retrying
         }
 
-        s.PowerCycles++;
-        s.LastPowerCycleAt = nowMs;
+        s.CyclePending = true;
         return new(HubColorRecoveryStep.PowerCycleUsb, s.Failures);
+    }
+
+    /// <summary>
+    /// The outcome of a <see cref="HubColorRecoveryStep.PowerCycleUsb"/> decision. Only a cycle that
+    /// <paramref name="ran"/> starts the cooldown and counts toward the maximum; one that was skipped
+    /// or failed is offered again after the failed-cycle retry delay.
+    /// </summary>
+    public void NotePowerCycleResult(string hub, long nowMs, bool ran)
+    {
+        if (!_hubs.TryGetValue(hub, out var s))
+        {
+            return;
+        }
+
+        s.CyclePending = false;
+        if (ran)
+        {
+            s.PowerCycles++;
+            s.LastPowerCycleAt = nowMs;
+        }
+        else
+        {
+            s.NextCycleAttemptAt = nowMs + _failedCycleRetryMs;
+        }
     }
 
     /// <summary>The hub's colour path worked: the escalation starts over (the power-cycle cooldown stays).</summary>

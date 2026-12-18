@@ -60,7 +60,9 @@ is strictly by USB VID/PID (`KnownDeviceRegistry`) — unrecognized devices are 
   and reopened with the full init, twice; then the hub's own USB port is power-cycled
   (Windows: its port on the parent hub, falling back to a restart of its USB device node;
   Linux: the sysfs authorized toggle), at most once per 10 minutes and 3 times in a row, after
-  which it retries quietly. While closed the hub runs on its hardware fallback.
+  which it retries quietly. A cycle that cannot run (app not elevated, device not identified as a
+  Link hub) is not counted and is offered again after 5 minutes. While closed the hub runs on its
+  hardware fallback.
 - Hardware-mode endpoint reads are rejected (error `0x03`) — enumeration and telemetry
   require software mode. Graceful exit must restore hardware mode (implemented).
 - Chain devices are identified by (model, variant) bytes — see `LinkDeviceCatalog`. Anything

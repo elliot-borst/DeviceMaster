@@ -15,16 +15,29 @@ public class HubColorRecoveryPolicyTests
 {
     private const long Cooldown = 600_000;
 
-    private static HubColorRecoveryStep[] Fail(HubColorRecoveryPolicy p, string hub, int times, ref long now, long stepMs = 3_000)
+    /// <summary>Fails <paramref name="times"/> times, reporting each decided power cycle as <paramref name="cyclesRun"/>.</summary>
+    private static HubColorRecoveryStep[] Fail(HubColorRecoveryPolicy p, string hub, int times, ref long now,
+        long stepMs = 3_000, bool cyclesRun = true)
     {
         var steps = new HubColorRecoveryStep[times];
         for (var i = 0; i < times; i++)
         {
-            steps[i] = p.NoteFailure(hub, now).Step;
+            steps[i] = Step(p, hub, now, cyclesRun);
             now += stepMs;
         }
 
         return steps;
+    }
+
+    private static HubColorRecoveryStep Step(HubColorRecoveryPolicy p, string hub, long now, bool cycleRuns = true)
+    {
+        var step = p.NoteFailure(hub, now).Step;
+        if (step == HubColorRecoveryStep.PowerCycleUsb)
+        {
+            p.NotePowerCycleResult(hub, now, cycleRuns);
+        }
+
+        return step;
     }
 
     [Fact]
@@ -61,7 +74,7 @@ public class HubColorRecoveryPolicyTests
         // still failing straight after the cycle: quiet retrying, no more reopens or cycles
         while (now < cycledAt + Cooldown - 3_000)
         {
-            Assert.Equal(HubColorRecoveryStep.None, p.NoteFailure("hub", now).Step);
+            Assert.Equal(HubColorRecoveryStep.None, Step(p, "hub", now));
             now += 3_000;
         }
 
@@ -79,7 +92,7 @@ public class HubColorRecoveryPolicyTests
         var giveUps = 0;
         for (var i = 0; i < 2_000; i++)
         {
-            var step = p.NoteFailure("hub", now).Step;
+            var step = Step(p, "hub", now);
             cycles += step == HubColorRecoveryStep.PowerCycleUsb ? 1 : 0;
             giveUps += step == HubColorRecoveryStep.GiveUp ? 1 : 0;
             now += 3_000; // 100 minutes of a hub failing every frame retry
@@ -142,6 +155,119 @@ public class HubColorRecoveryPolicyTests
              HubColorRecoveryStep.None, HubColorRecoveryStep.PowerCycleUsb,
              HubColorRecoveryStep.None, HubColorRecoveryStep.GiveUp],
             steps);
+    }
+
+    [Fact]
+    public void NoNewStepWhileACycleIsInFlight()
+    {
+        var p = new HubColorRecoveryPolicy();
+        long now = 0;
+        Fail(p, "hub", 10, ref now); // two reopens
+        for (var i = 0; i < 4; i++, now += 3_000) p.NoteFailure("hub", now);
+        Assert.Equal(HubColorRecoveryStep.PowerCycleUsb, p.NoteFailure("hub", now).Step); // outcome not reported yet
+
+        // the cycle is still running (minutes, say): failures keep coming but decide nothing
+        for (var i = 0; i < 50; i++)
+        {
+            now += 3_000;
+            Assert.Equal(HubColorRecoveryStep.None, p.NoteFailure("hub", now).Step);
+        }
+    }
+
+    [Fact]
+    public void ACycleThatCouldNotRunIsNotCharged()
+    {
+        var p = new HubColorRecoveryPolicy(failedCycleRetryMs: 300_000);
+        long now = 0;
+        var steps = Fail(p, "hub", 15, ref now, cyclesRun: false); // not elevated: the cycle never ran
+        Assert.Equal(HubColorRecoveryStep.PowerCycleUsb, steps[14]);
+        var refusedAt = now - 3_000;
+
+        // offered again after the failed-cycle retry delay (5 min), not the 10 min cooldown
+        while (now < refusedAt + 300_000 - 3_000)
+        {
+            Assert.Equal(HubColorRecoveryStep.None, Step(p, "hub", now, cycleRuns: false));
+            now += 3_000;
+        }
+
+        Assert.Contains(HubColorRecoveryStep.PowerCycleUsb, Fail(p, "hub", 5, ref now, cyclesRun: false));
+    }
+
+    [Fact]
+    public void CyclesThatCouldNotRunNeverUseUpTheMaximum()
+    {
+        var p = new HubColorRecoveryPolicy(failedCycleRetryMs: 300_000);
+        long now = 0;
+        var offered = 0;
+        for (var i = 0; i < 2_000; i++, now += 3_000)
+        {
+            var step = Step(p, "hub", now, cycleRuns: false);
+            offered += step == HubColorRecoveryStep.PowerCycleUsb ? 1 : 0;
+            Assert.NotEqual(HubColorRecoveryStep.GiveUp, step);
+        }
+
+        Assert.True(offered > HubColorRecoveryPolicy.DefaultMaxPowerCycles); // never charged, never given up
+
+        // once one does run, it is charged: the next real cycle waits for the 10 min cooldown
+        while (Step(p, "hub", now, cycleRuns: true) != HubColorRecoveryStep.PowerCycleUsb)
+        {
+            now += 3_000;
+        }
+
+        var ranAt = now;
+        do
+        {
+            now += 3_000;
+        }
+        while (Step(p, "hub", now) != HubColorRecoveryStep.PowerCycleUsb);
+
+        Assert.True(now - ranAt >= Cooldown);
+    }
+
+    [Fact]
+    public void AStaleStepNeverClosesANewerSession()
+    {
+        var log = new List<string>();
+        var recovery = new HubColorRecovery(log.Add, new HubColorRecoveryPolicy(failuresPerStep: 1), () => 0);
+        var oldSession = new object();
+        var stuck = new LinkHubException("Hub returned error 0x07 for command 0600", 0x07);
+        recovery.NoteFailure(oldSession, "SERIAL01", stuck, "rainbow"); // queued for the old session
+        Assert.True(recovery.IsClosing(oldSession));
+
+        // the loop has since reopened the hub: a new session object with the same serial
+        var newSession = new object();
+        Assert.Empty(recovery.TakePendingFor(new[] { newSession }));
+        Assert.False(recovery.IsClosing(oldSession));
+        Assert.False(recovery.IsClosing(newSession));
+    }
+
+    [Fact]
+    public void AStepForTheOpenSessionIsCarriedOutOnce()
+    {
+        var recovery = new HubColorRecovery(null, new HubColorRecoveryPolicy(failuresPerStep: 1), () => 0);
+        var session = new object();
+        var stuck = new LinkHubException("Hub returned error 0x07 for command 0600", 0x07);
+        recovery.NoteFailure(session, "SERIAL01", stuck, "rainbow");
+        recovery.NoteFailure(session, "SERIAL01", stuck, "RGB"); // a second step for the same session
+
+        var steps = recovery.TakePendingFor(new[] { new object(), session });
+        var only = Assert.Single(steps);
+        Assert.Same(session, only.Session);
+        Assert.Equal(HubColorRecoveryStep.ReopenSession, only.Step);
+        Assert.True(recovery.IsClosing(session)); // until the loop reports it closed
+        recovery.Closed(session);
+        Assert.False(recovery.IsClosing(session));
+        Assert.Empty(recovery.TakePendingFor(new[] { session }));
+    }
+
+    [Fact]
+    public void FailuresThatAreNotStuckQueueNothing()
+    {
+        var recovery = new HubColorRecovery(null, new HubColorRecoveryPolicy(failuresPerStep: 1), () => 0);
+        var session = new object();
+        Assert.Equal(0, recovery.NoteFailure(session, "S", new ObjectDisposedException("stream"), "rainbow"));
+        Assert.False(recovery.IsClosing(session));
+        Assert.Empty(recovery.TakePendingFor(new[] { session }));
     }
 
     [Fact]

@@ -491,7 +491,7 @@ public sealed partial class HeadlessLoop : IDisposable
             }
 
             if (Environment.TickCount64 < _hubOpenNotBefore.GetValueOrDefault(serial)
-                || _colorRecovery.IsPowerCycling(device.DevicePath))
+                || _colorRecovery.IsPowerCycling(serial))
             {
                 continue;
             }
@@ -555,19 +555,19 @@ public sealed partial class HeadlessLoop : IDisposable
     /// </summary>
     private void RunColorRecoverySteps(List<string> warnings)
     {
-        foreach (var (serial, step) in _colorRecovery.TakePending())
+        // only steps for sessions still open: a step queued for an earlier session of the same hub
+        // must not drop the healthy one opened since
+        foreach (var (hub, step) in _colorRecovery.TakePendingFor(_hubs))
         {
-            if (_hubs.FirstOrDefault(h => h.SerialNumber == serial) is not { } hub)
-            {
-                continue; // already dropped; EnsureHubs reopens it anyway
-            }
-
-            DropHub(hub, step == HubColorRecoveryStep.PowerCycleUsb
+            var powerCycle = step == HubColorRecoveryStep.PowerCycleUsb
+                && _colorRecovery.CanPowerCycle(hub.SerialNumber, hub.DevicePath);
+            _hubSnapshot = _hubs.Where(h => !ReferenceEquals(h, hub)).ToArray(); // no more rainbow frames to it
+            DropHub(hub, powerCycle
                 ? "colour path stuck — power-cycling its USB port"
                 : "colour path stuck — reopening the session", warnings);
-            _hubSnapshot = _hubs.ToArray(); // no more rainbow frames to this session
-            _hubOpenNotBefore.Remove(serial); // reopen this tick, not after the drop cooldown
-            if (step == HubColorRecoveryStep.PowerCycleUsb)
+            _colorRecovery.Closed(hub);
+            _hubOpenNotBefore.Remove(hub.SerialNumber); // reopen this tick, not after the drop cooldown
+            if (powerCycle)
             {
                 _colorRecovery.PowerCycleInBackground(hub.SerialNumber, hub.DevicePath);
             }
