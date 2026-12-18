@@ -163,7 +163,9 @@ public sealed class AgentApiTests : IDisposable
 
         using (var tcp = new TcpClient())
         {
-            await tcp.ConnectAsync(IPAddress.Loopback, port);
+            // by name, like the listener prefix: where localhost resolves to ::1 first (Docker), the managed Linux
+            // listener binds only that, so 127.0.0.1 is refused (#182)
+            await tcp.ConnectAsync("localhost", port);
             var stream = tcp.GetStream();
             var raw = $"POST {AgentApi.Prefix}{route} HTTP/1.1\r\nHost: localhost:{port}\r\nAuthorization: Bearer {Token}\r\nConnection: close\r\n\r\n";
             await stream.WriteAsync(Encoding.ASCII.GetBytes(raw));
