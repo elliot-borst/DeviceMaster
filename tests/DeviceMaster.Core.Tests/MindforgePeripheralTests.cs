@@ -32,7 +32,8 @@ public class HwmonFanControlTests : IDisposable
 
     private static void Set(string dir, string file, int value) => File.WriteAllText(Path.Combine(dir, file), $"{value}\n");
 
-    private static void Lock(string file) => File.SetAttributes(file, FileAttributes.ReadOnly); // writes now fail, like EIO
+    // writes now fail, like EIO; not for root on Unix, which ignores the mode, hence [WriteFailureFact] (#198)
+    private static void Lock(string file) => File.SetAttributes(file, FileAttributes.ReadOnly);
 
     [Fact]
     public void ControlsOnlySpinningHeadersAndNeverBelowTheFloor()
@@ -213,7 +214,7 @@ public class HwmonFanControlTests : IDisposable
         Assert.Equal("2", Read(dir, "pwm3_enable"));
     }
 
-    [Fact]
+    [WriteFailureFact]
     public void AHandbackWaitsForTheLastDutyWriteToSettle()
     {
         var dir = Chip("nct6687", (2, 2000, 2));
@@ -231,7 +232,7 @@ public class HwmonFanControlTests : IDisposable
         Assert.Equal("2", Read(dir, "pwm2_enable"));
     }
 
-    [Fact]
+    [WriteFailureFact]
     public void AHandbackTheControllerUndoesIsRetriedThenFullSpeed()
     {
         var dir = Chip("nct6687", (2, 2000, 2));
@@ -255,7 +256,7 @@ public class HwmonFanControlTests : IDisposable
         Assert.Equal("255", Read(dir, "pwm2")); // full speed, never a frozen duty
     }
 
-    [Fact]
+    [WriteFailureFact]
     public void ReleaseAlsoCoversDroppedHeaders()
     {
         var dir = Chip("nct6687", (1, 1800, 2), (2, 2000, 2));
@@ -275,7 +276,7 @@ public class HwmonFanControlTests : IDisposable
         Assert.Equal("2", Read(dir, "pwm2_enable"));
     }
 
-    [Fact]
+    [WriteFailureFact]
     public void AFailedReleaseIsReportedAndLeftAtFullSpeed()
     {
         var dir = Chip("nct6687", (1, 1800, 2));
@@ -540,4 +541,17 @@ public class TurzxDashboardTests
     [InlineData("NVIDIA GeForce RTX 4090, 44, 0, 14.85, 23900, 24564, [N/A]", null)]
     [InlineData("NVIDIA GeForce RTX 4090, 44, 0, 14.85, 23900, 24564", null)]
     public void GpuFanSpeedIsParsed(string row, double? expected) => Assert.Equal(expected, DeviceMaster.Sensors.Linux.NvidiaSmi.ParseLine(row)!.FanPercent);
+}
+
+/// <summary>A test that needs <c>Lock</c> to make writes fail: skipped when running as root on Unix (e.g. the default
+/// dotnet/sdk container), where a read-only file is still writable (#198).</summary>
+public sealed class WriteFailureFactAttribute : FactAttribute
+{
+    public WriteFailureFactAttribute()
+    {
+        if (!OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess)
+        {
+            Skip = "runs as root: read-only fake sysfs files stay writable, so write failures can't be simulated";
+        }
+    }
 }
