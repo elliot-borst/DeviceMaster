@@ -78,6 +78,21 @@ public static partial class LinuxUsbRestarter
             : null;
     }
 
+    /// <summary>The VID:PID a USB device directory reports (its idVendor/idProduct files), or null.</summary>
+    public static Devices.UsbId? TryReadUsbId(string usbDeviceDir)
+    {
+        try
+        {
+            var vid = File.ReadAllText(Path.Combine(usbDeviceDir, "idVendor")).Trim();
+            var pid = File.ReadAllText(Path.Combine(usbDeviceDir, "idProduct")).Trim();
+            return Devices.UsbId.TryParse($"{vid}:{pid}", out var id) ? id : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Deauthorize + reauthorize one USB device directory: the software equivalent of replugging
     /// it. Throws if the authorized files are not writable (container not privileged).
