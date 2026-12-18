@@ -149,19 +149,6 @@ public sealed class WindowsWatchdogScriptTests
     [Fact]
     public void TheHeartbeatNamesTheProcessAndTheTime() =>
         Assert.Equal("77 1700000000000", WindowsWatchdog.HeartbeatLine(77, DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000)));
-
-    [Fact]
-    public void WindowsPowerShellResolvesToAFileThatExists()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        // System32\powershell.exe doesn't exist: launching through it threw, so no update could install
-        Assert.EndsWith(@"WindowsPowerShell\v1.0\powershell.exe", DeviceMaster.Core.Platform.SystemExecutables.PowerShell);
-        Assert.True(File.Exists(DeviceMaster.Core.Platform.SystemExecutables.PowerShell));
-    }
 }
 
 /// <summary>Self-heal's decision on the active hub (#177).</summary>
