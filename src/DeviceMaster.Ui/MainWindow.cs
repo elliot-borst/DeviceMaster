@@ -2448,11 +2448,24 @@ public sealed class MainWindow : Window
         // and relaunches us if setup fails (#140), so a shutdown that hangs can never strand the update
         var script = Updater.InstallWaiterScript(Environment.ProcessId, installerPath, Environment.ProcessPath ?? "DeviceMaster.exe");
         var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
-        Process.Start(new ProcessStartInfo(SystemExecutables.Path("powershell.exe"), $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}")
+        try
         {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        });
+            Process.Start(new ProcessStartInfo(SystemExecutables.PowerShell, $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            // no hand-off, no shutdown (#179): keep running (fans controlled) and try again on the next check
+            LogLine($"auto-update: {_pendingUpdate.Tag} not installed — couldn't start the installer hand-off: {ex.Message}");
+            _checkLabel.Text = $"⚠  Update {_pendingUpdate.Tag} not installed yet: couldn't start the installer";
+            await Task.Delay(5000);
+            RestoreCheckButton();
+            return;
+        }
+
         StartExitWatchdog(TimeSpan.FromSeconds(30));
         PrepareExit(); // release devices and the tray icon before the installer replaces us
         Application.Current.Shutdown();
