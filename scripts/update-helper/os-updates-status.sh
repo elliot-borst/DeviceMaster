@@ -4,11 +4,12 @@
 # container can't see the host's packages), as root, every few hours: devicemaster-os-check.timer on
 # systemd hosts, unraid-shutdown-watch.sh on Unraid. Point it at the agent's shared folder:
 #   os-updates-status.sh /srv/devicemaster/power/os-updates.json
-# Fields: os, version, pending, security, available, rebootRequired, lastUpdated, checkedAt, error.
+# Fields: os, version, pending, security, available, rebootRequired, lastUpdated, checkedAt, error, canInstall
+# (#193: true where os-update-install.sh can install the updates, i.e. pacman/apt hosts with it installed).
 set -u
 OUT="${1:?usage: os-updates-status.sh <out file>}"
 now=$(date -u +%FT%TZ)
-os=""; version=""; pending=null; security=null; available=null; reboot=false; last=null; error=null
+os=""; version=""; can=false; pending=null; security=null; available=null; reboot=false; last=null; error=null
 
 iso() { date -u -d "$1" +%FT%TZ 2>/dev/null; }
 q() { printf '"%s"' "$(printf %s "$1" | sed 's/["\\]/\\&/g')"; }
@@ -28,6 +29,7 @@ if [ -f /etc/unraid-version ]; then
 elif command -v pacman >/dev/null; then
   # Arch / CachyOS: checkupdates syncs a private copy of the package databases, so it is safe to run
   os=$( . /etc/os-release; echo "${PRETTY_NAME:-${NAME:-Arch Linux}}")
+  [ -x /usr/local/sbin/os-update-install.sh ] && can=true
   if list=$(checkupdates 2>/dev/null) || [ $? -eq 2 ]; then   # exit 2 = nothing to update
     pending=$(printf '%s' "$list" | grep -c .)
   else
@@ -40,6 +42,7 @@ elif command -v pacman >/dev/null; then
 elif command -v apt-get >/dev/null; then
   # Debian / Ubuntu: a dry-run upgrade against the lists the system's apt-daily timer keeps fresh
   os=$( . /etc/os-release; echo "${PRETTY_NAME:-${NAME:-Debian}}")
+  [ -x /usr/local/sbin/os-update-install.sh ] && can=true
   if sim=$(apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null); then
     pending=$(printf '%s\n' "$sim" | grep -c '^Inst ')
     security=$(printf '%s\n' "$sim" | grep '^Inst ' | grep -c -- '-security')
@@ -56,6 +59,6 @@ else
 fi
 
 tmp="$OUT.tmp"
-printf '{"os":%s,"version":%s,"pending":%s,"security":%s,"available":%s,"rebootRequired":%s,"lastUpdated":%s,"checkedAt":"%s","error":%s}\n' \
-  "$(q "$os")" "$([ -n "$version" ] && q "$version" || echo null)" "$pending" "$security" "$available" "$reboot" "$last" "$now" "$error" > "$tmp" \
+printf '{"os":%s,"version":%s,"pending":%s,"security":%s,"available":%s,"rebootRequired":%s,"lastUpdated":%s,"checkedAt":"%s","error":%s,"canInstall":%s}\n' \
+  "$(q "$os")" "$([ -n "$version" ] && q "$version" || echo null)" "$pending" "$security" "$available" "$reboot" "$last" "$now" "$error" "$can" > "$tmp" \
   && mv -f "$tmp" "$OUT"

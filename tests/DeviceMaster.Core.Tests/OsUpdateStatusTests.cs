@@ -76,4 +76,54 @@ public class OsUpdateStatusTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void OffersAnInstallOnlyWhenItCanAndSomethingIsWaiting()
+    {
+        var waiting = Fresh(pending: 65, lastUpdatedDaysAgo: 1) with { CanInstall = true };
+        Assert.True(waiting.OffersInstall(Now));
+        Assert.False((waiting with { CanInstall = false }).OffersInstall(Now)); // Unraid, or no helper on the host
+        Assert.False((waiting with { Pending = 0 }).OffersInstall(Now));
+        Assert.False((waiting with { InstallState = "running", InstallStartedAt = Now.AddMinutes(-5) }).OffersInstall(Now));
+        // a helper that died mid-install doesn't hide the button for ever
+        Assert.True((waiting with { InstallState = "running", InstallStartedAt = Now.AddHours(-3) }).OffersInstall(Now));
+    }
+
+    [Fact]
+    public void TheLineShowsAnInstallsProgressAndResult()
+    {
+        var report = Fresh(pending: 65, lastUpdatedDaysAgo: 1);
+        var running = report.WithInstall(new OsUpdateStatus { InstallState = "running", InstallStartedAt = Now.AddMinutes(-3) });
+        Assert.Contains("installing updates", running.Summary(Now));
+
+        var done = report.WithInstall(new OsUpdateStatus
+            { InstallState = "done", InstallStartedAt = Now.AddMinutes(-20), InstallFinishedAt = Now.AddMinutes(-10), InstallMessage = "65 packages updated" });
+        Assert.Contains("(65 packages updated)", done.Summary(Now));
+        Assert.DoesNotContain("installed", done.Summary(Now.AddDays(1))); // an old result drops off the line
+
+        var failed = report.WithInstall(new OsUpdateStatus
+            { InstallState = "failed", InstallStartedAt = Now.AddMinutes(-20), InstallFinishedAt = Now.AddMinutes(-10), InstallMessage = "package manager exit 100" });
+        Assert.Contains("install failed", failed.Summary(Now));
+        Assert.Contains("package manager exit 100", failed.Summary(Now));
+        Assert.Same(report, report.WithInstall(null));
+    }
+
+    [Fact]
+    public void ReadsTheInstallHelpersJson()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"dm-osi-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, """
+            {"installState":"done","installStartedAt":"2026-12-19T01:00:00Z","installFinishedAt":"2026-12-19T01:06:00Z","installMessage":"65 packages updated"}
+            """);
+        try
+        {
+            var s = OsUpdateStatus.ReadFile(path)!;
+            Assert.Equal(("done", "65 packages updated"), (s.InstallState, s.InstallMessage));
+            Assert.Equal(new DateTimeOffset(2026, 12, 19, 1, 6, 0, TimeSpan.Zero), s.InstallFinishedAt);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

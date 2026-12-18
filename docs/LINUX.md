@@ -316,7 +316,8 @@ produces an unsigned tarball that updated hosts will refuse.
 Each machine reports its operating system's pending updates to the fleet page (count, security updates,
 restart pending, last update; for Unraid a newer OS release). The machine's dot turns amber and the line
 shows ⚠ when it falls behind: security updates waiting, a restart pending, a newer Unraid release, or
-updates waiting more than 14 days since the last update. DeviceMaster only reports; it never installs.
+updates waiting more than 14 days since the last update. The same line shows on the wall display (`/display`)
+and the Windows app's Servers page, with **Install OS updates** where the machine can install them itself (#193).
 
 - **Linux hosts:** `scripts/update-helper/os-updates-status.sh <power dir>/os-updates.json` runs on the host
   as root every 6 h and the agent reads that file (its `ShutdownRequestDir`). Arch/CachyOS: `checkupdates`,
@@ -327,6 +328,25 @@ updates waiting more than 14 days since the last update. DeviceMaster only repor
     and `.timer` to `/etc/systemd/system/`, `systemctl enable --now devicemaster-os-check.timer`.
   - Unraid: put the script next to `unraid-shutdown-watch.sh`; the watcher runs it every 6 h.
 - **Windows:** the app reads Windows Update's own last scan (Windows Update Agent API, no new scan) every 6 h.
+
+### Installing OS updates from the fleet (#193)
+
+**Install OS updates** (`POST /api/fleet/machines/{name}/os-update`; operator token, automation token or trusted
+tailnet login, audited) installs every waiting update. It **never restarts** the machine: when the updates need
+one the line says "restart pending" and the owner presses Reboot. The line shows "installing updates", then the
+result ("installed … (N packages updated)" or "install failed …").
+
+- **Linux hosts (apt, pacman):** the agent writes `<power dir>/os-update-request`; `devicemaster-os-update.path`
+  starts `os-update-install.sh`, which runs `apt-get update` + `apt-get -y full-upgrade` (keeps changed config
+  files, needrestart lists only) or `pacman -Syu --noconfirm`, logs to `/var/log/devicemaster-os-update.log`,
+  writes its progress to `<power dir>/os-update-install.json` and refreshes the report. Install
+  `os-update-install.sh` to `/usr/local/sbin/` (the report then says `canInstall: true`, which shows the button),
+  and `devicemaster-os-update.path` + `.service` (set the power folder in both) to `/etc/systemd/system/`, then
+  `systemctl enable --now devicemaster-os-update.path`. Upgrading Docker or a GPU driver restarts containers
+  (the agent too) or needs a reboot: pick a quiet moment.
+- **Unraid:** no button; update Unraid in its own web UI.
+- **Windows:** the app installs through the Windows Update Agent API in the background (search, download,
+  install); it needs to run elevated, as it does for the CPU sensors.
 
 ## Self-heal: watchdogs and peers healing each other (#177)
 

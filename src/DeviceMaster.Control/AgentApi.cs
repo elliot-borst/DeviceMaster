@@ -26,6 +26,12 @@ public interface IAgentHost
     /// </summary>
     bool RequestUpdateCheck(bool now) => false;
 
+    /// <summary>
+    /// Installs the operating system's pending updates (#193); returns how it was started, or null when this
+    /// machine can't (no install helper, Unraid). Never reboots: a restart stays pending for the owner.
+    /// </summary>
+    string? RequestOsUpdate(string reason) => null;
+
     /// <summary>The machine's whole settings as JSON (phase 5: the full per-server page). Null = not offered.</summary>
     string? ReadSettingsJson() => null;
 
@@ -223,6 +229,18 @@ public sealed class AgentApi
                     else
                     {
                         Respond(ctx, 501, new { error = "this machine has no update helper set up (it is updated by redeploying it)" });
+                    }
+
+                    break;
+                case ("POST", "os-update"):
+                    if (_host.RequestOsUpdate(ctx.Request.Headers["X-DeviceMaster-Reason"] ?? "fleet hub") is { } osHow)
+                    {
+                        _log?.Invoke($"agent api: OS update requested ({osHow})");
+                        Respond(ctx, 202, new { started = true, how = osHow });
+                    }
+                    else
+                    {
+                        Respond(ctx, 501, new { error = "this machine can't install its OS updates from the fleet" });
                     }
 
                     break;

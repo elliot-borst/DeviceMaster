@@ -676,7 +676,8 @@ public sealed partial class HeadlessLoop : IDisposable
 
     /// <summary>
     /// The host's OS-update report (#129): os-updates.json, written into the folder the agent shares with
-    /// its host (ShutdownRequestDir) by scripts/update-helper/os-updates-status.sh. Re-read once a minute.
+    /// its host (ShutdownRequestDir) by scripts/update-helper/os-updates-status.sh, plus the last fleet install's result (os-update-install.json, #193).
+    /// Re-read every 15 s.
     /// </summary>
     private OsUpdateStatus? ReadOsUpdates(HeadlessConfig cfg)
     {
@@ -687,8 +688,9 @@ public sealed partial class HeadlessLoop : IDisposable
 
         if (Environment.TickCount64 >= _osUpdatesReadAt)
         {
-            _osUpdates = OsUpdateStatus.ReadFile(Path.Combine(dir, "os-updates.json"));
-            _osUpdatesReadAt = Environment.TickCount64 + 60_000;
+            _osUpdates = OsUpdateStatus.ReadFile(Path.Combine(dir, "os-updates.json"))
+                ?.WithInstall(OsUpdateStatus.ReadFile(Path.Combine(dir, "os-update-install.json")));
+            _osUpdatesReadAt = Environment.TickCount64 + 15_000; // often enough to show an install's progress (#193)
         }
 
         return _osUpdates;

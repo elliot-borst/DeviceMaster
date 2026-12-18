@@ -1,0 +1,13 @@
+# DeviceMaster OS-update install (#193), systemd hosts: the fleet's "Install OS updates" makes the agent write
+# <power dir>/os-update-request; this starts devicemaster-os-update.service. Set the path to the agent's power
+# folder on this host (and the same folder in the .service), then:
+#   systemctl daemon-reload && systemctl enable --now devicemaster-os-update.path
+[Unit]
+Description=Watch for a DeviceMaster fleet OS-update request
+
+[Path]
+PathExists=/srv/devicemaster/power/os-update-request
+Unit=devicemaster-os-update.service
+
+[Install]
+WantedBy=multi-user.target

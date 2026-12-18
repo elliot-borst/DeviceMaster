@@ -13,7 +13,8 @@ namespace DeviceMaster.Ui;
 /// <summary>
 /// Fleet (#33 phase 3): the Servers section — a list of every machine in the sidebar, and a page
 /// with the fleet overview or one machine's detail. Everything comes from the fleet hub's
-/// read-only JSON (<c>/api/fleet/machines</c>); the hub holds the agent tokens, this app holds none.
+/// JSON (<c>/api/fleet/machines</c>); the hub holds the agent tokens, this app holds none. Its one write is
+/// Install OS updates (#193), which the hub accepts from the owner's tailnet login.
 /// </summary>
 public sealed class ServersPage
 {
@@ -419,6 +420,32 @@ public sealed class ServersPage
         strip.Padding = new Thickness(14, 10, 14, 10);
         body.Children.Add(strip);
 
+        // OS updates (#193): the same line as the fleet page, with Install when the machine can do it itself
+        if (m.OsSummary is { Length: > 0 } os)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = true };
+            if (m.OsCanInstall)
+            {
+                var install = Theme.Btn("Install OS updates", false, () => _ = InstallOsUpdatesAsync(m.Name));
+                install.Padding = new Thickness(10, 4, 10, 4);
+                install.Margin = new Thickness(10, 0, 0, 0);
+                install.MouseLeftButtonUp += (_, e) => e.Handled = true; // not a click on the card behind it
+                DockPanel.SetDock(install, Dock.Right);
+                row.Children.Add(install);
+            }
+
+            var line = Note($"{(m.OsBehind ? "⚠" : "✓")} OS: {os}", m.OsBehind ? Theme.Warn : Theme.Faint);
+            line.Margin = new Thickness(0);
+            line.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(line);
+            body.Children.Add(row);
+        }
+
+        if (_osResult.TryGetValue(m.Name, out var osResult))
+        {
+            body.Children.Add(Note(osResult, Theme.Dim));
+        }
+
         // storage: the biggest few filesystems with a bar each
         var disks = m.Storage.Where(s => s.TotalBytes > 0).OrderByDescending(s => s.TotalBytes).Take(detailed ? 12 : 3).ToList();
         foreach (var disk in disks)
@@ -471,6 +498,50 @@ public sealed class ServersPage
         }
 
         return card;
+    }
+
+    // the hub's answer to the last Install OS updates press, per machine (#193)
+    private readonly Dictionary<string, string> _osResult = [];
+
+    /// <summary>
+    /// Asks the hub to install a machine's waiting OS updates (#193). The hub accepts the owner's tailnet login
+    /// (or answers that it needs the operator token); the OS line then shows "installing…" and the result.
+    /// </summary>
+    private async Task InstallOsUpdatesAsync(string name)
+    {
+        if (MessageBox.Show($"Install {name}'s waiting OS updates now?\n\nIt won't restart by itself; reboot it afterwards if the line says a restart is pending.",
+                "DeviceMaster", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+        {
+            return;
+        }
+
+        var hub = _getHubUrl().TrimEnd('/');
+        string result;
+        try
+        {
+            using var response = await Http.PostAsync($"{hub}/api/fleet/machines/{Uri.EscapeDataString(name)}/os-update", content: null);
+            var text = await response.Content.ReadAsStringAsync();
+            string? error = null;
+            try
+            {
+                using var json = JsonDocument.Parse(text);
+                error = json.RootElement.TryGetProperty("error", out var e) ? e.GetString() : null;
+            }
+            catch (JsonException)
+            {
+            }
+
+            result = response.IsSuccessStatusCode
+                ? "Installing OS updates — the OS line shows progress."
+                : $"OS updates not started: {error ?? $"the hub answered {(int)response.StatusCode}"}";
+        }
+        catch (Exception ex)
+        {
+            result = $"OS updates not started: {ex.Message}";
+        }
+
+        _osResult[name] = result;
+        await RefreshAsync();
     }
 
     private static string Load(double? percent) => percent is { } p ? $"{p:F0}% load" : "load —";

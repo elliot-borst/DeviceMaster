@@ -244,6 +244,12 @@ public sealed class HubWebServer : IDisposable
             return;
         }
 
+        if (ctx.Request.HttpMethod == "POST" && path.StartsWith("/api/fleet/machines/", StringComparison.Ordinal) && path.EndsWith("/os-update", StringComparison.Ordinal))
+        {
+            HandleOsUpdate(ctx, Uri.UnescapeDataString(path["/api/fleet/machines/".Length..^"/os-update".Length]), fromPeer);
+            return;
+        }
+
         if (ctx.Request.HttpMethod == "POST" && path.StartsWith("/api/fleet/machines/", StringComparison.Ordinal) && path.EndsWith("/update", StringComparison.Ordinal))
         {
             HandleUpdate(ctx, Uri.UnescapeDataString(path["/api/fleet/machines/".Length..^"/update".Length]), fromPeer);
@@ -455,6 +461,30 @@ public sealed class HubWebServer : IDisposable
         Send(ctx, status, "application/json; charset=utf-8", body);
     }
 
+    /// <summary>
+    /// Install OS updates on one machine (#193): <c>POST /api/fleet/machines/{name}/os-update</c>. Same rights as
+    /// update now (operator token, automation token or a trusted tailnet login); always audited. Never restarts it.
+    /// </summary>
+    private void HandleOsUpdate(HttpListenerContext ctx, string name, bool fromPeer = false)
+    {
+        if (WriteUser(ctx, fromPeer) is not { } user)
+        {
+            WriteAuthRequired(ctx);
+            return;
+        }
+
+        if (!_hub.Knows(name))
+        {
+            Json(ctx, 404, new { error = "unknown server" });
+            return;
+        }
+
+        var (status, body) = _hub.OsUpdateAsync(name, user).GetAwaiter().GetResult();
+        _hub.Store?.Audit(user, $"{name}: install OS updates → {(status is >= 200 and < 300 ? "started" : $"failed ({status})")}");
+        _log($"hub: {user} asked {name} to install its OS updates ({status})");
+        Send(ctx, status, "application/json; charset=utf-8", body);
+    }
+
     /// <summary>Fleet machine lists a standby reads from the active hub (#100): only it computes InSync.</summary>
     public static bool IsFleetRead(string method, string path) =>
         method == "GET" && (path is "/api/fleet/machines" or "/api/fleet/home" or "/api/fleet/selfheal"
@@ -465,7 +495,8 @@ public sealed class HubWebServer : IDisposable
     public static bool IsWrite(string method, string path) =>
         method == "PUT"
         || (method == "POST" && path.StartsWith("/api/fleet/machines/", StringComparison.Ordinal)
-            && (path.EndsWith("/power", StringComparison.Ordinal) || path.EndsWith("/update", StringComparison.Ordinal)))
+            && (path.EndsWith("/power", StringComparison.Ordinal) || path.EndsWith("/update", StringComparison.Ordinal)
+                || path.EndsWith("/os-update", StringComparison.Ordinal)))
         || (method == "POST" && path.StartsWith("/m/", StringComparison.Ordinal));
 
     /// <summary>
@@ -859,6 +890,7 @@ h1 { font-size:24px; font-weight:700; margin:0 0 4px 2px; }
 .banner.bad { background:#3a1214; color:#fca5a5; border:1px solid #5b1d20; }
 .banner.off { background:var(--inset); color:var(--dim); border:1px solid var(--line); }
 .osup { font-size:12.5px; color:var(--faint); margin:10px 0 0 2px; } .osup.behind { color:var(--warn); font-weight:600; }
+.osup button.osinstall { margin-left:8px; font-size:12px; padding:2px 10px; }
 .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
 .chip { font-size:11.5px; padding:3px 10px; border-radius:99px; background:var(--card2); border:1px solid var(--line); color:var(--dim); }
 ul.warn { margin:12px 0 0 18px; color:var(--warn); font-size:12.5px; }
@@ -940,7 +972,16 @@ function banners(m){
 }
 /* OS updates waiting (#129): one line, amber when the machine is behind (reported only, never installed) */
 function osLine(m){
-  return m.OsSummary ? `<div class="osup${m.OsBehind ? " behind" : ""}">${m.OsBehind ? "⚠" : "✓"} OS: ${esc(m.OsSummary)}</div>` : "";
+  if (!m.OsSummary) return "";
+  const btn = m.OsCanInstall ? ` <button class="osinstall" onclick='event.stopPropagation(); osUpdate(${JSON.stringify(m.Name)})'>Install OS updates</button>` : "";
+  return `<div class="osup${m.OsBehind ? " behind" : ""}">${m.OsBehind ? "⚠" : "✓"} OS: ${esc(m.OsSummary)}${btn}</div>`;
+}
+async function osUpdate(name){
+  if (!confirm(`Install ${name}'s waiting OS updates now? It does not restart by itself; use Reboot afterwards if it says a restart is pending.`)) return;
+  const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/os-update`, { method:"POST" });
+  const b = await r.json().catch(() => ({}));
+  alert(r.ok ? `${name}: installing OS updates (${b.how || "started"}) — the OS line shows progress` : `${name}: ${b.error || "failed (" + r.status + ")"}`);
+  refresh();
 }
 /* ---- fleet lighting (phase 4): one setting for every server, or a server's own ---- */
 let settings = null, editing = false;

@@ -1,0 +1,10 @@
+# Installs this host's waiting OS updates (#193); never restarts it. See devicemaster-os-update.path.
+[Unit]
+Description=DeviceMaster OS-update install requested by the fleet
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=3600
+ExecStart=/usr/local/sbin/os-update-install.sh /srv/devicemaster/power

@@ -621,6 +621,40 @@ public sealed class ControlLoop : IDisposable
     private long _osUpdateCheckDue = Environment.TickCount64 + 2 * 60 * 1000; // not during start-up
     private int _osUpdateCheckRunning;
 
+    // an OS update install started from the fleet (#193); laid over the probe's report
+    private OsUpdateStatus? _osInstall;
+    private int _osInstallRunning;
+
+    /// <summary>
+    /// Installs the waiting Windows updates in the background (#193); null when one is already running.
+    /// The OS line shows "installing…" and then the result; Windows is never restarted from here.
+    /// </summary>
+    public string? StartOsUpdateInstall(string reason)
+    {
+        if (Interlocked.Exchange(ref _osInstallRunning, 1) == 1)
+        {
+            return null;
+        }
+
+        _osInstall = new OsUpdateStatus { InstallState = "running", InstallStartedAt = DateTimeOffset.UtcNow };
+        _log?.Invoke($"os updates: installing Windows updates ({reason})");
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var (state, message) = WindowsUpdateInstaller.Install();
+                _osInstall = _osInstall! with { InstallState = state, InstallMessage = message, InstallFinishedAt = DateTimeOffset.UtcNow };
+                _log?.Invoke($"os updates: install {state}: {message}");
+                _osUpdates = WindowsUpdateProbe.Check(); // the new state: fewer waiting, maybe a restart pending
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _osInstallRunning, 0);
+            }
+        });
+        return "Windows Update";
+    }
+
     private OsUpdateStatus? PollOsUpdates()
     {
         if (Environment.TickCount64 >= _osUpdateCheckDue && Interlocked.Exchange(ref _osUpdateCheckRunning, 1) == 0)
@@ -640,7 +674,7 @@ public sealed class ControlLoop : IDisposable
             });
         }
 
-        return _osUpdates;
+        return _osUpdates is { } report ? (report with { CanInstall = true }).WithInstall(_osInstall) : null;
     }
 
     // a Turzx screen nobody manages is never opened: probe for it now and then so the fleet UI knows it exists
