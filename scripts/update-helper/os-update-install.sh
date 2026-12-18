@@ -21,7 +21,9 @@ flock -n 9 || { echo "an OS update install is already running"; exit 0; }
 q() { printf '"%s"' "$(printf %s "$1" | tr '\n' ' ' | sed 's/["\\]/\\&/g')"; }
 started=$(date -u +%FT%TZ)
 write() { # state, message, finished
-  local tmp="$OUT.tmp"
+  local tmp
+  tmp=$(mktemp "$DIR/.os-update-install.XXXXXX") || return  # new file, never a planted link (the folder is the agent's)
+  chmod 644 "$tmp"
   printf '{"installState":"%s","installStartedAt":"%s","installFinishedAt":%s,"installMessage":%s}\n' \
     "$1" "$started" "$([ -n "$3" ] && q "$3" || echo null)" "$([ -n "$2" ] && q "$2" || echo null)" > "$tmp" && mv -f "$tmp" "$OUT"
 }
@@ -35,8 +37,9 @@ write running "" ""
 echo "=== $(date -u +%FT%TZ) OS update requested by the DeviceMaster fleet" >> "$LOG"
 
 if command -v pacman >/dev/null; then
-  before=$(checkupdates 2>/dev/null | grep -c .)
-  pacman -Syu --noconfirm >> "$LOG" 2>&1; rc=$?
+  pacman -Sy >> "$LOG" 2>&1
+  before=$(pacman -Qu 2>/dev/null | grep -c .)
+  pacman -Su --noconfirm >> "$LOG" 2>&1; rc=$?
 elif command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l   # needrestart: list only, restart nothing
   apt-get update >> "$LOG" 2>&1

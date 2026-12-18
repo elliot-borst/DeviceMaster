@@ -674,7 +674,8 @@ public sealed class ControlLoop : IDisposable
             });
         }
 
-        return _osUpdates is { } report ? (report with { CanInstall = true }).WithInstall(_osInstall) : null;
+        // installing needs an elevated app; before the first probe an install's progress still shows
+        return _osUpdates is { } report ? (report with { CanInstall = Environment.IsPrivilegedProcess }).WithInstall(_osInstall) : _osInstall;
     }
 
     // a Turzx screen nobody manages is never opened: probe for it now and then so the fleet UI knows it exists

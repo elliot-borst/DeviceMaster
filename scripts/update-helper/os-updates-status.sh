@@ -29,7 +29,7 @@ if [ -f /etc/unraid-version ]; then
 elif command -v pacman >/dev/null; then
   # Arch / CachyOS: checkupdates syncs a private copy of the package databases, so it is safe to run
   os=$( . /etc/os-release; echo "${PRETTY_NAME:-${NAME:-Arch Linux}}")
-  [ -x /usr/local/sbin/os-update-install.sh ] && can=true
+  [ -x /usr/local/sbin/os-update-install.sh ] && systemctl is-enabled -q devicemaster-os-update.path 2>/dev/null && can=true
   if list=$(checkupdates 2>/dev/null) || [ $? -eq 2 ]; then   # exit 2 = nothing to update
     pending=$(printf '%s' "$list" | grep -c .)
   else
@@ -42,7 +42,7 @@ elif command -v pacman >/dev/null; then
 elif command -v apt-get >/dev/null; then
   # Debian / Ubuntu: a dry-run upgrade against the lists the system's apt-daily timer keeps fresh
   os=$( . /etc/os-release; echo "${PRETTY_NAME:-${NAME:-Debian}}")
-  [ -x /usr/local/sbin/os-update-install.sh ] && can=true
+  [ -x /usr/local/sbin/os-update-install.sh ] && systemctl is-enabled -q devicemaster-os-update.path 2>/dev/null && can=true
   if sim=$(apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null); then
     pending=$(printf '%s\n' "$sim" | grep -c '^Inst ')
     security=$(printf '%s\n' "$sim" | grep '^Inst ' | grep -c -- '-security')
@@ -58,7 +58,8 @@ else
   error=$(q "no supported package manager")
 fi
 
-tmp="$OUT.tmp"
+tmp=$(mktemp "$(dirname "$OUT")/.os-updates.XXXXXX") || exit 1  # never a planted link: the folder is the agent's
+chmod 644 "$tmp"
 printf '{"os":%s,"version":%s,"pending":%s,"security":%s,"available":%s,"rebootRequired":%s,"lastUpdated":%s,"checkedAt":"%s","error":%s,"canInstall":%s}\n' \
   "$(q "$os")" "$([ -n "$version" ] && q "$version" || echo null)" "$pending" "$security" "$available" "$reboot" "$last" "$now" "$error" "$can" > "$tmp" \
   && mv -f "$tmp" "$OUT"
