@@ -1,0 +1,14 @@
+# DeviceMaster self-heal restart helper (#177), systemd hosts: the fleet hub (directly, through the hub on this
+# host, or through the agent here) writes <power dir>/restart-request when it finds this host's DeviceMaster agent
+# or hub frozen; this starts devicemaster-restart.service, which restarts them. Set the path to the agent's power
+# folder on this host (the same folder as the shutdown, reboot and update requests), then:
+#   systemctl daemon-reload && systemctl enable --now devicemaster-restart.path
+[Unit]
+Description=Watch for a DeviceMaster self-heal restart request
+
+[Path]
+PathExists=/srv/devicemaster/power/restart-request
+Unit=devicemaster-restart.service
+
+[Install]
+WantedBy=multi-user.target

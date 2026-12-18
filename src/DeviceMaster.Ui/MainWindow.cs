@@ -91,8 +91,13 @@ public sealed class MainWindow : Window
 
     // tray
     private WinForms.NotifyIcon? _trayIcon;
-    private bool _exitRequested;
+    private volatile bool _exitRequested;
     private bool _trayHintShown;
+
+    // self-heal (#177): the in-app watchdog, the UI thread's last ping, and the update hand-off flag
+    private ProgressWatchdog? _watchdog;
+    private long _uiBeat = Environment.TickCount64;
+    private volatile bool _updateInstalling;
 
     public MainWindow()
     {
@@ -141,6 +146,7 @@ public sealed class MainWindow : Window
             }
         };
         timer.Start();
+        StartWatchdog();
 
         // Not tied to Loaded — with --minimized the window is never shown, but fan
         // control and the update check must still start.
@@ -1459,8 +1465,89 @@ public sealed class MainWindow : Window
 
     private void ExitApplication()
     {
+        // the external watchdog leaves a deliberately exited app alone (#177); a hung exit still ends (#175)
+        ElevationBroker.SetWatchdogFile(WindowsWatchdog.ExitedByUserFile, DateTime.UtcNow.ToString("O"));
+        StartExitWatchdog(TimeSpan.FromSeconds(30));
         PrepareExit();
         Application.Current.Shutdown();
+    }
+
+    // ---------- self-heal: the in-app watchdog (#177) ----------
+
+    /// <summary>
+    /// Watches the control loop's tick and the UI thread. If either makes no progress for 2 minutes (the app once
+    /// sat frozen for 8 hours: alive, but no fan control and offline in the fleet), it logs, leaves a marker,
+    /// starts a hidden relaunch and exits. Healthy, it writes the heartbeat the external watchdog task reads.
+    /// Never while an update installs or the app is exiting.
+    /// </summary>
+    private void StartWatchdog()
+    {
+        if (NoControl)
+        {
+            return; // development sandbox
+        }
+
+        // this start ends whatever the last run left behind: a watchdog restart, an Exit, an update
+        if (ElevationBroker.ReadWatchdogFile(WindowsWatchdog.RestartMarkerFile) is { } why)
+        {
+            LogLine($"watchdog: started again after the watchdog restarted DeviceMaster ({why.Trim()})");
+        }
+
+        foreach (var marker in new[] { WindowsWatchdog.RestartMarkerFile, WindowsWatchdog.ExitedByUserFile, WindowsWatchdog.UpdatingFile })
+        {
+            ElevationBroker.SetWatchdogFile(marker, null);
+        }
+
+        var pid = Environment.ProcessId;
+        _watchdog = new ProgressWatchdog(
+            [
+                ("the control loop", () => _loop?.LastTickAt),
+                ("the UI thread", () =>
+                {
+                    // ping: the UI thread stamps the time when it gets to it; a frozen one never does
+                    Dispatcher.BeginInvoke(() => Interlocked.Exchange(ref _uiBeat, Environment.TickCount64));
+                    return Interlocked.Read(ref _uiBeat);
+                }),
+            ],
+            suppressed: () => _updateInstalling ? "installing an update" : _exitRequested ? "exiting" : null,
+            onStale: RestartFrozen,
+            onHealthy: () => ElevationBroker.SetWatchdogFile(WindowsWatchdog.HeartbeatFile, WindowsWatchdog.HeartbeatLine(pid, DateTimeOffset.UtcNow)),
+            log: LogLine);
+        _watchdog.Start();
+    }
+
+    /// <summary>On the watchdog thread: the app is frozen. Relaunch through the startup task, hand the fans back, exit.</summary>
+    private void RestartFrozen(string reason)
+    {
+        ElevationBroker.SetWatchdogFile(WindowsWatchdog.RestartMarkerFile, $"{DateTime.UtcNow:O} {reason}");
+        try
+        {
+            // the relaunch waits for this process to end (the single-instance lock), then runs the startup task
+            StartHiddenPowerShell(WindowsWatchdog.RelaunchScript(Environment.ProcessId, SystemExecutables.Path("schtasks.exe"), Environment.ProcessPath ?? "DeviceMaster.exe"));
+        }
+        catch (Exception ex)
+        {
+            LogLine($"watchdog: could not start the relaunch ({ex.Message}) — the watchdog task restarts DeviceMaster instead");
+        }
+
+        var loop = _loop;
+        if (loop is not null && !ProgressWatchdog.TryBounded(loop.Stop, TimeSpan.FromSeconds(20)))
+        {
+            LogLine("watchdog: handing the fans back to the hardware timed out — exiting anyway");
+        }
+
+        ProgressWatchdog.ExitNow(1);
+    }
+
+    /// <summary>Runs a PowerShell script hidden and detached (Windows PowerShell by its absolute path, #156).</summary>
+    private static void StartHiddenPowerShell(string script)
+    {
+        var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+        Process.Start(new ProcessStartInfo(SystemExecutables.PowerShell, $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        });
     }
 
     // ---------- device scan ----------
@@ -1887,6 +1974,12 @@ public sealed class MainWindow : Window
             _hubFailover = new HubFailover(config.Self ?? Environment.MachineName, config.Priority, config.Peers, store, peerToken, LogLine);
             var hub = _fleetHub;
             hub.IsActive = () => _hubFailover.IsActive;
+            // self-heal (#177): this Windows hub can't restart its own host's services, but it heals the group's
+            _hubFailover.LocalAgent = config.LocalAgent;
+            if (_hubFailover.HasPeers)
+            {
+                hub.SelfHeal.Peers = _hubFailover;
+            }
             _hubFailover.RoleChanged += role =>
             {
                 if (role == HubRole.Active)
@@ -2446,19 +2539,18 @@ public sealed class MainWindow : Window
         LogLine($"auto-update: installing {_pendingUpdate.Tag}");
         // the waiter starts FIRST (#175): it waits for us to exit (force-stopping us after 60 s), runs setup,
         // and relaunches us if setup fails (#140), so a shutdown that hangs can never strand the update
-        var script = Updater.InstallWaiterScript(Environment.ProcessId, installerPath, Environment.ProcessPath ?? "DeviceMaster.exe");
-        var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+        // the watchdogs stand aside while the update installs (#177); the marker expires after 30 min
+        _updateInstalling = true;
+        ElevationBroker.SetWatchdogFile(WindowsWatchdog.UpdatingFile, $"{DateTime.UtcNow:O} {_pendingUpdate.Tag}");
         try
         {
-            Process.Start(new ProcessStartInfo(SystemExecutables.PowerShell, $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            });
+            StartHiddenPowerShell(Updater.InstallWaiterScript(Environment.ProcessId, installerPath, Environment.ProcessPath ?? "DeviceMaster.exe"));
         }
         catch (Exception ex)
         {
-            // no hand-off, no shutdown (#179): keep running (fans controlled) and try again on the next check
+            // no hand-off, no shutdown (#179): keep running (fans controlled, still watched) and try again on the next check
+            _updateInstalling = false;
+            ElevationBroker.SetWatchdogFile(WindowsWatchdog.UpdatingFile, null);
             LogLine($"auto-update: {_pendingUpdate.Tag} not installed — couldn't start the installer hand-off: {ex.Message}");
             _checkLabel.Text = $"⚠  Update {_pendingUpdate.Tag} not installed yet: couldn't start the installer";
             await Task.Delay(5000);

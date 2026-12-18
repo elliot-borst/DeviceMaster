@@ -242,6 +242,11 @@ public sealed class ControlLoop : IDisposable
         _wake.Set(); // act on the change now, not at the next 1 Hz boundary
     }
 
+    private long _lastTickAt = Environment.TickCount64;
+
+    /// <summary>When the loop last finished a tick (<see cref="Environment.TickCount64"/>): the watchdog's progress signal (#177).</summary>
+    public long LastTickAt => Interlocked.Read(ref _lastTickAt);
+
     public void Start()
     {
         lock (_gate)
@@ -490,6 +495,8 @@ public sealed class ControlLoop : IDisposable
                 _log?.Invoke($"control tick failed: {ex.Message}");
                 TryFailsafe();
             }
+
+            Interlocked.Exchange(ref _lastTickAt, Environment.TickCount64); // progress, for the watchdog (#177)
 
             var elapsed = Environment.TickCount64 - started;
             if (Environment.TickCount64 >= _nextTickLogAt)

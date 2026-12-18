@@ -88,6 +88,11 @@ public sealed partial class HeadlessLoop : IDisposable
         }
     }
 
+    private long _lastTickAt = Environment.TickCount64;
+
+    /// <summary>When the loop last finished a tick (<see cref="Environment.TickCount64"/>): the watchdog's progress signal (#177).</summary>
+    public long LastTickAt => Interlocked.Read(ref _lastTickAt);
+
     public void Start()
     {
         lock (_gate)
@@ -148,6 +153,8 @@ public sealed partial class HeadlessLoop : IDisposable
                 _log($"headless: tick failed: {ex.Message}");
                 TryFailsafeWrite();
             }
+
+            Interlocked.Exchange(ref _lastTickAt, Environment.TickCount64); // progress, for the watchdog (#177)
 
             var elapsed = Environment.TickCount64 - started;
             if (Environment.TickCount64 >= _lastTickLogAt)

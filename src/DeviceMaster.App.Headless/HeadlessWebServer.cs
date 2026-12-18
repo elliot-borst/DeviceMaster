@@ -47,6 +47,12 @@ public sealed class HeadlessWebServer : IDisposable
         public bool CancelShutdown() =>
             HeadlessConfig.Load(server._configPath).ShutdownRequestDir is { Length: > 0 } dir && ShutdownRequest.Cancel(dir);
 
+        // self-heal (#177): the host's restart helper restarts this agent and the hub beside it
+        public string? RequestServiceRestart(string reason) =>
+            HeadlessConfig.Load(server._configPath).ShutdownRequestDir is { Length: > 0 } dir && RestartRequest.Write(dir, reason)
+                ? "host restart helper"
+                : null;
+
         public string? ReadSettingsJson() =>
             System.Text.Json.JsonSerializer.Serialize(HeadlessConfig.Load(server._configPath).Control, AgentApi.Json);
 

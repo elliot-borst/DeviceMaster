@@ -45,8 +45,12 @@ public static class HubElection
             .FirstOrDefault()?.Name;
 }
 
-/// <summary>What a hub says about itself to its peers.</summary>
-public sealed record HubHeartbeat(string Name, int Priority, HubRole Role, long StateVersion);
+/// <summary>
+/// What a hub says about itself to its peers. Self-heal (#177): <paramref name="LocalAgent"/> is the agent on the
+/// same host (null = none or not set) and <paramref name="CanRestartAgent"/> whether this hub can restart it
+/// through the host's restart helper; older hubs leave both out.
+/// </summary>
+public sealed record HubHeartbeat(string Name, int Priority, HubRole Role, long StateVersion, string? LocalAgent = null, bool CanRestartAgent = false);
 
 /// <summary>Fleet state as hubs hand it to each other: the state plus the recent audit log.</summary>
 public sealed record HubStateTransfer(FleetState State, IReadOnlyList<string> Audit);
@@ -56,7 +60,7 @@ public sealed record HubStateTransfer(FleetState State, IReadOnlyList<string> Au
 /// keeps standbys' fleet state in step with the active one, and tells the hub (and its web server)
 /// which role it has. With no peers configured it is simply always active.
 /// </summary>
-public sealed class HubFailover : IDisposable
+public sealed class HubFailover : IDisposable, IHealPeers
 {
     /// <summary>A peer that hasn't answered for this long is down.</summary>
     public const int DownAfterMs = 15_000;
@@ -143,8 +147,54 @@ public sealed class HubFailover : IDisposable
         }
     }
 
+    /// <summary>The agent on this hub's host (#177), advertised in heartbeats so the active hub knows the restart paths.</summary>
+    public string? LocalAgent { get; set; }
+
+    /// <summary>Whether this hub can restart <see cref="LocalAgent"/> through its host's restart helper.</summary>
+    public Func<bool> CanRestartAgent { get; set; } = () => false;
+
+    /// <summary>When the failover thread last finished a round (<see cref="Environment.TickCount64"/>), for the watchdog.</summary>
+    public long LastRoundAt { get; private set; } = Environment.TickCount64;
+
     /// <summary>What this hub tells its peers.</summary>
-    public HubHeartbeat Heartbeat() => new(_self, _priority, Role, _store?.State.Version ?? 0);
+    public HubHeartbeat Heartbeat() => new(_self, _priority, Role, _store?.State.Version ?? 0, LocalAgent, LocalAgent is not null && CanRestartAgent());
+
+    /// <summary>Every peer as self-heal sees it (#177): when it last answered, and the agent beside it.</summary>
+    public IReadOnlyList<PeerHealthView> PeerHealth()
+    {
+        var now = _clock();
+        var utc = DateTime.UtcNow;
+        lock (_gate)
+        {
+            return _peers.Select(p =>
+            {
+                var s = _seen.GetValueOrDefault(p.Name);
+                DateTime? lastOk = s is not null && s.Last is not null ? utc - TimeSpan.FromMilliseconds(Math.Max(0, now - s.LastOk)) : null;
+                return new PeerHealthView(p.Name, lastOk, s?.Last?.LocalAgent, s?.Last?.CanRestartAgent ?? false);
+            }).ToList();
+        }
+    }
+
+    /// <summary>Asks a peer hub to restart the agent on its host (#177, peer API <c>POST restart-agent</c>).</summary>
+    public async Task<bool> RestartPeerAgentAsync(string peer, string reason)
+    {
+        if (_peers.FirstOrDefault(p => p.Name == peer) is not { } target)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var request = Request(HttpMethod.Post, target, "restart-agent");
+            request.Content = new StringContent(JsonSerializer.Serialize(new { reason }), Encoding.UTF8, "application/json");
+            using var response = await _http.SendAsync(request, _cts.Token);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Every hub in the group as this one sees it, for the status page.</summary>
     public IReadOnlyList<object> Describe()
@@ -194,6 +244,8 @@ public sealed class HubFailover : IDisposable
             {
                 _log?.Invoke($"hub failover: round failed: {ex.Message}");
             }
+
+            LastRoundAt = Environment.TickCount64;
 
             _cts.Token.WaitHandle.WaitOne(HeartbeatMs);
         }

@@ -82,6 +82,19 @@ public sealed record HubConfig
     /// </summary>
     public bool TrustTailscaleIdentity { get; init; }
 
+    /// <summary>
+    /// Self-heal (#177): the name (as in <see cref="Agents"/>) of the agent on this hub's own host. Advertised to
+    /// the peer hubs, so the active hub knows which hub can restart which agent. Null = none.
+    /// </summary>
+    public string? LocalAgent { get; init; }
+
+    /// <summary>
+    /// Self-heal (#177): the host folder the restart helper watches (the local agent's ShutdownRequestDir, mounted
+    /// into a container hub). The hub writes <c>restart-request</c> there to restart a frozen agent on its host.
+    /// Null = this hub can't restart anything on its host.
+    /// </summary>
+    public string? RestartRequestDir { get; init; }
+
     public static HubConfig Load(string path) =>
         JsonSerializer.Deserialize<HubConfig>(File.ReadAllText(path), AgentApi.Json) ?? new HubConfig();
 }
@@ -104,6 +117,9 @@ public sealed record MachineSnapshot
 
     /// <summary>Why the last settings push failed, if it did.</summary>
     public string? PushError { get; init; }
+
+    /// <summary>Self-heal's remark while the machine is frozen (#177), e.g. "frozen 4 min — restart requested (1/3)".</summary>
+    public string? Health { get; init; }
 
     /// <summary>Phone- and sidebar-sized summary of a machine.</summary>
     public MachineSummary Summarize(DateTime nowUtc) => new()
@@ -137,6 +153,7 @@ public sealed record MachineSnapshot
         OsUpdates = Status?.OsUpdates,
         OsBehind = Status?.OsUpdates?.IsBehind(nowUtc) ?? false,
         OsSummary = Status?.OsUpdates?.Summary(nowUtc),
+        Health = Health,
     };
 }
 
@@ -179,6 +196,9 @@ public sealed record MachineSummary
 
     /// <summary>Whether the fleet can power this machine on (set by the hub).</summary>
     public bool CanWake { get; init; }
+
+    /// <summary>Self-heal (#177): set while the agent is frozen (silent, its host up), with what is being done.</summary>
+    public string? Health { get; init; }
 }
 
 
@@ -211,12 +231,14 @@ public sealed class FleetHub : IDisposable
     private readonly Dictionary<string, string> _pushed = []; // machine -> managed key last pushed successfully
     private readonly Dictionary<(string Machine, FleetSection Section), string> _baseline = []; // section as the machine ran it after the last push
     private Thread? _thread;
+    private long _lastRestartLocalAgent = long.MinValue / 4;
 
     public FleetHub(HubConfig config, Action<string>? log = null, HttpMessageHandler? handler = null, FleetStore? store = null)
     {
         _config = config;
         _store = store;
         _log = log;
+        SelfHeal = new SelfHealer(config, log);
         _http = handler is null ? new HttpClient() : new HttpClient(handler);
         _http.Timeout = TimeSpan.FromSeconds(3);
         foreach (var agent in config.Agents)
@@ -462,6 +484,73 @@ public sealed class FleetHub : IDisposable
     /// <summary>Poll (and push) right away instead of at the next tick — after a settings change.</summary>
     public void Nudge() => _wake.Set();
 
+    /// <summary>Self-heal (#177): run by the active hub after every poll round; set its Peers for a failover group.</summary>
+    public SelfHealer SelfHeal { get; }
+
+    /// <summary>When the poll thread last finished a round (<see cref="Environment.TickCount64"/>), for the watchdog (#177).</summary>
+    public long LastRoundAt { get; private set; } = Environment.TickCount64;
+
+    /// <summary>Whether this hub can restart the agent on its own host (#177): a restart folder that exists.</summary>
+    public bool CanRestartLocalAgent => _config.LocalAgent is { Length: > 0 } && _config.RestartRequestDir is { Length: > 0 } dir && Directory.Exists(dir);
+
+    /// <summary>
+    /// A peer hub asks this one to restart the frozen agent on its host (#177): writes <c>restart-request</c> for the
+    /// host's restart helper. At most once per 5 minutes, whatever the peers ask. Returns what happened.
+    /// </summary>
+    public (bool Ok, string Message) RestartLocalAgent(string reason)
+    {
+        if (!CanRestartLocalAgent)
+        {
+            return (false, "this hub has no restart helper for its host's agent (LocalAgent / RestartRequestDir)");
+        }
+
+        lock (_gate)
+        {
+            if (Environment.TickCount64 - _lastRestartLocalAgent < 5 * 60_000)
+            {
+                return (true, "a restart was requested less than 5 minutes ago");
+            }
+
+            _lastRestartLocalAgent = Environment.TickCount64;
+        }
+
+        if (!RestartRequest.Write(_config.RestartRequestDir!, reason))
+        {
+            return (false, "the restart folder is missing");
+        }
+
+        _log?.Invoke($"fleet hub: self-heal: restart of {_config.LocalAgent} requested ({reason})");
+        return (true, $"restart of {_config.LocalAgent} requested");
+    }
+
+    /// <summary>One self-heal round (public for tests); only the active hub heals.</summary>
+    public async Task HealOnce()
+    {
+        if (!IsActive())
+        {
+            lock (_gate)
+            {
+                foreach (var name in _machines.Keys.ToList())
+                {
+                    _machines[name] = _machines[name] with { Health = null }; // the active hub's view is the one shown
+                }
+            }
+
+            return;
+        }
+
+        await SelfHeal.RoundAsync(Machines,
+            (machine, method, route) => ForwardAsync(machine, method, route, headers: new() { ["X-DeviceMaster-Reason"] = "fleet hub self-heal" }),
+            (who, what) => _store?.Audit(who, what), DateTime.UtcNow, _cts.Token);
+        lock (_gate)
+        {
+            foreach (var name in _machines.Keys.ToList())
+            {
+                _machines[name] = _machines[name] with { Health = SelfHeal.StatusOf(name) };
+            }
+        }
+    }
+
     public void Start()
     {
         _thread = new Thread(Run) { IsBackground = true, Name = "DeviceMaster fleet hub" };
@@ -482,6 +571,7 @@ public sealed class FleetHub : IDisposable
             try
             {
                 PollOnce().GetAwaiter().GetResult();
+                HealOnce().GetAwaiter().GetResult();
                 if (sab is not null && Environment.TickCount64 >= sabDue)
                 {
                     sabDue = Environment.TickCount64 + 5_000;
@@ -498,6 +588,8 @@ public sealed class FleetHub : IDisposable
                 // monitoring/collection/pushes would stop silently until restart (#147). Log and keep polling.
                 _log?.Invoke("fleet hub: poll iteration failed: " + ex.Message.Split('?')[0]);
             }
+
+            LastRoundAt = Environment.TickCount64;
 
             WaitHandle.WaitAny([_cts.Token.WaitHandle, _wake], Math.Max(_config.PollMs, 500));
         }

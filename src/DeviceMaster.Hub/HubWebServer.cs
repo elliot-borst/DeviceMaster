@@ -287,6 +287,11 @@ public sealed class HubWebServer : IDisposable
         {
             Json(ctx, 200, new { machines = _hub.Machines.Select(m => m.Summarize(now) with { CanWake = _hub.CanWake(m.Name) }), displays = _hub.Displays, sabnzbd = _hub.Sabnzbd, at = now });
         }
+        else if (path == "/api/fleet/selfheal")
+        {
+            // self-heal (#177): what is frozen right now (this hub's view) and the recent automatic heals (the audit)
+            Json(ctx, 200, new { current = _hub.SelfHeal.Current, events = SelfHealer.EventsFrom(_hub.Store?.RecentAudit(500) ?? [], 10) });
+        }
         else if (path == "/api/fleet/displays")
         {
             Json(ctx, 200, new { displays = _hub.Displays, fleetBlackout = _hub.FleetBlackout });
@@ -452,7 +457,7 @@ public sealed class HubWebServer : IDisposable
 
     /// <summary>Fleet machine lists a standby reads from the active hub (#100): only it computes InSync.</summary>
     public static bool IsFleetRead(string method, string path) =>
-        method == "GET" && (path is "/api/fleet/machines" or "/api/fleet/home"
+        method == "GET" && (path is "/api/fleet/machines" or "/api/fleet/home" or "/api/fleet/selfheal"
                             || (path.StartsWith("/api/fleet/machines/", StringComparison.Ordinal)
                                 && path.IndexOf('/', "/api/fleet/machines/".Length) < 0));
 
@@ -466,7 +471,8 @@ public sealed class HubWebServer : IDisposable
     /// <summary>
     /// The hub-to-hub API (#68), peer token only: <c>GET heartbeat</c> (name, priority, role, state
     /// version), <c>GET state</c> (fleet state + audit, for a hub taking over), <c>PUT state</c> (the
-    /// active hub keeping a standby in step).
+    /// active hub keeping a standby in step), <c>POST restart-agent</c> (self-heal, #177: the active hub found
+    /// the agent on this hub's host frozen; this hub asks its host's restart helper to restart it).
     /// </summary>
     private void HandlePeerApi(HttpListenerContext ctx, string route)
     {
@@ -496,6 +502,34 @@ public sealed class HubWebServer : IDisposable
                 }
 
                 Json(ctx, 200, new { ok = true, taken = transfer is not null && failover.Accept(transfer) });
+                return;
+            }
+
+            case ("POST", "restart-agent"):
+            {
+                string? reason = null;
+                try
+                {
+                    using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                    using var doc = JsonDocument.Parse(reader.ReadToEnd());
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String)
+                    {
+                        reason = r.GetString();
+                    }
+                }
+                catch (JsonException)
+                {
+                    // no reason given: the default below
+                }
+
+                reason = reason is { Length: > 0 } ? reason : "frozen agent";
+                if (reason.Length > 200)
+                {
+                    reason = reason[..200];
+                }
+
+                var (ok, message) = _hub.RestartLocalAgent($"asked by a peer hub: {reason}");
+                Json(ctx, ok ? 202 : 501, new { ok, message });
                 return;
             }
 
@@ -840,13 +874,13 @@ input[type=number] { background:var(--inset); color:var(--text); border:1px soli
 </aside>
 <main id="main"><h1>Servers</h1><div class="sub">loading…</div></main>
 <script>
-let machines = [], selected = null, detail = null, displays = [], fleetBlackout = null;
+let machines = [], selected = null, detail = null, displays = [], fleetBlackout = null, selfheal = {};
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
 const deg = v => v == null ? "—" : `${v.toFixed(0)} °C`;
 const pct = v => v == null ? "—" : `${v}%`;
 const load = v => v == null ? "load —" : `${Math.round(v)}% load`;
 const state = m => !m.Online ? "bad" : (m.Failsafe ? "bad" : (m.WarningCount || m.OsBehind ? "warn" : "ok"));
-const seen = m => m.Online ? "online" : (m.SecondsSinceSeen == null ? "never seen" : `offline · seen ${ago(m.SecondsSinceSeen)}`);
+const seen = m => m.Online ? "online" : m.Health ? "frozen" : (m.SecondsSinceSeen == null ? "never seen" : `offline · seen ${ago(m.SecondsSinceSeen)}`);
 const ago = s => s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s/60)} min ago` : `${Math.round(s/3600)} h ago`;
 function hottest(m){ const v = [m.CpuTemperatureC, m.GpuTemperatureC].filter(x => x != null); return v.length ? Math.max(...v) : null; }
 function caps(c){
@@ -871,7 +905,8 @@ function stats(m, big){
   </div>`;
 }
 function banners(m){
-  if (!m.Online) return `<div class="banner off">Not answering${m.Error ? ` — ${esc(m.Error)}` : ""}. It keeps running on its own settings.</div>`;
+  const heal = m.Health ? `<div class="banner bad">Self-heal: ${esc(m.Health)}</div>` : ""; // #177: silent while its host is up
+  if (!m.Online) return heal + `<div class="banner off">Not answering${m.Error ? ` — ${esc(m.Error)}` : ""}. It keeps running on its own settings.</div>`;
   return (m.Failsafe ? `<div class="banner bad">Failsafe: fans at 100 % (temperature unreadable)</div>` : "") + osLine(m);
 }
 /* OS updates waiting (#129): one line, amber when the machine is behind (reported only, never installed) */
@@ -1019,7 +1054,17 @@ function overview(){
   return `<h1>Servers</h1><div class="sub">${online} of ${machines.length} online</div>${fleetSectionCard("cooling","Cooling")}${fleetLightingCard()}${fleetSectionCard("screens","Screens")}<div class="cards">` + machines.map(m =>
     `<div class="card click" onclick='pick(${JSON.stringify(m.Name)})'>
       <div class="row"><span class="dot ${state(m)}"></span><span class="cname">${esc(m.Name)}</span>${badge(m)}<span class="cmeta">${esc(seen(m))}</span></div>
-      ${stats(m)}${banners(m)}</div>`).join("") + "</div>" + displaysSection();
+      ${stats(m)}${banners(m)}</div>`).join("") + "</div>" + selfHealSection() + displaysSection();
+}
+/* self-heal (#177): frozen peer hubs right now, and the recent automatic heals from the audit log */
+function selfHealSection(){
+  const hubs = Object.entries(selfheal.current || {}).filter(([k]) => k.startsWith("hub "));
+  const events = selfheal.events || [];
+  if (!hubs.length && !events.length) return "";
+  return `<h1 style="margin-top:26px">Self-heal</h1><div class="card">`
+    + hubs.map(([k, v]) => `<div class="banner bad">${esc(k)}: ${esc(v)}</div>`).join("")
+    + (events.length ? `<div class="audit">${events.map(e => `${new Date(e.AtUtc).toLocaleString()} · ${esc(e.What)}`).join("<br>")}</div>` : "")
+    + `</div>`;
 }
 // Android kiosk displays (#160): page, brightness, screen on/off and orientation; Blackout follows the fleet
 function putDisplay(name, body){ return put(`/api/fleet/displays/${encodeURIComponent(name)}`, body); }
@@ -1096,6 +1141,7 @@ async function refresh(){
     settings = await (await fetch("/api/fleet/settings")).json();
     const ds = await (await fetch("/api/fleet/displays")).json();
     displays = ds.displays || []; fleetBlackout = ds.fleetBlackout;
+    selfheal = await (await fetch("/api/fleet/selfheal")).json().catch(() => ({}));
     if (selected) detail = await (await fetch("/api/fleet/machines/" + encodeURIComponent(selected))).json();
     render();
   } catch { document.getElementById("alldot").className = "dot bad"; }

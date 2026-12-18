@@ -445,6 +445,7 @@ internal static class Program
         using var loop = StartLoop(configPath, trace, log);
 
         SignalWatcher.Install();
+        using var watchdog = Supervision.Start("agent", () => loop.LastTickAt, [], loop.Stop, log); // #177
 
         Log.Information("headless: running (config {path}, Ctrl-C or SIGTERM to stop)", configPath);
         try
@@ -455,6 +456,7 @@ internal static class Program
             }
 
             Log.Information("stop requested — restoring hubs to hardware mode");
+            SdNotify.Send("STOPPING=1");
         }
         finally
         {
@@ -616,6 +618,13 @@ internal static class Program
 
         using var failover = new HubFailover(config.Self ?? Environment.MachineName, config.Priority, config.Peers, store, peerToken, log);
         hub.IsActive = () => failover.IsActive;
+        // self-heal (#177): advertise the agent beside this hub, and heal across the failover group
+        failover.LocalAgent = config.LocalAgent;
+        failover.CanRestartAgent = () => hub.CanRestartLocalAgent;
+        if (failover.HasPeers)
+        {
+            hub.SelfHeal.Peers = failover;
+        }
         failover.RoleChanged += role =>
         {
             if (role == HubRole.Active)
@@ -658,12 +667,16 @@ internal static class Program
         hub.Start();
         failover.Start();
         web.Start();
+        // #177: the poll loop (and the failover heartbeats, in a group) must keep making progress
+        using var watchdog = Supervision.Start("hub", () => hub.LastRoundAt,
+            failover.HasPeers ? [("the failover heartbeats", () => failover.LastRoundAt)] : [], null, log);
         while (!SignalWatcher.StopRequested)
         {
             Thread.Sleep(500);
         }
 
         Log.Information("hub: stopping");
+        SdNotify.Send("STOPPING=1");
         return 0;
     }
 
@@ -705,6 +718,7 @@ internal static class Program
         SignalWatcher.Install();
 
         web.Start();
+        using var watchdog = Supervision.Start("agent", () => loop.LastTickAt, [], loop.Stop, log); // #177
         Log.Information("headless: running with web dashboard (config {path}, Ctrl-C or SIGTERM to stop)", configPath);
         try
         {
@@ -714,6 +728,7 @@ internal static class Program
             }
 
             Log.Information("stop requested — restoring hubs to hardware mode");
+            SdNotify.Send("STOPPING=1");
         }
         finally
         {
