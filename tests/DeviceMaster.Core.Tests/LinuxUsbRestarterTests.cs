@@ -15,6 +15,10 @@ public class LinuxUsbRestarterTests
     [InlineData("/sys/devices/platform/usb2/2-4/2-4:1.2/hidraw/hidraw7", "2-4")]
     [InlineData("/sys/devices/pci0000:00/usb3/3-11/3-11:1.0/hidraw/hidraw3", "3-11")]
     [InlineData("/sys/bus/usb/devices/3-1", "3-1")]
+    // #189: a device behind an extra USB hub is the full chain, never the intermediate hub
+    [InlineData("/sys/devices/pci0000:00/usb3/3-1/3-1.2/3-1.2:1.0/0003:1B1C:0C3F.0004/hidraw/hidraw2", "3-1.2")]
+    [InlineData("/sys/devices/pci0000:00/usb1/1-4/1-4.3/1-4.3.1/1-4.3.1:1.0/hidraw/hidraw5", "1-4.3.1")]
+    [InlineData("/sys/bus/usb/devices/3-1.2", "3-1.2")]
     public void ExtractsBusPortFromAnyPathThroughTheDevice(string path, string expected)
     {
         Assert.Equal(expected, LinuxUsbRestarter.TryExtractUsbDeviceName(path));

@@ -40,10 +40,12 @@ public static partial class LinuxUsbRestarter
         return null; // nothing usb-shaped; note "usbN" root hubs never match (no dash)
     }
 
-    [GeneratedRegex(@"^(?<node>\d+-\d+)(:\d+\.\d+|(:|\.)\d+(\.\d+)*)*$")]
+    // the node is the full bus-port CHAIN ("3-1.2" behind an extra hub, #189), never just its first hop ("3-1",
+    // the intermediate hub): only the ":config.interface" suffix (3-1.2:1.0) belongs to the same node
+    [GeneratedRegex(@"^(?<node>\d+-\d+(?:\.\d+)*)(?::\d+\.\d+)?$")]
     private static partial Regex UsbDeviceNameRegex();
 
-    [GeneratedRegex(@"^\d+-\d+$")]
+    [GeneratedRegex(@"^\d+-\d+(?:\.\d+)*$")]
     private static partial Regex FullNodeNameRegex();
 
     /// <summary>
@@ -123,7 +125,7 @@ public static partial class LinuxUsbRestarter
     /// One-call helper for callers holding only a HidSharp path: resolve + replug. Returns the
     /// device directory name on success, null when unresolvable (caller logs the manual fallback).
     /// </summary>
-    public static string? ReplugFromHidPath(string hidDevicePath, Action<string>? log = null)
+    public static string? ReplugFromHidPath(string hidDevicePath, Action<string>? log = null, Func<Devices.UsbId, bool>? allow = null)
     {
         var dir = ResolveUsbDeviceDir(hidDevicePath);
         if (dir is null)
@@ -132,6 +134,13 @@ public static partial class LinuxUsbRestarter
         }
 
         var name = Path.GetFileName(dir);
+        // only replug the device we mean (#189): its own VID:PID must pass the caller's check
+        if (allow is not null && (TryReadUsbId(dir) is not { } id || !allow(id)))
+        {
+            log?.Invoke($"not replugging USB device {name}: it isn't the expected device (VID:PID check failed)");
+            return null;
+        }
+
         log?.Invoke($"restarting USB device node {name} (sysfs authorized toggle — the software equivalent of replugging it)");
         try
         {
