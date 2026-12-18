@@ -30,4 +30,15 @@ public class InstallerVersionTests
         Assert.False(InstallerVersion.Check("DeviceMaster", "157.0.0.0", [158], [157], out var reason));
         Assert.Contains("published as 158", reason);
     }
+
+    [Theory]
+    [InlineData("DeviceMaster                                                ")]
+    [InlineData("DeviceMaster\0\0")]
+    [InlineData(" DeviceMaster ")]
+    public void AProductNamePaddedByTheInstallerStillMatches(string product) =>
+        Assert.True(InstallerVersion.Check(product, "160.0.0.0", [160], [158], out var reason), reason);
+
+    [Fact]
+    public void ADifferentProductIsStillRefused() =>
+        Assert.False(InstallerVersion.Check("DeviceMasterX   ", "160.0.0.0", [160], [158], out _));
 }

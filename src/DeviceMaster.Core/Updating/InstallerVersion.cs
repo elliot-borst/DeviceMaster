@@ -21,7 +21,9 @@ public static class InstallerVersion
     public static bool Check(string? product, string? fileVersion, int[] tag, int[] running, out string reason)
     {
         reason = "";
-        if (product != ProductName)
+        // Inno Setup pads the version-info strings with trailing spaces (and the resource can carry NULs);
+        // the value sits inside the signed resource, so trimming them loses nothing (#191)
+        if (product?.Trim().TrimEnd('\0').Trim() != ProductName)
         {
             reason = $"its version info names \"{product}\", not {ProductName}";
             return false;
