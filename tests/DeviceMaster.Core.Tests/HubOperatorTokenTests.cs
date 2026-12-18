@@ -139,6 +139,17 @@ public sealed class HubOperatorTokenTests : IDisposable
     public void TrustingTheLoginNeedsAContainerAndLoopbackOnly(string[] binds, bool inContainer, bool allowed) =>
         Assert.Equal(allowed, HubWebServer.TrustTailscaleIdentityRefusal(binds, inContainer) is null);
 
+    [Theory]
+    [InlineData(new[] { "lo", "eth0", "tailscale0" }, false)]   // sidecar / bridge-network namespace
+    [InlineData(new[] { "lo", "enp3s0", "docker0", "veth1a2b", "tailscale0" }, true)] // network_mode: host
+    [InlineData(new[] { "lo", "eno1", "br-5f2c9d" }, true)]
+    public void AHostNetworkContainerCannotTrustTheLogin(string[] interfaces, bool host)
+    {
+        // #185: a host-network container shares the host's loopback, so the header is forgeable there
+        Assert.Equal(host, HubWebServer.SharesHostNetwork(interfaces));
+        Assert.Equal(host, HubWebServer.TrustTailscaleIdentityRefusal(["127.0.0.1"], inContainer: true, interfaces) is not null);
+    }
+
     private (HubWebServer Web, FleetStore Store, int Port) StartHub(bool trustTailscaleIdentity = false)
     {
         var store = new FleetStore(Path.Combine(_dir, $"fleet-{Guid.NewGuid():N}.json"));

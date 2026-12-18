@@ -431,7 +431,7 @@ blackout restores.
 > **Container hubs can skip the token (#170).** Set `"TrustTailscaleIdentity": true` in `hub.json` and the hub
 > accepts the `Tailscale-User-Login` header that `tailscale serve` adds as the operator, with no token prompt.
 > The hub honours it **only** when it runs in a container (its own network namespace, shared with the tailscale
-> sidecar) **and** every `--bind` is loopback, and only for requests from loopback; otherwise it logs a warning
+> sidecar; a `network_mode: host` container is refused, #185) **and** every `--bind` is loopback, and only for requests from loopback; otherwise it logs a warning
 > and ignores the option. Never set it on a native (systemd or Windows) hub: there any local process can forge
 > the header. A standby forwards writes it authorised to the active hub, so the trust applies to writes that
 > enter through that hub.

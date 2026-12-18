@@ -591,15 +591,44 @@ public sealed class HubWebServer : IDisposable
     /// only with the tailscale sidecar). A native hub's loopback is reachable by every local process, which is
     /// exactly the forgery #145 closed, so there the option is refused. Returns why not, or null when allowed.
     /// </summary>
-    public static string? TrustTailscaleIdentityRefusal(IReadOnlyList<string> binds, bool inContainer)
+    public static string? TrustTailscaleIdentityRefusal(IReadOnlyList<string> binds, bool inContainer, IReadOnlyList<string>? interfaces = null)
     {
         if (!inContainer)
         {
             return "the hub isn't running in a container, so any local process could forge the login header";
         }
 
+        // a container on the host's network (network_mode: host) shares the host's loopback (#185)
+        if (interfaces is not null && SharesHostNetwork(interfaces))
+        {
+            return "the hub's container shares the host's network (network_mode: host), so any local process could forge the login header";
+        }
+
         var open = binds.Where(b => !(IPAddress.TryParse(b, out var ip) && IPAddress.IsLoopback(ip))).ToList();
         return open.Count > 0 ? $"the hub listens on {string.Join(", ", open)}, which clients other than tailscale serve can reach" : null;
+    }
+
+    /// <summary>
+    /// Whether a network namespace with these interfaces is the HOST's (#185), pure: the host has the
+    /// container runtime's bridge and veth interfaces, which a sidecar or bridge-network namespace (lo, eth0,
+    /// tailscale0) never sees.
+    /// </summary>
+    public static bool SharesHostNetwork(IEnumerable<string> interfaces) =>
+        interfaces.Any(n => n is "docker0" || n.StartsWith("veth", StringComparison.Ordinal)
+                            || n.StartsWith("br-", StringComparison.Ordinal) || n.StartsWith("podman", StringComparison.Ordinal)
+                            || n.StartsWith("cni-podman", StringComparison.Ordinal) || n.StartsWith("virbr", StringComparison.Ordinal));
+
+    /// <summary>The names of this process's network interfaces (empty if they can't be read).</summary>
+    public static IReadOnlyList<string> NetworkInterfaceNames()
+    {
+        try
+        {
+            return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Select(i => i.Name).ToList();
+        }
+        catch
+        {
+            return [];
+        }
     }
 
     /// <summary>True when this process runs in a Docker/Podman container.</summary>

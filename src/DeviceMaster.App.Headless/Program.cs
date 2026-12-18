@@ -651,7 +651,7 @@ internal static class Program
         var trustIdentity = false;
         if (config.TrustTailscaleIdentity)
         {
-            if (HubWebServer.TrustTailscaleIdentityRefusal(binds, HubWebServer.InContainer()) is { } refusal)
+            if (HubWebServer.TrustTailscaleIdentityRefusal(binds, HubWebServer.InContainer(), HubWebServer.NetworkInterfaceNames()) is { } refusal)
             {
                 log($"hub: WARNING: TrustTailscaleIdentity ignored ({refusal}); dashboard writes still need the operator token");
             }
