@@ -1896,6 +1896,9 @@ public sealed class MainWindow : Window
             return applied;
         }
 
+        // installs the waiting Windows updates from the fleet (#193); never restarts Windows
+        public string? RequestOsUpdate(string reason) => window._loop?.StartOsUpdateInstall(reason);
+
         // now = false: the 15-minute check's path (installs silently, but waits while a game runs);
         // now = true: exactly the Check for Updates button, pressed from the fleet hub (#110)
         public bool RequestUpdateCheck(bool now)

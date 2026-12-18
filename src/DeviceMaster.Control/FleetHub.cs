@@ -159,6 +159,7 @@ public sealed record MachineSnapshot
         OsUpdates = Status?.OsUpdates,
         OsBehind = Status?.OsUpdates?.IsBehind(nowUtc) ?? false,
         OsSummary = Status?.OsUpdates?.Summary(nowUtc),
+        OsCanInstall = Online && (Status?.OsUpdates?.OffersInstall(nowUtc) ?? false),
         Health = Health,
     };
 }
@@ -199,6 +200,9 @@ public sealed record MachineSummary
     public OsUpdateStatus? OsUpdates { get; init; }
     public bool OsBehind { get; init; }
     public string? OsSummary { get; init; }
+
+    /// <summary>The machine can install its waiting OS updates from the fleet now (#193): shows the button.</summary>
+    public bool OsCanInstall { get; init; }
 
     /// <summary>Whether the fleet can power this machine on (set by the hub).</summary>
     public bool CanWake { get; init; }
@@ -431,6 +435,13 @@ public sealed class FleetHub : IDisposable
     /// </summary>
     public Task<(int Status, string Body)> UpdateNowAsync(string name) =>
         ForwardAsync(name, HttpMethod.Post, "update-check", headers: new() { ["X-DeviceMaster-Update"] = "now" });
+
+    /// <summary>
+    /// Installs a machine's waiting OS updates (#193): apt/pacman through the host helper on Linux, Windows Update
+    /// on Windows. Never restarts it. Machines that can't (Unraid, an older agent) answer 501 or 404.
+    /// </summary>
+    public Task<(int Status, string Body)> OsUpdateAsync(string name, string who) =>
+        ForwardAsync(name, HttpMethod.Post, "os-update", headers: new() { ["X-DeviceMaster-Reason"] = $"fleet: {who}" });
 
     /// <summary>
     /// Power action for one machine (#49): "off" asks its agent for a clean shutdown, "cancel"

@@ -42,6 +42,39 @@ public sealed record OsUpdateStatus
     /// <summary>Why the check failed, if it did (the other fields may then be empty).</summary>
     public string? Error { get; init; }
 
+    /// <summary>
+    /// This machine can install its OS updates from the fleet (#193): Debian/Ubuntu and Arch hosts with the
+    /// install helper, and the Windows app. Unraid can't (its OS updates go through its own web UI).
+    /// </summary>
+    public bool CanInstall { get; init; }
+
+    /// <summary>The last install from the fleet (#193): "running", "done" or "failed"; null = none yet.</summary>
+    public string? InstallState { get; init; }
+    public DateTimeOffset? InstallStartedAt { get; init; }
+    public DateTimeOffset? InstallFinishedAt { get; init; }
+
+    /// <summary>One line about the last install, e.g. "65 packages upgraded" or the error.</summary>
+    public string? InstallMessage { get; init; }
+
+    /// <summary>An install started from the fleet is running right now (a stale "running" older than 2 h is not).</summary>
+    public bool IsInstalling(DateTimeOffset now) =>
+        InstallState == "running" && InstallStartedAt is { } started && (now - started).TotalHours < 2;
+
+    /// <summary>The Install button should be offered: the machine can, something is waiting, nothing is running.</summary>
+    public bool OffersInstall(DateTimeOffset now) => CanInstall && Pending > 0 && !IsInstalling(now);
+
+    /// <summary>
+    /// The host helper's os-update-install.json laid over this report (#193): the report says what is waiting,
+    /// the install file what the last fleet install did. Either may be missing.
+    /// </summary>
+    public OsUpdateStatus WithInstall(OsUpdateStatus? install) => install is null ? this : this with
+    {
+        InstallState = install.InstallState,
+        InstallStartedAt = install.InstallStartedAt,
+        InstallFinishedAt = install.InstallFinishedAt,
+        InstallMessage = install.InstallMessage,
+    };
+
     private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
 
     /// <summary>Reads a host's os-updates.json; null when it is missing or unreadable.</summary>
@@ -102,6 +135,19 @@ public sealed record OsUpdateStatus
         if (IsStale(now))
         {
             parts.Add(CheckedAt is { } c ? $"last checked {Ago(now - c)}" : "never checked");
+        }
+
+        if (IsInstalling(now))
+        {
+            parts.Add($"installing updates (started {Ago(now - InstallStartedAt!.Value)})");
+        }
+        else if (InstallState == "failed" && InstallFinishedAt is { } failedAt && (now - failedAt).TotalDays < 2)
+        {
+            parts.Add($"install failed {Ago(now - failedAt)}" + (InstallMessage is { Length: > 0 } m ? $": {m}" : ""));
+        }
+        else if (InstallState == "done" && InstallFinishedAt is { } doneAt && (now - doneAt).TotalHours < 12)
+        {
+            parts.Add($"installed {Ago(now - doneAt)}" + (InstallMessage is { Length: > 0 } m ? $" ({m})" : ""));
         }
 
         return parts.Count > 0 ? string.Join(" · ", parts) : "no update information";

@@ -43,6 +43,10 @@ header .date { font-size:2.2vh; color:var(--dim); }
 .ld { font-size:1.5vh; color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .alert { font-size:1.5vh; color:var(--warn); margin-top:.6vh; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .alert.bad { color:#fca5a5; }
+.os { font-size:1.4vh; color:var(--faint); margin-top:.5vh; display:flex; align-items:center; gap:.6vw; min-width:0; }
+.os.behind { color:var(--warn); }
+.os .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.os button { flex:none; font:inherit; font-size:1.3vh; padding:.3vh .7vw; border-radius:.8vh; border:1px solid var(--line); background:var(--inset, #1b2230); color:inherit; cursor:pointer; }
 h2 { font-size:1.6vh; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin-bottom:1.2vh; }
 .disks { display:flex; flex-direction:column; gap:1.1vh; overflow:hidden; }
 .disk .lbl { display:flex; font-size:1.7vh; color:var(--dim); } .disk .lbl b { color:var(--text); font-weight:600; margin-right:.5vw; } .disk .lbl span { margin-left:auto; font-variant-numeric:tabular-nums; }
@@ -186,6 +190,23 @@ async function loadLights(){
 }
 // the DeviceMaster version a server runs, as "v157" (#181): a machine left on an old release stands out
 function dmVersion(m){ return m.Version ? "v" + m.Version.split("+")[0].split(".")[0] : ""; }
+// OS updates (#193): the same line as the fleet page, with Install when the machine can do it itself
+function osLine(m){
+  if (!m.Online || !m.OsSummary) return "";
+  const btn = m.OsCanInstall ? `<button onclick='osUpdate(${JSON.stringify(m.Name)})'>${busy[m.Name + ":os"] ? "Starting…" : "Install"}</button>` : "";
+  return `<div class="os${m.OsBehind ? " behind" : ""}"><span class="t">${m.OsBehind ? "⚠" : "✓"} OS: ${esc(m.OsSummary)}</span>${btn}</div>`;
+}
+async function osUpdate(name){
+  if (!confirm(`Install ${name}'s waiting OS updates now? It won't restart by itself.`)) return;
+  busy[name + ":os"] = true;
+  try {
+    const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/os-update`, { method:"POST" });
+    const b = await r.json().catch(() => ({}));
+    toast(r.ok ? `${name}: installing OS updates` : `${name}: ${b.error || "failed (" + r.status + ")"}`);
+  } catch { toast(`${name}: hub not answering`); }
+  delete busy[name + ":os"];
+  refresh();
+}
 function machine(m){
   const state = !m.Online ? "off" : m.Failsafe ? "bad" : m.WarningCount ? "warn" : "ok";
   const hottest = [m.CpuTemperatureC, m.GpuTemperatureC].filter(x => x != null);
@@ -193,7 +214,7 @@ function machine(m){
   return `<div class="card ${state === "off" ? "off" : state === "bad" ? "bad" : ""}">
     <div class="name"><span class="dot ${state}"></span><span class="ell">${esc(m.Name)}</span>${powerButton(m)}</div>
     <div class="sub">${m.Online ? "up " + up(m.UptimeSeconds) : "offline"}${m.Platform ? " · " + esc(m.Platform) : ""}${dmVersion(m) ? " · " + dmVersion(m) : ""}</div>
-    ${alert}
+    ${alert}${osLine(m)}
     ${m.Online && hottest.length ? heat(Math.max(...hottest), m.FanCount) : ""}
     <div class="big">
       <div><div class="k">CPU</div><div class="v">${deg(m.CpuTemperatureC)}</div>${m.Online ? `<div class="ld">${load(m.CpuLoadPercent)}</div>` : ""}</div>

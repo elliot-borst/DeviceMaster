@@ -44,6 +44,14 @@ public sealed class HeadlessWebServer : IDisposable
             HeadlessConfig.Load(server._configPath).ShutdownRequestDir is { Length: > 0 } dir
             && UpdateRequest.Write(dir, now ? "update now (fleet hub)" : "update check (fleet hub)");
 
+        // the host's os-update-install.sh runs the package manager (#193); only where it can (its report says so)
+        public string? RequestOsUpdate(string reason) =>
+            HeadlessConfig.Load(server._configPath).ShutdownRequestDir is { Length: > 0 } dir
+            && OsUpdateStatus.ReadFile(Path.Combine(dir, "os-updates.json")) is { CanInstall: true }
+            && OsUpdateRequest.Write(dir, reason)
+                ? "host OS update helper"
+                : null;
+
         public bool CancelShutdown() =>
             HeadlessConfig.Load(server._configPath).ShutdownRequestDir is { Length: > 0 } dir && ShutdownRequest.Cancel(dir);
 

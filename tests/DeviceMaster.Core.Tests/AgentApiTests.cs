@@ -377,6 +377,30 @@ public sealed class AgentUpdateCheckTests : IDisposable
         Assert.Equal(System.Net.HttpStatusCode.NotImplemented, (await Post(Serve(new LinuxHost()))).StatusCode);
 
     [Fact]
+    public async Task OsUpdatesAreRefusedWhereTheMachineCantInstallThem() => // #193: Unraid, no host helper, an older host
+        Assert.Equal(System.Net.HttpStatusCode.NotImplemented,
+            (await Post(Serve(new LinuxHost()).Replace("update-check", "os-update"))).StatusCode);
+
+    [Fact]
+    public async Task OsUpdatesStartWhereTheHostCanInstallThem()
+    {
+        var host = new OsHost();
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await Post(Serve(host).Replace("update-check", "os-update"), token: null)).StatusCode);
+        Assert.Null(host.Reason);
+        Assert.Equal(System.Net.HttpStatusCode.Accepted, (await Post(Serve(host).Replace("update-check", "os-update"))).StatusCode);
+        Assert.NotNull(host.Reason);
+    }
+
+    private sealed class OsHost : IAgentHost
+    {
+        public string? Reason { get; private set; }
+        public ControlStatus Status { get; } = new();
+        public FleetProfile ReadProfile() => new();
+        public bool ApplyProfile(FleetProfile profile) => false;
+        public string? RequestOsUpdate(string reason) => (Reason = reason) is not null ? "test helper" : null;
+    }
+
+    [Fact]
     public async Task NeedsTheToken()
     {
         var host = new Host(selfUpdating: true);

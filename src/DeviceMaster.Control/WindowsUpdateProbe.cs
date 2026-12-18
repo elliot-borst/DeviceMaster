@@ -96,3 +96,63 @@ public static class WindowsUpdateProbe
         return key?.GetValue("DisplayVersion") is string display ? $"{display} ({Environment.OSVersion.Version.Build}.{key.GetValue("UBR")})" : null;
     }
 }
+
+/// <summary>
+/// Installs the Windows updates that are waiting (#193), through the Windows Update Agent API: a fresh search,
+/// download, install. Needs the app to run elevated. Never restarts Windows: a restart stays pending for the
+/// owner. Slow (minutes): call it off the control loop's thread. Returns ("done" or "failed", one-line message).
+/// </summary>
+[SupportedOSPlatform("windows")]
+public static class WindowsUpdateInstaller
+{
+    public static (string State, string Message) Install()
+    {
+        try
+        {
+            dynamic session = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.Session", throwOnError: true)!)!;
+            session.ClientApplicationID = "DeviceMaster";
+            dynamic searcher = session.CreateUpdateSearcher();
+            dynamic found = searcher.Search("IsInstalled=0 and IsHidden=0 and Type='Software'");
+            dynamic toInstall = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.UpdateColl", throwOnError: true)!)!;
+            int count = found.Updates.Count;
+            for (var i = 0; i < count; i++)
+            {
+                dynamic update = found.Updates.Item(i);
+                if (!(bool)update.EulaAccepted)
+                {
+                    update.AcceptEula(); // as Windows Update's own automatic install does for these
+                }
+
+                toInstall.Add(update);
+            }
+
+            if ((int)toInstall.Count == 0)
+            {
+                return ("done", "no updates waiting");
+            }
+
+            dynamic downloader = session.CreateUpdateDownloader();
+            downloader.Updates = toInstall;
+            downloader.Download();
+
+            dynamic installer = session.CreateUpdateInstaller();
+            installer.Updates = toInstall;
+            dynamic result = installer.Install();
+            int code = result.ResultCode; // 2 succeeded, 3 succeeded with errors, 4 failed, 5 aborted
+            bool reboot = result.RebootRequired;
+            var message = $"{toInstall.Count} update{((int)toInstall.Count == 1 ? "" : "s")}" + (reboot ? ", restart needed" : "");
+            return code switch
+            {
+                2 => ("done", message),
+                3 => ("done", message + " (some failed)"),
+                _ => ("failed", $"Windows Update result code {code}"),
+            };
+        }
+        catch (Exception ex)
+        {
+            return ("failed", ex is UnauthorizedAccessException || ex.HResult == unchecked((int)0x80070005)
+                ? "DeviceMaster isn't running elevated, so it can't install Windows updates"
+                : ex.Message);
+        }
+    }
+}

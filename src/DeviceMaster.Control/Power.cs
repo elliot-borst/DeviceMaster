@@ -143,3 +143,27 @@ public static class RestartRequest
         return true;
     }
 }
+
+/// <summary>
+/// Install OS updates on a Linux agent (#193): the agent writes <c>os-update-request</c> into the folder it
+/// shares with its host; the host's <c>os-update-install.sh</c> (root) installs them and records the result
+/// in <c>os-update-install.json</c>. The container itself never runs a package manager.
+/// </summary>
+public static class OsUpdateRequest
+{
+    public const string FileName = "os-update-request";
+
+    /// <summary>Writes the request (who, when); the helper deletes it when it starts. False if the folder isn't there.</summary>
+    public static bool Write(string directory, string reason)
+    {
+        if (!Directory.Exists(directory))
+        {
+            return false;
+        }
+
+        var path = Path.Combine(directory, FileName);
+        File.WriteAllText(path + ".tmp", $"{DateTime.UtcNow:O} {reason}\n");
+        File.Move(path + ".tmp", path, overwrite: true);
+        return true;
+    }
+}
