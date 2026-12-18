@@ -27,4 +27,17 @@ public sealed class SystemExecutablesTests
     {
         Assert.Equal("powershell.exe", Path.GetFileName(SystemExecutables.Path("powershell.exe")));
     }
+
+    [Fact]
+    public void PowerShellPointsAtAFileThatExists()
+    {
+        // #179: System32\powershell.exe doesn't exist; the updater's hand-off needs the real path
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Assert.True(File.Exists(SystemExecutables.PowerShell), SystemExecutables.PowerShell);
+        Assert.EndsWith(Path.Combine("WindowsPowerShell", "v1.0", "powershell.exe"), SystemExecutables.PowerShell);
+    }
 }

@@ -26,4 +26,10 @@ public static class SystemExecutables
     /// </summary>
     public static string Path(string exe) =>
         string.IsNullOrEmpty(System32) ? exe : System.IO.Path.Combine(System32, exe);
+
+    /// <summary>
+    /// Windows PowerShell. It is NOT in System32 itself but in <c>System32WindowsPowerShell1.0</c> (#179):
+    /// <c>Path("powershell.exe")</c> names a file that doesn't exist, which broke every auto-update.
+    /// </summary>
+    public static string PowerShell => Path(System.IO.Path.Combine("WindowsPowerShell", "v1.0", "powershell.exe"));
 }
