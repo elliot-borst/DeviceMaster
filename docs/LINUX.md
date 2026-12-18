@@ -336,8 +336,8 @@ automatically, first by the machine itself and, where it can't, by the fleet.
 **Local watchdogs**
 
 - **Every machine, in process:** a watchdog thread checks the main loop's progress (the agent's 1 Hz control
-  tick; the hub's poll round and failover heartbeats; on Windows also the UI thread). No progress for
-  2 minutes ⇒ it logs `watchdog: FROZEN — …`, hands the fans back to the hardware (bounded to 20 s) and exits.
+  tick; the hub's poll round and failover heartbeats; on Windows the UI thread, and the hub's poll round and
+  failover heartbeats while the app runs a hub). No progress for 2 minutes (for a hub at least 3 poll intervals) ⇒ it logs `watchdog: FROZEN — …`, hands the fans back to the hardware (bounded to 20 s) and exits.
   On Linux the supervisor starts it again; the Windows app relaunches itself through its startup task.
 - **Linux, systemd (native installs):** the agent and the hub speak systemd's notify protocol: `READY=1` once
   running, `WATCHDOG=1` while the loop makes progress. Install `scripts/systemd/devicemaster-watchdog.conf` as a
@@ -364,24 +364,29 @@ automatically, first by the machine itself and, where it can't, by the fleet.
   DeviceMaster is gone, or the process that wrote the heartbeat still runs but the heartbeat is over 5 minutes
   old, on two checks in a row, it ends the startup task, kills DeviceMaster and runs **DeviceMaster Startup**
   again (at most every 10 minutes; logged to `watchdog.log` there). It does nothing after **Exit** from the tray
-  (`exited-by-user`), while an update installs (`updating`, ignored after 30 minutes), or when the app hasn't run
-  since boot. The uninstaller removes the task and the folder.
+  (`exited-by-user`), while an update installs (`updating`, ignored after 30 minutes), when the app hasn't run
+  since boot, or while the user who owns the startup task isn't signed in (their `explorer.exe` isn't running:
+  the lock screen after Fast Startup or a sign-out). The uninstaller removes the task and the folder.
 
 **Peers healing each other**
 
 The active hub watches every machine and every peer hub:
 
-- A machine whose agent hasn't answered for **3 minutes** while its host still answers on the tailnet (a TCP
-  connect to the agent's port or SSH: a completed or refused connect both prove the host is up) is **frozen**.
-  The Servers page shows it ("frozen 4 min — restart requested (1/3)").
+- A machine is **frozen** when its agent has given **no HTTP answer at all** for **3 minutes** (timeouts, failed
+  connections) while its own port **still accepts a TCP connection**: the process is there but stuck. Any HTTP
+  answer, even a 401 from a token mismatch or a 500, means it is alive; a refused port means it is stopped and a
+  silent one that the host is off or out of reach. None of those is healed (a restart would also restart the
+  other services on that host). The Servers page shows a frozen machine ("frozen 4 min — restart requested (1/3)").
 - **Linux:** the hub asks the host's restart helper to restart it: it writes `restart-request` into its own
   `RestartRequestDir` when the frozen agent is on its own host, or asks the peer hub on that host
   (`POST /api/hub/v1/restart-agent`, peer token). At most once per 10 minutes per machine; after 3 attempts it
   alerts (audit + log `ALERT`) and backs off to one try every 6 hours. A frozen agent on a host without a hub
   can't be reached from outside: its local watchdog (above) restarts it, and the page says so.
 - **Windows:** the hub can't restart a frozen app; it notes "frozen — its local watchdog will restart it".
-- **A frozen peer hub** (heartbeats stopped while the agent beside it still answers) is restarted through that
-  agent: `POST /api/v1/service/restart` makes it write `restart-request` for its host's helper. If the frozen hub
+- **A frozen peer hub** (heartbeats got no HTTP answer for 3 minutes, its peer port still accepts connections,
+  and the agent beside it answers) is restarted through that agent. A hub stopped on purpose (refused), a peer
+  token mismatch (401) or a network split (silent) is never healed, so two hubs that can't see each other never
+  restart each other's hosts. The restart goes through the agent: `POST /api/v1/service/restart` makes it write `restart-request` for its host's helper. If the frozen hub
   was the active one, failover has already moved the role, and the new active hub does this.
 - Every automatic action is in the fleet audit log as **self-heal** ("restarted X's agent (frozen 4 min, attempt
   1)") and listed under **Self-heal** on the Servers page.

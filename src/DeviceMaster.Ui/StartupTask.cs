@@ -143,7 +143,8 @@ internal static class ElevationBroker
             var dir = WatchdogDir;
             Directory.CreateDirectory(dir);
             var script = Path.Combine(dir, WindowsWatchdog.ScriptFile);
-            var content = WindowsWatchdog.CheckerScript(dir, SystemExecutables.Path("schtasks.exe"));
+            using var identity = WindowsIdentity.GetCurrent(); // the startup task's owner: only act while they are signed in
+            var content = WindowsWatchdog.CheckerScript(dir, SystemExecutables.Path("schtasks.exe"), identity.Name);
             if (!File.Exists(script) || File.ReadAllText(script) != content)
             {
                 File.WriteAllText(script, content);

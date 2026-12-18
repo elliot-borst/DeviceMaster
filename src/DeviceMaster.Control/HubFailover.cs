@@ -94,6 +94,9 @@ public sealed class HubFailover : IDisposable, IHealPeers
         public long LastOk = long.MinValue / 4; // "never" — far past, but now - LastOk can't overflow
         public long? UpSince;
         public HubHeartbeat? Last;
+
+        /// <summary>Since when (UTC) its heartbeats got no HTTP answer at all (#177); a 401 or a bad body is an answer.</summary>
+        public DateTime? SilentSinceUtc;
     }
 
     public HubFailover(string self, int priority, IReadOnlyList<HubPeer> peers, FleetStore? store, string? token,
@@ -170,7 +173,7 @@ public sealed class HubFailover : IDisposable, IHealPeers
             {
                 var s = _seen.GetValueOrDefault(p.Name);
                 DateTime? lastOk = s is not null && s.Last is not null ? utc - TimeSpan.FromMilliseconds(Math.Max(0, now - s.LastOk)) : null;
-                return new PeerHealthView(p.Name, lastOk, s?.Last?.LocalAgent, s?.Last?.CanRestartAgent ?? false);
+                return new PeerHealthView(p.Name, p.Url, lastOk, s?.SilentSinceUtc, s?.Last?.LocalAgent, s?.Last?.CanRestartAgent ?? false);
             }).ToList();
         }
     }
@@ -299,13 +302,16 @@ public sealed class HubFailover : IDisposable, IHealPeers
     private async Task PollPeer(HubPeer peer)
     {
         HubHeartbeat? beat = null;
+        var silent = false;
         try
         {
             beat = await Get<HubHeartbeat>(peer, "heartbeat");
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            // judged by silence below
+            // judged by silence below; self-heal only counts a heartbeat that got no HTTP answer at all (#177):
+            // a 401 (peer token mismatch) means the hub is alive, just not ours to talk to
+            silent = ex is TaskCanceledException || ex is HttpRequestException { StatusCode: null };
         }
 
         var now = _clock();
@@ -316,6 +322,7 @@ public sealed class HubFailover : IDisposable, IHealPeers
                 _seen[peer.Name] = s = new PeerSeen();
             }
 
+            s.SilentSinceUtc = silent ? s.SilentSinceUtc ?? DateTime.UtcNow : null;
             var wasUp = now - s.LastOk < DownAfterMs;
             if (beat is not null)
             {
@@ -489,7 +496,7 @@ public sealed class HubFailover : IDisposable, IHealPeers
         using var response = await _http.SendAsync(request, _cts.Token);
         if (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException($"peer answered {(int)response.StatusCode}");
+            throw new HttpRequestException($"peer answered {(int)response.StatusCode}", null, response.StatusCode);
         }
 
         return await JsonSerializer.DeserializeAsync<T>(await response.Content.ReadAsStreamAsync(_cts.Token), AgentApi.Json, _cts.Token);

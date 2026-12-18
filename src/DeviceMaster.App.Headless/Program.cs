@@ -669,7 +669,7 @@ internal static class Program
         web.Start();
         // #177: the poll loop (and the failover heartbeats, in a group) must keep making progress
         using var watchdog = Supervision.Start("hub", () => hub.LastRoundAt,
-            failover.HasPeers ? [("the failover heartbeats", () => failover.LastRoundAt)] : [], null, log);
+            failover.HasPeers ? [("the failover heartbeats", () => failover.LastRoundAt)] : [], null, log, hub.WatchdogStaleMs);
         while (!SignalWatcher.StopRequested)
         {
             Thread.Sleep(500);

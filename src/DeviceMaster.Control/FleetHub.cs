@@ -121,6 +121,12 @@ public sealed record MachineSnapshot
     /// <summary>Self-heal's remark while the machine is frozen (#177), e.g. "frozen 4 min — restart requested (1/3)".</summary>
     public string? Health { get; init; }
 
+    /// <summary>
+    /// Since when the agent has given no HTTP answer at all (#177): a timeout or a failed connection. Any response, even
+    /// a 401 from a token mismatch, a 500 or unreadable JSON, resets it: the agent is alive. Null = not silent.
+    /// </summary>
+    public DateTime? SilentSinceUtc { get; init; }
+
     /// <summary>Phone- and sidebar-sized summary of a machine.</summary>
     public MachineSummary Summarize(DateTime nowUtc) => new()
     {
@@ -232,6 +238,7 @@ public sealed class FleetHub : IDisposable
     private readonly Dictionary<(string Machine, FleetSection Section), string> _baseline = []; // section as the machine ran it after the last push
     private Thread? _thread;
     private long _lastRestartLocalAgent = long.MinValue / 4;
+    private bool _healing; // whether the last self-heal round ran as the active hub
 
     public FleetHub(HubConfig config, Action<string>? log = null, HttpMessageHandler? handler = null, FleetStore? store = null)
     {
@@ -490,6 +497,9 @@ public sealed class FleetHub : IDisposable
     /// <summary>When the poll thread last finished a round (<see cref="Environment.TickCount64"/>), for the watchdog (#177).</summary>
     public long LastRoundAt { get; private set; } = Environment.TickCount64;
 
+    /// <summary>How long the poll loop may go without a round before the watchdog calls it frozen: 2 min, or 3 poll intervals.</summary>
+    public long WatchdogStaleMs => Math.Max(WatchdogPolicy.StaleMs, 3L * _config.PollMs);
+
     /// <summary>Whether this hub can restart the agent on its own host (#177): a restart folder that exists.</summary>
     public bool CanRestartLocalAgent => _config.LocalAgent is { Length: > 0 } && _config.RestartRequestDir is { Length: > 0 } dir && Directory.Exists(dir);
 
@@ -511,12 +521,19 @@ public sealed class FleetHub : IDisposable
                 return (true, "a restart was requested less than 5 minutes ago");
             }
 
-            _lastRestartLocalAgent = Environment.TickCount64;
-        }
+            try
+            {
+                if (!RestartRequest.Write(_config.RestartRequestDir!, reason))
+                {
+                    return (false, "the restart folder is missing");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return (false, $"could not write the restart request ({ex.Message})");
+            }
 
-        if (!RestartRequest.Write(_config.RestartRequestDir!, reason))
-        {
-            return (false, "the restart folder is missing");
+            _lastRestartLocalAgent = Environment.TickCount64; // only once it is really written
         }
 
         _log?.Invoke($"fleet hub: self-heal: restart of {_config.LocalAgent} requested ({reason})");
@@ -528,16 +545,24 @@ public sealed class FleetHub : IDisposable
     {
         if (!IsActive())
         {
-            lock (_gate)
+            if (_healing)
             {
-                foreach (var name in _machines.Keys.ToList())
+                // standby now: the active hub's view is the one acted on and shown; start afresh if we take over again
+                _healing = false;
+                SelfHeal.Reset();
+                lock (_gate)
                 {
-                    _machines[name] = _machines[name] with { Health = null }; // the active hub's view is the one shown
+                    foreach (var name in _machines.Keys.ToList())
+                    {
+                        _machines[name] = _machines[name] with { Health = null };
+                    }
                 }
             }
 
             return;
         }
+
+        _healing = true;
 
         await SelfHeal.RoundAsync(Machines,
             (machine, method, route) => ForwardAsync(machine, method, route, headers: new() { ["X-DeviceMaster-Reason"] = "fleet hub self-heal" }),
@@ -608,7 +633,8 @@ public sealed class FleetHub : IDisposable
         using var response = await _http.SendAsync(request, _cts.Token);
         if (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException($"agent answered {(int)response.StatusCode}");
+            // carries the status: an agent that answers at all is alive, whatever it says (#177)
+            throw new HttpRequestException($"agent answered {(int)response.StatusCode}", null, response.StatusCode);
         }
 
         return await JsonSerializer.DeserializeAsync<T>(await response.Content.ReadAsStreamAsync(_cts.Token), AgentApi.Json, _cts.Token);
@@ -623,6 +649,7 @@ public sealed class FleetHub : IDisposable
         string? error = null;
         string? pushError = null;
         bool? inSync = null;
+        var silent = false; // no HTTP answer at all: the only thing self-heal counts as possibly frozen (#177)
         try
         {
             var token = File.ReadAllText(agent.TokenFile).Trim();
@@ -668,6 +695,8 @@ public sealed class FleetHub : IDisposable
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or JsonException)
         {
             error = ex is TaskCanceledException ? "no answer (timed out)" : ex.Message;
+            // a timeout or a failed connection; NOT an HTTP status, bad JSON, or our own token file being unreadable
+            silent = ex is TaskCanceledException || ex is HttpRequestException { StatusCode: null };
         }
 
         var now = DateTime.UtcNow;
@@ -676,11 +705,12 @@ public sealed class FleetHub : IDisposable
         {
             var previous = _machines[agent.Name];
             _machines[agent.Name] = status is not null
-                ? previous with { Online = true, LastSeenUtc = now, Error = null, Status = status, Profile = profile ?? previous.Profile, InSync = inSync, PushError = pushError }
+                ? previous with { Online = true, LastSeenUtc = now, Error = null, Status = status, Profile = profile ?? previous.Profile, InSync = inSync, PushError = pushError, SilentSinceUtc = null }
                 : previous with
                 {
                     Online = previous.LastSeenUtc is { } seen && (now - seen).TotalMilliseconds < OfflineAfterMs,
                     Error = error,
+                    SilentSinceUtc = silent ? previous.SilentSinceUtc ?? now : null,
                 };
             online = _machines[agent.Name].Online;
             changed = _wasOnline.GetValueOrDefault(agent.Name, !online) != online;

@@ -1,18 +1,17 @@
 using System.Net.Sockets;
-using System.Text.Json;
 
 namespace DeviceMaster.Control;
 
 /// <summary>How a watched machine (or peer hub) looks to self-heal (#177).</summary>
 public enum HealState
 {
-    /// <summary>It answers (or hasn't been silent long enough to judge).</summary>
+    /// <summary>It answers, or hasn't been silent long enough to judge.</summary>
     Healthy,
 
-    /// <summary>Silent, and its host doesn't answer either: off or off the network, not frozen.</summary>
-    Unreachable,
+    /// <summary>Silent, but its port doesn't take connections (stopped, or the host is off or out of reach): not frozen.</summary>
+    NotListening,
 
-    /// <summary>Silent for <see cref="SelfHealPolicy.FrozenAfter"/> while its host still answers on the tailnet.</summary>
+    /// <summary>Silent at the transport level for <see cref="SelfHealPolicy.FrozenAfter"/> while its port still accepts connections.</summary>
     Frozen,
 }
 
@@ -48,21 +47,30 @@ public sealed record HealHistory(int Attempts = 0, DateTime? LastAttemptUtc = nu
 
 /// <summary>The facts self-heal decides on for one machine or peer hub.</summary>
 /// <param name="NowUtc">Now.</param>
-/// <param name="LastAnswerUtc">When its agent (or hub) last answered; null = not since this hub started watching.</param>
-/// <param name="WatchingSinceUtc">When this hub started watching (a never-seen machine is silent since then).</param>
-/// <param name="HostReachable">Whether its host answers on the tailnet; null = not checked yet.</param>
+/// <param name="SilentSinceUtc">
+/// Since when it has been silent at the TRANSPORT level (no HTTP response at all); null = not silent. Any HTTP
+/// answer, even a 401 or a 500 or unreadable JSON, means the process is alive and resets this.
+/// </param>
+/// <param name="StillListening">
+/// Whether its own port still accepts a TCP connection: a frozen process's socket does, a stopped one is refused,
+/// an unreachable host is silent. Null = not probed yet.
+/// </param>
 /// <param name="CanRestart">Whether a remote restart path exists (a Linux host with the restart helper in reach).</param>
 /// <param name="IsWindows">A Windows machine: the hub can't restart its app; the app's own watchdogs do.</param>
-public sealed record HealInput(DateTime NowUtc, DateTime? LastAnswerUtc, DateTime WatchingSinceUtc, bool? HostReachable, bool CanRestart, bool IsWindows);
+public sealed record HealInput(DateTime NowUtc, DateTime? SilentSinceUtc, bool? StillListening, bool CanRestart, bool IsWindows)
+{
+    public TimeSpan Silent => SilentSinceUtc is { } since ? NowUtc - since : TimeSpan.Zero;
+}
 
 public sealed record HealDecision(HealState State, HealAction Action, string Text);
 
 /// <summary>
-/// Self-heal's decision (#177), pure for tests. A machine whose agent hasn't answered for 3 minutes while its
-/// host still answers on the tailnet is frozen. The active hub restarts a frozen Linux agent (or hub) through
-/// its host's restart helper at most every 10 minutes; after 3 attempts it alerts once and backs off to one
-/// try every 6 hours. A frozen Windows app can't be restarted from outside: its own watchdogs restart it, and
-/// the hub only notes it.
+/// Self-heal's decision (#177), pure for tests. A machine (or hub) is frozen when it has given no HTTP answer at
+/// all for 3 minutes while its own port still accepts connections: the process is there but stuck. A refused or
+/// silent port is a stopped service or an unreachable host, never frozen. The active hub restarts a frozen Linux
+/// agent (or hub) through its host's restart helper at most every 10 minutes; after 3 attempts it alerts once and
+/// backs off to one try every 6 hours. A frozen Windows app can't be restarted from outside: its own watchdogs
+/// restart it, and the hub only notes it.
 /// </summary>
 public static class SelfHealPolicy
 {
@@ -73,15 +81,15 @@ public static class SelfHealPolicy
 
     public static HealDecision Decide(HealInput input, HealHistory history)
     {
-        var silent = input.NowUtc - (input.LastAnswerUtc ?? input.WatchingSinceUtc);
+        var silent = input.Silent;
         if (silent < FrozenAfter)
         {
             return new(HealState.Healthy, HealAction.None, "");
         }
 
-        if (input.HostReachable != true)
+        if (input.StillListening != true)
         {
-            return new(HealState.Unreachable, HealAction.None, "");
+            return new(HealState.NotListening, HealAction.None, "");
         }
 
         var minutes = (int)silent.TotalMinutes;
@@ -115,63 +123,65 @@ public static class SelfHealPolicy
     }
 }
 
+/// <summary>What one TCP connect to a port shows.</summary>
+public enum PortProbe
+{
+    /// <summary>The connection was accepted: something is listening (a frozen process's socket still accepts).</summary>
+    Accepted,
+
+    /// <summary>Actively refused: the host is up but nothing listens there (the service is stopped).</summary>
+    Refused,
+
+    /// <summary>No answer in time, or no route: the host is off, out of reach, or a firewall drops it.</summary>
+    Silent,
+}
+
 /// <summary>
-/// "Does the host still answer on the tailnet?" (#177): a TCP connect to a few ports. A completed connect OR an
-/// active refusal (RST) both prove the host is up; only silence (timeout, no route) means it isn't. The agent's
-/// own port is tried first: a frozen process's socket still completes the handshake, and a stopped agent's
-/// closed port is refused. SSH (22) is the fallback.
+/// "Is the process still there?" (#177): one TCP connect to the service's own port. Only an accepted connection that
+/// then gives no HTTP answer counts as frozen; a refusal is a stopped service and silence an unreachable host, and
+/// self-heal leaves both alone (a restart would also restart the other services on that host).
 /// </summary>
 public static class HostProbe
 {
-    /// <summary>Per port. Windows takes about 2 s to report a refused connect (it retries), so a little more.</summary>
+    /// <summary>Windows takes about 2 s to report a refused connect (it retries), so a little more.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(3);
 
-    /// <summary>The ports to try for an agent at <paramref name="agentUrl"/>: its own port, then SSH.</summary>
-    public static IReadOnlyList<int> PortsFor(string agentUrl) =>
-        Uri.TryCreate(agentUrl, UriKind.Absolute, out var uri) ? new[] { uri.Port, 22 }.Distinct().ToList() : [22];
-
-    public static async Task<bool> ReachableAsync(string host, IEnumerable<int> ports, TimeSpan timeout, CancellationToken token)
+    public static async Task<PortProbe> ProbeAsync(string host, int port, TimeSpan timeout, CancellationToken token)
     {
-        foreach (var port in ports)
+        using var client = new TcpClient();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+        cts.CancelAfter(timeout);
+        try
         {
-            using var client = new TcpClient();
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            cts.CancelAfter(timeout);
-            try
-            {
-                await client.ConnectAsync(host, port, cts.Token);
-                return true;
-            }
-            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionRefused)
-            {
-                return true; // the host's own stack said no: it's there
-            }
-            catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException)
-            {
-                if (token.IsCancellationRequested)
-                {
-                    throw;
-                }
-            }
+            await client.ConnectAsync(host, port, cts.Token);
+            return PortProbe.Accepted;
         }
-
-        return false;
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionRefused)
+        {
+            return PortProbe.Refused;
+        }
+        catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException && !token.IsCancellationRequested)
+        {
+            return PortProbe.Silent;
+        }
     }
 }
 
 /// <summary>What a peer hub looks like to self-heal: from the failover heartbeats.</summary>
 /// <param name="Name">The peer hub.</param>
+/// <param name="Url">Its peer API URL (its port is the one probed).</param>
 /// <param name="LastOkUtc">When it last answered a heartbeat; null = not since this hub started.</param>
+/// <param name="SilentSinceUtc">Since when it gave no HTTP answer at all (a 401 from a token mismatch is an answer); null = not silent.</param>
 /// <param name="LocalAgent">The agent on the same host, as the peer last advertised it (null = unknown).</param>
 /// <param name="CanRestartAgent">The peer can restart that agent through its host's restart helper.</param>
-public sealed record PeerHealthView(string Name, DateTime? LastOkUtc, string? LocalAgent, bool CanRestartAgent);
+public sealed record PeerHealthView(string Name, string Url, DateTime? LastOkUtc, DateTime? SilentSinceUtc, string? LocalAgent, bool CanRestartAgent);
 
 /// <summary>The failover group as self-heal needs it (implemented by <see cref="HubFailover"/>).</summary>
 public interface IHealPeers
 {
     IReadOnlyList<PeerHealthView> PeerHealth();
 
-    /// <summary>Asks a peer hub to restart the agent on its own host. True when it took the request.</summary>
+    /// <summary>Asks a peer hub to restart the agent on its host. True when it took the request.</summary>
     Task<bool> RestartPeerAgentAsync(string peer, string reason);
 }
 
@@ -189,29 +199,29 @@ public sealed record HealEvent(DateTime AtUtc, string What);
 public sealed class SelfHealer
 {
     public const string AuditName = "self-heal";
+    private const int KeptEvents = 20;
     private static readonly TimeSpan ProbeEvery = TimeSpan.FromSeconds(60);
 
     private readonly HubConfig _config;
     private readonly Action<string>? _log;
-    private readonly DateTime _since;
     private readonly object _gate = new();
     private readonly Dictionary<string, HealHistory> _history = [];
-    private readonly Dictionary<string, (DateTime At, bool Up)> _probes = [];
+    private readonly Dictionary<string, (DateTime At, PortProbe Result)> _probes = [];
     private readonly Dictionary<string, string> _status = [];
     private readonly Dictionary<string, string> _peerAgents = []; // peer hub -> agent on its host (last advertised)
+    private readonly LinkedList<HealEvent> _events = new();
 
-    public SelfHealer(HubConfig config, Action<string>? log, DateTime? sinceUtc = null)
+    public SelfHealer(HubConfig config, Action<string>? log)
     {
         _config = config;
         _log = log;
-        _since = sinceUtc ?? DateTime.UtcNow;
     }
 
     /// <summary>The failover group (null = a lone hub: only its own machines).</summary>
     public IHealPeers? Peers { get; set; }
 
-    /// <summary>Probe override for tests: (host, ports) → reachable.</summary>
-    public Func<string, IReadOnlyList<int>, Task<bool>>? Probe { get; set; }
+    /// <summary>Probe override for tests: (host, port) → what a connect shows.</summary>
+    public Func<string, int, Task<PortProbe>>? Probe { get; set; }
 
     /// <summary>What self-heal says about a machine right now ("frozen 4 min — restarting (1/3)"); null = nothing.</summary>
     public string? StatusOf(string subject)
@@ -234,6 +244,29 @@ public sealed class SelfHealer
         }
     }
 
+    /// <summary>This hub's recent self-heal events, newest first (kept in memory; the audit log has the full history).</summary>
+    public IReadOnlyList<HealEvent> Events
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _events.ToList();
+            }
+        }
+    }
+
+    /// <summary>Forgets every freeze and remark: this hub stopped being the active one, so its view isn't the one acted on.</summary>
+    public void Reset()
+    {
+        lock (_gate)
+        {
+            _history.Clear();
+            _status.Clear();
+            _probes.Clear();
+        }
+    }
+
     /// <summary>
     /// One round. <paramref name="machines"/> are the hub's snapshots; <paramref name="forward"/> sends an agent
     /// API request (the hub's <see cref="FleetHub.ForwardAsync"/>); <paramref name="audit"/> records an event.
@@ -250,22 +283,25 @@ public sealed class SelfHealer
             }
         }
 
-        // in parallel: a host probe can take seconds and must not hold up the others (or the poll round)
+        // in parallel: a probe can take seconds and must not hold up the others (or the poll round)
         await Task.WhenAll(machines.Select(m => HealMachine(m, peers, audit, nowUtc, token))
-            .Concat(peers.Select(p => HealPeerHub(p, machines, forward, audit, nowUtc))));
+            .Concat(peers.Select(p => HealPeerHub(p, machines, forward, audit, nowUtc, token))));
     }
+
+    private static bool IsWindows(MachineSnapshot? m) =>
+        m?.Status?.Capabilities.Platform is { } platform && platform.StartsWith("Windows", StringComparison.OrdinalIgnoreCase);
 
     private async Task HealMachine(MachineSnapshot m, IReadOnlyList<PeerHealthView> peers, Action<string, string> audit, DateTime now, CancellationToken token)
     {
-        var silentLongEnough = now - (m.LastSeenUtc ?? _since) >= SelfHealPolicy.FrozenAfter;
-        bool? reachable = silentLongEnough ? await ProbeHost(m.Name, m.Url, now, token) : null;
-        var isWindows = m.Status?.Capabilities.Platform is { } platform && platform.StartsWith("Windows", StringComparison.OrdinalIgnoreCase);
+        // transport silence only: an agent that answers 401 (token mismatch), 500 or bad JSON is alive
+        var silentLongEnough = m.SilentSinceUtc is { } since && now - since >= SelfHealPolicy.FrozenAfter;
+        bool? listening = silentLongEnough ? await ProbePort(m.Name, m.Url, now, token) == PortProbe.Accepted : null;
 
         // the restart path: this hub's own host, or the peer hub that shares the machine's host
         var local = _config.LocalAgent == m.Name && _config.RestartRequestDir is { Length: > 0 } dir && Directory.Exists(dir);
         var viaPeer = local ? null : peers.FirstOrDefault(p => p.LocalAgent == m.Name && p.CanRestartAgent
                                                              && p.LastOkUtc is { } ok && now - ok < SelfHealPolicy.FrozenAfter);
-        var input = new HealInput(now, m.LastSeenUtc, _since, reachable, local || viaPeer is not null, isWindows);
+        var input = new HealInput(now, m.SilentSinceUtc, listening, local || viaPeer is not null, IsWindows(m));
 
         await Apply(m.Name, $"{m.Name}'s agent", input, now, audit, async reason =>
         {
@@ -279,7 +315,7 @@ public sealed class SelfHealer
     }
 
     private async Task HealPeerHub(PeerHealthView p, IReadOnlyList<MachineSnapshot> machines, Func<string, HttpMethod, string, Task<(int Status, string Body)>> forward,
-        Action<string, string> audit, DateTime now)
+        Action<string, string> audit, DateTime now, CancellationToken token)
     {
         string? agentName;
         lock (_gate)
@@ -287,10 +323,13 @@ public sealed class SelfHealer
             agentName = _peerAgents.GetValueOrDefault(p.Name);
         }
 
-        // its host answers when the agent beside it does; the restart goes through that agent (Linux only)
+        // Frozen only when the heartbeats got no HTTP answer at all (a 401 from a token mismatch is an answer) AND the
+        // peer's own port still accepts connections. A stopped hub refuses; a split or a host that is down is silent:
+        // neither is healed, so two hubs that can't see each other never restart each other's hosts.
         var agent = agentName is null ? null : machines.FirstOrDefault(x => x.Name == agentName);
-        var isWindows = agent?.Status?.Capabilities.Platform is { } platform && platform.StartsWith("Windows", StringComparison.OrdinalIgnoreCase);
-        var input = new HealInput(now, p.LastOkUtc, _since, agent is null ? null : agent.Online, agent is { Online: true } && !isWindows, isWindows);
+        var silentLongEnough = p.SilentSinceUtc is { } since && now - since >= SelfHealPolicy.FrozenAfter;
+        bool? listening = silentLongEnough ? await ProbePort("hub " + p.Name, p.Url, now, token) == PortProbe.Accepted : null;
+        var input = new HealInput(now, p.SilentSinceUtc, listening, agent is { Online: true } && !IsWindows(agent), IsWindows(agent));
         await Apply("hub " + p.Name, $"hub {p.Name}", input, now, audit, async reason =>
         {
             var (status, _) = await forward(agent!.Name, HttpMethod.Post, "service/restart");
@@ -317,22 +356,22 @@ public sealed class SelfHealer
 
             if (history.Any && decision.State == HealState.Healthy)
             {
-                Event(audit, $"{what} answers again");
+                Event(audit, now, $"{what} answers again");
             }
 
             return;
         }
 
         var text = decision.Text;
-        var minutes = (int)(now - (input.LastAnswerUtc ?? _since)).TotalMinutes;
+        var minutes = (int)input.Silent.TotalMinutes;
         switch (decision.Action)
         {
             case HealAction.Note:
-                Event(audit, $"{what} is {decision.Text}");
+                Event(audit, now, $"{what} is {decision.Text}");
                 break;
             case HealAction.Alert:
                 _log?.Invoke($"fleet hub: ALERT: self-heal: {what} is {decision.Text}");
-                Event(audit, $"ALERT: {what} is {decision.Text}");
+                Event(audit, now, $"ALERT: {what} is {decision.Text}");
                 break;
             case HealAction.Restart:
                 bool sent;
@@ -345,7 +384,7 @@ public sealed class SelfHealer
                     sent = false;
                 }
 
-                Event(audit, sent
+                Event(audit, now, sent
                     ? $"restarted {what} (frozen {minutes} min, attempt {history.Attempts + 1})"
                     : $"could not restart {what} (frozen {minutes} min, attempt {history.Attempts + 1}): its restart path didn't take the request");
                 text = sent ? $"frozen {minutes} min — restart requested ({history.Attempts + 1}/{SelfHealPolicy.MaxAttempts})"
@@ -360,9 +399,18 @@ public sealed class SelfHealer
         }
     }
 
-    private void Event(Action<string, string> audit, string what)
+    private void Event(Action<string, string> audit, DateTime now, string what)
     {
         _log?.Invoke($"fleet hub: self-heal: {what}");
+        lock (_gate)
+        {
+            _events.AddFirst(new HealEvent(now, what));
+            while (_events.Count > KeptEvents)
+            {
+                _events.RemoveLast();
+            }
+        }
+
         try
         {
             audit(AuditName, what);
@@ -373,58 +421,27 @@ public sealed class SelfHealer
         }
     }
 
-    private async Task<bool> ProbeHost(string name, string url, DateTime now, CancellationToken token)
+    private async Task<PortProbe> ProbePort(string key, string url, DateTime now, CancellationToken token)
     {
         lock (_gate)
         {
-            if (_probes.TryGetValue(name, out var last) && now - last.At < ProbeEvery)
+            if (_probes.TryGetValue(key, out var last) && now - last.At < ProbeEvery)
             {
-                return last.Up;
+                return last.Result;
             }
         }
 
-        var up = false;
+        var result = PortProbe.Silent;
         if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
         {
-            var ports = HostProbe.PortsFor(url);
-            up = Probe is { } probe ? await probe(uri.Host, ports) : await HostProbe.ReachableAsync(uri.Host, ports, HostProbe.Timeout, token);
+            result = Probe is { } probe ? await probe(uri.Host, uri.Port) : await HostProbe.ProbeAsync(uri.Host, uri.Port, HostProbe.Timeout, token);
         }
 
         lock (_gate)
         {
-            _probes[name] = (now, up);
+            _probes[key] = (now, result);
         }
 
-        return up;
-    }
-
-    /// <summary>Self-heal events from the fleet audit log (newest first), for the Servers page.</summary>
-    public static IReadOnlyList<HealEvent> EventsFrom(IEnumerable<string> auditLines, int count)
-    {
-        var events = new List<HealEvent>();
-        foreach (var line in auditLines)
-        {
-            try
-            {
-                using var doc = JsonDocument.Parse(line);
-                var root = doc.RootElement;
-                if (root.ValueKind == JsonValueKind.Object
-                    && root.TryGetProperty("who", out var who) && who.GetString() == AuditName
-                    && root.TryGetProperty("what", out var what) && root.TryGetProperty("at", out var at) && at.TryGetDateTime(out var when))
-                {
-                    events.Add(new HealEvent(when, what.GetString() ?? ""));
-                    if (events.Count >= count)
-                    {
-                        break;
-                    }
-                }
-            }
-            catch (JsonException)
-            {
-                // a torn line: skip it
-            }
-        }
-
-        return events;
+        return result;
     }
 }

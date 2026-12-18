@@ -90,7 +90,7 @@ public sealed class ProgressWatchdog : IDisposable
     private readonly Action? _onHealthy;
     private readonly Action<string>? _log;
     private readonly long _checkMs;
-    private readonly long _staleMs;
+    private long _staleMs;
     private readonly CancellationTokenSource _cts = new();
     private Thread? _thread;
 
@@ -104,6 +104,13 @@ public sealed class ProgressWatchdog : IDisposable
         _log = log;
         _checkMs = checkMs;
         _staleMs = staleMs;
+    }
+
+    /// <summary>No progress for this long is a freeze; raised when a slower loop joins (a hub with a long poll interval).</summary>
+    public long StaleMs
+    {
+        get => Interlocked.Read(ref _staleMs);
+        set => Interlocked.Exchange(ref _staleMs, Math.Max(value, WatchdogPolicy.StaleMs));
     }
 
     public void Start()
@@ -123,7 +130,7 @@ public sealed class ProgressWatchdog : IDisposable
             WatchdogDecision decision;
             try
             {
-                decision = WatchdogPolicy.Decide(now, lastCheck, graceFrom, _beats.Select(b => (b.Name, b.Beat())), _suppressed(), _staleMs, _checkMs);
+                decision = WatchdogPolicy.Decide(now, lastCheck, graceFrom, _beats.Select(b => (b.Name, b.Beat())), _suppressed(), StaleMs, _checkMs);
             }
             catch (Exception ex)
             {
@@ -245,9 +252,10 @@ public static class WindowsWatchdog
     /// acts on the second bad check in a row (so a resume from sleep or a hand-run setup never trips it), at
     /// most once per 10 minutes: end the startup task, kill DeviceMaster, run the startup task again (the app
     /// starts in the user's session, minimized). It never starts the app itself: as SYSTEM that would be the
-    /// wrong session.
+    /// wrong session. And only while <paramref name="user"/> (DOMAIN\name, who owns the startup task) is signed in
+    /// interactively (their explorer.exe runs): at the lock screen after Fast Startup or a sign-out it would only loop.
     /// </summary>
-    public static string CheckerScript(string stateDir, string schtasksPath) => string.Join("\r\n",
+    public static string CheckerScript(string stateDir, string schtasksPath, string user) => string.Join("\r\n",
         "# DeviceMaster external watchdog (#177). Written by the app; run by the 'DeviceMaster Watchdog' task as SYSTEM.",
         "$ErrorActionPreference = 'SilentlyContinue'",
         $"$dir = {Q(stateDir)}",
@@ -263,6 +271,9 @@ public static class WindowsWatchdog
         "$hbPid = [int]$parts[0]; $hbAt = [long]$parts[1]",
         "$boot = ([DateTimeOffset](Get-CimInstance Win32_OperatingSystem).LastBootUpTime).ToUnixTimeMilliseconds()",
         "if ($hbAt -lt $boot) { exit 0 }",
+        $"$user = {Q(user)}",
+        "try { $signedIn = @(Get-Process -Name explorer -IncludeUserName -ErrorAction Stop | Where-Object { $_.UserName -eq $user }).Count -gt 0 } catch { $signedIn = $false }",
+        "if (-not $signedIn) { Remove-Item (Join-Path $dir 'suspect'); exit 0 }",
         "$procs = @(Get-Process -Name DeviceMaster)",
         "$bad = $null",
         "if ($procs.Count -eq 0) { $bad = 'not running' }",

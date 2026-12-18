@@ -54,7 +54,7 @@ public static class Supervision
     /// <paramref name="release"/> hands the hardware back before a restart (bounded: it may be stuck itself).
     /// </summary>
     public static ProgressWatchdog Start(string role, Func<long> progress, IReadOnlyList<(string Name, Func<long?> Beat)> extraBeats,
-        Action? release, Action<string> log)
+        Action? release, Action<string> log, long staleMs = WatchdogPolicy.StaleMs)
     {
         long pingedProgress = -1, pingedAt = long.MinValue / 4;
         var heartbeat = HeartbeatPath(role);
@@ -92,7 +92,8 @@ public static class Supervision
                 }
             },
             log: log,
-            checkMs: 10_000);
+            checkMs: 10_000,
+            staleMs: staleMs);
         watchdog.Start();
         SdNotify.Send("READY=1");
         return watchdog;

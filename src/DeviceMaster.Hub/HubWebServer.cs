@@ -289,8 +289,8 @@ public sealed class HubWebServer : IDisposable
         }
         else if (path == "/api/fleet/selfheal")
         {
-            // self-heal (#177): what is frozen right now (this hub's view) and the recent automatic heals (the audit)
-            Json(ctx, 200, new { current = _hub.SelfHeal.Current, events = SelfHealer.EventsFrom(_hub.Store?.RecentAudit(500) ?? [], 10) });
+            // self-heal (#177): what is frozen right now and the recent automatic heals (in memory; the audit log has them all)
+            Json(ctx, 200, new { current = _hub.SelfHeal.Current, events = _hub.SelfHeal.Events });
         }
         else if (path == "/api/fleet/displays")
         {

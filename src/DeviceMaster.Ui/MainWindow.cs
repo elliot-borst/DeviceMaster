@@ -1475,7 +1475,8 @@ public sealed class MainWindow : Window
     // ---------- self-heal: the in-app watchdog (#177) ----------
 
     /// <summary>
-    /// Watches the control loop's tick and the UI thread. If either makes no progress for 2 minutes (the app once
+    /// Watches the control loop's tick, the UI thread and, while this machine runs a fleet hub, the hub's poll round and
+    /// failover heartbeats. If any makes no progress for 2 minutes (the app once
     /// sat frozen for 8 hours: alive, but no fan control and offline in the fleet), it logs, leaves a marker,
     /// starts a hidden relaunch and exits. Healthy, it writes the heartbeat the external watchdog task reads.
     /// Never while an update installs or the app is exiting.
@@ -1508,6 +1509,9 @@ public sealed class MainWindow : Window
                     Dispatcher.BeginInvoke(() => Interlocked.Exchange(ref _uiBeat, Environment.TickCount64));
                     return Interlocked.Read(ref _uiBeat);
                 }),
+                // while this machine runs a fleet hub (#68): its poll round and failover heartbeats too
+                ("the fleet hub", () => _fleetHub?.LastRoundAt),
+                ("the hub failover", () => _hubFailover is { HasPeers: true } failover ? failover.LastRoundAt : null),
             ],
             suppressed: () => _updateInstalling ? "installing an update" : _exitRequested ? "exiting" : null,
             onStale: RestartFrozen,
@@ -1998,6 +2002,10 @@ public sealed class MainWindow : Window
             hub.Start();
             _hubFailover.Start();
             _hubWeb.Start();
+            if (_watchdog is not null)
+            {
+                _watchdog.StaleMs = hub.WatchdogStaleMs; // a long poll interval must not look like a freeze
+            }
             if (_hubFailover.HasPeers)
             {
                 EnsureFirewallRule(HubFirewallRule, config.PeerPort, "fleet hub peers");

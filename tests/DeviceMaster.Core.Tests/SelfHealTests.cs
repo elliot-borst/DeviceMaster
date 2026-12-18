@@ -106,7 +106,7 @@ public sealed class WindowsWatchdogScriptTests
     [Fact]
     public void TheCheckerStandsAsideForExitUpdatesAndFreshBoots()
     {
-        var script = WindowsWatchdog.CheckerScript(@"C:\Program Files\DeviceMaster\watchdog", Schtasks);
+        var script = WindowsWatchdog.CheckerScript(@"C:\Program Files\DeviceMaster\watchdog", Schtasks, @"PC\owner");
         Assert.Contains("'exited-by-user'", script);
         Assert.Contains("$u = Age 'updating'; if ($u -ne $null -and $u -lt 1800000) { exit 0 }", script);
         Assert.Contains("LastBootUpTime", script);
@@ -117,7 +117,7 @@ public sealed class WindowsWatchdogScriptTests
     [Fact]
     public void TheCheckerActsOnTheSecondBadCheckAtMostEveryTenMinutes()
     {
-        var script = WindowsWatchdog.CheckerScript(@"C:\dir", Schtasks);
+        var script = WindowsWatchdog.CheckerScript(@"C:\dir", Schtasks, @"PC\owner");
         Assert.Contains("-gt 300000", script);                    // heartbeat older than 5 min
         Assert.Contains("$_.Id -eq $hbPid", script);              // ...and the process that wrote it still runs
         Assert.Contains("Set-Content $suspect $bad; exit 0", script); // first strike only marks
@@ -126,6 +126,15 @@ public sealed class WindowsWatchdogScriptTests
         Assert.Contains($"& $st /Run /TN 'DeviceMaster Startup'", script);
         Assert.Contains($"$st = '{Schtasks}'", script);           // by absolute path (#156)
         Assert.DoesNotContain("Start-Process", script);           // as SYSTEM it never starts the app itself
+    }
+
+    [Fact]
+    public void TheCheckerOnlyActsWhileTheOwnerIsSignedIn()
+    {
+        var script = WindowsWatchdog.CheckerScript(@"C:\dir", Schtasks, @"PC\owner");
+        Assert.Contains("$user = 'PC\\owner'", script);
+        Assert.Contains("Get-Process -Name explorer -IncludeUserName", script);
+        Assert.True(script.IndexOf("explorer", StringComparison.Ordinal) < script.IndexOf("Stop-Process", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -160,35 +169,31 @@ public sealed class SelfHealPolicyTests
 {
     private static readonly DateTime T0 = new(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
 
-    private static HealInput Input(TimeSpan silentFor, bool? reachable = true, bool canRestart = true, bool windows = false) =>
-        new(T0 + silentFor, T0, T0 - TimeSpan.FromHours(1), reachable, canRestart, windows);
+    private static HealInput Input(TimeSpan silentFor, bool? listening = true, bool canRestart = true, bool windows = false) =>
+        new(T0 + silentFor, T0, listening, canRestart, windows);
 
     [Fact]
-    public void ARecentAnswerIsHealthy() =>
-        Assert.Equal(HealState.Healthy, SelfHealPolicy.Decide(Input(TimeSpan.FromMinutes(2)), new()).State);
-
-    [Fact]
-    public void SilentWithTheHostDownIsOfflineNotFrozen()
+    public void NotSilentIsHealthy()
     {
-        Assert.Equal(new HealDecision(HealState.Unreachable, HealAction.None, ""), SelfHealPolicy.Decide(Input(TimeSpan.FromMinutes(30), reachable: false), new()));
-        Assert.Equal(HealState.Unreachable, SelfHealPolicy.Decide(Input(TimeSpan.FromMinutes(30), reachable: null), new()).State);
+        Assert.Equal(HealState.Healthy, SelfHealPolicy.Decide(Input(TimeSpan.FromMinutes(2)), new()).State);
+        Assert.Equal(HealState.Healthy, SelfHealPolicy.Decide(new HealInput(T0, null, true, true, false), new()).State);
     }
 
     [Fact]
-    public void SilentThreeMinutesWithTheHostUpIsFrozenAndRestarted()
+    public void SilentWithThePortNotTakingConnectionsIsNotFrozen()
+    {
+        // refused (stopped) or silent (host off, split): never restarted
+        Assert.Equal(new HealDecision(HealState.NotListening, HealAction.None, ""), SelfHealPolicy.Decide(Input(TimeSpan.FromMinutes(30), listening: false), new()));
+        Assert.Equal(HealState.NotListening, SelfHealPolicy.Decide(Input(TimeSpan.FromMinutes(30), listening: null), new()).State);
+    }
+
+    [Fact]
+    public void SilentThreeMinutesWhileThePortAcceptsIsFrozenAndRestarted()
     {
         var d = SelfHealPolicy.Decide(Input(TimeSpan.FromMinutes(3)), new());
         Assert.Equal(HealState.Frozen, d.State);
         Assert.Equal(HealAction.Restart, d.Action);
         Assert.Contains("frozen 3 min", d.Text);
-    }
-
-    [Fact]
-    public void ANeverSeenMachineIsJudgedFromWhenTheHubStartedWatching()
-    {
-        var input = new HealInput(T0 + TimeSpan.FromMinutes(2), null, T0, true, true, false);
-        Assert.Equal(HealState.Healthy, SelfHealPolicy.Decide(input, new()).State);
-        Assert.Equal(HealAction.Restart, SelfHealPolicy.Decide(input with { NowUtc = T0 + TimeSpan.FromMinutes(4) }, new()).Action);
     }
 
     [Fact]
@@ -261,14 +266,18 @@ public sealed class SelfHealerTests : IDisposable
 
     private static readonly DateTime Now = new(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>A machine that has given no HTTP answer for <paramref name="silentFor"/> (zero = answering).</summary>
     private static MachineSnapshot Machine(string name, TimeSpan silentFor, string platform = "linux") => new()
     {
         Name = name,
         Url = "http://100.64.0.9:27004",
         Online = silentFor < TimeSpan.FromSeconds(10),
         LastSeenUtc = Now - silentFor,
+        SilentSinceUtc = silentFor > TimeSpan.Zero ? Now - silentFor : null,
         Status = new ControlStatus { Capabilities = new MachineCapabilities { Platform = platform } },
     };
+
+    private static Func<string, int, Task<PortProbe>> Port(PortProbe result) => (_, _) => Task.FromResult(result);
 
     private sealed class FakePeers(params PeerHealthView[] peers) : IHealPeers
     {
@@ -285,27 +294,26 @@ public sealed class SelfHealerTests : IDisposable
 
     private static Task<(int, string)> NoForward(string m, HttpMethod method, string route) => throw new InvalidOperationException("unexpected agent call");
 
+    private string Request => Path.Combine(_dir, RestartRequest.FileName);
+
     [Fact]
     public async Task AFrozenAgentOnThisHubsHostIsRestartedThroughItsOwnFolder()
     {
-        var healer = new SelfHealer(new HubConfig { LocalAgent = "box-a", RestartRequestDir = _dir }, null, Now - TimeSpan.FromHours(1))
-        {
-            Probe = (_, _) => Task.FromResult(true),
-        };
+        var healer = new SelfHealer(new HubConfig { LocalAgent = "box-a", RestartRequestDir = _dir }, null) { Probe = Port(PortProbe.Accepted) };
         var audit = new List<(string Who, string What)>();
         await healer.RoundAsync([Machine("box-a", TimeSpan.FromMinutes(4))], NoForward, (w, x) => audit.Add((w, x)), Now, default);
 
-        Assert.True(File.Exists(Path.Combine(_dir, RestartRequest.FileName)));
-        Assert.Contains("self-heal: box-a's agent frozen 4 min", File.ReadAllText(Path.Combine(_dir, RestartRequest.FileName)));
+        Assert.Contains("self-heal: box-a's agent frozen 4 min", File.ReadAllText(Request));
         var (who, what) = Assert.Single(audit);
         Assert.Equal(SelfHealer.AuditName, who);
         Assert.Equal("restarted box-a's agent (frozen 4 min, attempt 1)", what);
         Assert.Equal("frozen 4 min — restart requested (1/3)", healer.StatusOf("box-a"));
+        Assert.Equal(what, Assert.Single(healer.Events).What);
 
         // a minute later: still waiting, no second request
-        File.Delete(Path.Combine(_dir, RestartRequest.FileName));
+        File.Delete(Request);
         await healer.RoundAsync([Machine("box-a", TimeSpan.FromMinutes(5))], NoForward, (w, x) => audit.Add((w, x)), Now + TimeSpan.FromMinutes(1), default);
-        Assert.False(File.Exists(Path.Combine(_dir, RestartRequest.FileName)));
+        Assert.False(File.Exists(Request));
         Assert.Single(audit);
 
         // it answers again: recovered, the remark goes
@@ -315,10 +323,22 @@ public sealed class SelfHealerTests : IDisposable
     }
 
     [Fact]
+    public async Task AnAgentThatAnswersWithAnErrorIsNotFrozen()
+    {
+        // a 401 (token mismatch) or a 500 for an hour: offline on the page, but alive, so never restarted
+        var healer = new SelfHealer(new HubConfig { LocalAgent = "box-a", RestartRequestDir = _dir }, null) { Probe = Port(PortProbe.Accepted) };
+        var erroring = Machine("box-a", TimeSpan.FromHours(1)) with { SilentSinceUtc = null, Error = "agent answered 401" };
+        var audit = new List<string>();
+        await healer.RoundAsync([erroring], NoForward, (_, x) => audit.Add(x), Now, default);
+        Assert.Empty(audit);
+        Assert.False(File.Exists(Request));
+    }
+
+    [Fact]
     public async Task AFrozenAgentElsewhereIsRestartedThroughThePeerHubOnItsHost()
     {
-        var peers = new FakePeers(new PeerHealthView("hub-b", Now - TimeSpan.FromSeconds(3), "box-b", CanRestartAgent: true));
-        var healer = new SelfHealer(new HubConfig(), null, Now - TimeSpan.FromHours(1)) { Peers = peers, Probe = (_, _) => Task.FromResult(true) };
+        var peers = new FakePeers(new PeerHealthView("hub-b", "http://100.64.0.8:27081", Now - TimeSpan.FromSeconds(3), null, "box-b", CanRestartAgent: true));
+        var healer = new SelfHealer(new HubConfig(), null) { Peers = peers, Probe = Port(PortProbe.Accepted) };
         await healer.RoundAsync([Machine("box-b", TimeSpan.FromMinutes(6))], NoForward, (_, _) => { }, Now, default);
 
         var (peer, reason) = Assert.Single(peers.Asked);
@@ -326,24 +346,23 @@ public sealed class SelfHealerTests : IDisposable
         Assert.Contains("box-b's agent frozen 6 min", reason);
     }
 
-    [Fact]
-    public async Task AnOfflineHostIsLeftAlone()
+    [Theory]
+    [InlineData(PortProbe.Refused)] // stopped: a restart would also restart the other services on that host
+    [InlineData(PortProbe.Silent)]  // host off or out of reach
+    public async Task AnAgentWhosePortDoesNotAcceptIsLeftAlone(PortProbe port)
     {
-        var healer = new SelfHealer(new HubConfig { LocalAgent = "box-a", RestartRequestDir = _dir }, null, Now - TimeSpan.FromHours(1))
-        {
-            Probe = (_, _) => Task.FromResult(false),
-        };
+        var healer = new SelfHealer(new HubConfig { LocalAgent = "box-a", RestartRequestDir = _dir }, null) { Probe = Port(port) };
         var audit = new List<string>();
         await healer.RoundAsync([Machine("box-a", TimeSpan.FromHours(2))], NoForward, (_, x) => audit.Add(x), Now, default);
         Assert.Empty(audit);
-        Assert.False(File.Exists(Path.Combine(_dir, RestartRequest.FileName)));
+        Assert.False(File.Exists(Request));
         Assert.Null(healer.StatusOf("box-a"));
     }
 
     [Fact]
     public async Task AFrozenWindowsAppIsNotedOnceNotRestarted()
     {
-        var healer = new SelfHealer(new HubConfig(), null, Now - TimeSpan.FromHours(1)) { Probe = (_, _) => Task.FromResult(true) };
+        var healer = new SelfHealer(new HubConfig(), null) { Probe = Port(PortProbe.Accepted) };
         var audit = new List<string>();
         await healer.RoundAsync([Machine("gaming-pc", TimeSpan.FromMinutes(4), "windows")], NoForward, (_, x) => audit.Add(x), Now, default);
         await healer.RoundAsync([Machine("gaming-pc", TimeSpan.FromMinutes(4), "windows")], NoForward, (_, x) => audit.Add(x), Now + TimeSpan.FromMinutes(1), default);
@@ -351,11 +370,12 @@ public sealed class SelfHealerTests : IDisposable
         Assert.Equal("frozen 5 min — its local watchdog will restart it", healer.StatusOf("gaming-pc"));
     }
 
-    [Fact]
-    public async Task AFrozenPeerHubIsRestartedThroughTheAgentBesideIt()
+    private static PeerHealthView SilentPeer(TimeSpan silentFor) =>
+        new("hub-c", "http://100.64.0.7:27081", Now - silentFor, Now - silentFor, "box-c", CanRestartAgent: false);
+
+    private static async Task<(List<(string Machine, string Route)> Calls, List<string> Audit, SelfHealer Healer)> HealPeer(PeerHealthView peer, PortProbe port)
     {
-        var peers = new FakePeers(new PeerHealthView("hub-c", Now - TimeSpan.FromMinutes(5), "box-c", CanRestartAgent: false));
-        var healer = new SelfHealer(new HubConfig(), null, Now - TimeSpan.FromHours(1)) { Peers = peers, Probe = (_, _) => Task.FromResult(true) };
+        var healer = new SelfHealer(new HubConfig(), null) { Peers = new FakePeers(peer), Probe = Port(port) };
         var calls = new List<(string Machine, string Route)>();
         var audit = new List<string>();
         await healer.RoundAsync([Machine("box-c", TimeSpan.Zero)], (m, method, route) =>
@@ -363,30 +383,50 @@ public sealed class SelfHealerTests : IDisposable
             calls.Add((m, route));
             return Task.FromResult((202, "{}"));
         }, (_, x) => audit.Add(x), Now, default);
+        return (calls, audit, healer);
+    }
 
+    [Fact]
+    public async Task AFrozenPeerHubIsRestartedThroughTheAgentBesideIt()
+    {
+        var (calls, audit, healer) = await HealPeer(SilentPeer(TimeSpan.FromMinutes(5)), PortProbe.Accepted);
         Assert.Equal(("box-c", "service/restart"), Assert.Single(calls));
         Assert.Equal("restarted hub hub-c (frozen 5 min, attempt 1)", Assert.Single(audit));
         Assert.Contains("hub hub-c", healer.Current.Keys);
     }
 
-    [Fact]
-    public void EventsComeFromTheAuditLog()
+    [Theory]
+    [InlineData(PortProbe.Refused)] // the hub was stopped on purpose
+    [InlineData(PortProbe.Silent)]  // a network split: the two hubs can't see each other
+    public async Task APeerHubWhosePortDoesNotAcceptIsLeftAlone(PortProbe port)
     {
-        string[] lines =
-        [
-            """{"at":"2026-12-18T12:05:00Z","who":"self-heal","what":"restarted box-a's agent (frozen 4 min, attempt 1)","version":3}""",
-            """{"at":"2026-12-18T12:04:00Z","who":"someone@example.com","what":"lighting","version":3}""",
-            "not json",
-            """{"at":"2026-12-18T12:00:00Z","who":"self-heal","what":"gaming-pc's agent is frozen 3 min","version":2}""",
-        ];
-        var events = SelfHealer.EventsFrom(lines, 10);
-        Assert.Equal(2, events.Count);
-        Assert.Equal("restarted box-a's agent (frozen 4 min, attempt 1)", events[0].What);
-        Assert.Single(SelfHealer.EventsFrom(lines, 1));
+        var (calls, audit, _) = await HealPeer(SilentPeer(TimeSpan.FromMinutes(30)), port);
+        Assert.Empty(calls);
+        Assert.Empty(audit);
     }
 
     [Fact]
-    public async Task ARefusedConnectProvesTheHostIsUp()
+    public async Task APeerHubThatRefusesOurTokenIsNotHealed()
+    {
+        // its heartbeats answer 401 (peer token mismatch): no transport silence, so not frozen
+        var mismatch = SilentPeer(TimeSpan.FromMinutes(30)) with { SilentSinceUtc = null };
+        var (calls, audit, _) = await HealPeer(mismatch, PortProbe.Accepted);
+        Assert.Empty(calls);
+        Assert.Empty(audit);
+    }
+
+    [Fact]
+    public async Task ResetForgetsEverything()
+    {
+        var healer = new SelfHealer(new HubConfig { LocalAgent = "box-a", RestartRequestDir = _dir }, null) { Probe = Port(PortProbe.Accepted) };
+        await healer.RoundAsync([Machine("box-a", TimeSpan.FromMinutes(4))], NoForward, (_, _) => { }, Now, default);
+        Assert.NotNull(healer.StatusOf("box-a"));
+        healer.Reset();
+        Assert.Empty(healer.Current);
+    }
+
+    [Fact]
+    public async Task TheProbeTellsAcceptedRefusedAndSilentApart()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -396,29 +436,19 @@ public sealed class SelfHealerTests : IDisposable
         var closedPort = ((IPEndPoint)closed.LocalEndpoint).Port;
         closed.Stop(); // nothing listens there now: the stack refuses
 
-        Assert.True(await HostProbe.ReachableAsync("127.0.0.1", [open], HostProbe.Timeout, default));
+        Assert.Equal(PortProbe.Accepted, await HostProbe.ProbeAsync("127.0.0.1", open, HostProbe.Timeout, default));
         // Windows retries a refused connect for about 2 s before giving up; the probe's timeout allows for it
-        Assert.True(await HostProbe.ReachableAsync("127.0.0.1", [closedPort], HostProbe.Timeout, default));
-        listener.Stop();
-    }
-
-    [Fact]
-    public async Task SilenceMeansTheHostIsDown() =>
+        Assert.Equal(PortProbe.Refused, await HostProbe.ProbeAsync("127.0.0.1", closedPort, HostProbe.Timeout, default));
         // TEST-NET-1 (RFC 5737) is never routed: the connect times out or has no route
-        Assert.False(await HostProbe.ReachableAsync("192.0.2.1", [27004], TimeSpan.FromMilliseconds(300), default));
-
-    [Fact]
-    public void TheProbeTriesTheAgentPortThenSsh()
-    {
-        Assert.Equal([27004, 22], HostProbe.PortsFor("http://100.64.0.9:27004"));
-        Assert.Equal([22], HostProbe.PortsFor("not a url"));
+        Assert.Equal(PortProbe.Silent, await HostProbe.ProbeAsync("192.0.2.1", 27004, TimeSpan.FromMilliseconds(300), default));
+        listener.Stop();
     }
 
     [Fact]
     public void TheRestartRequestIsWrittenForTheHelper()
     {
         Assert.True(RestartRequest.Write(_dir, "self-heal: x\nsecond line"));
-        var text = File.ReadAllText(Path.Combine(_dir, "restart-request"));
+        var text = File.ReadAllText(Request);
         Assert.EndsWith(" self-heal: x second line\n", text);
         Assert.False(RestartRequest.Write(Path.Combine(_dir, "missing"), "x"));
     }
@@ -480,6 +510,49 @@ public sealed class SelfHealPeerTests : IDisposable
         Assert.Equal("restart-agent", route);
         Assert.Contains("frozen 4 min", body);
         Assert.False(await failover.RestartPeerAgentAsync("nobody", "x"));
+    }
+
+    private sealed class StatusNet(HttpStatusCode? status) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            status is { } code
+                ? Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent("{}") })
+                : throw new HttpRequestException("no route to host"); // transport failure: no HTTP answer
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, false)] // peer token mismatch: alive, never healed
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    [InlineData(null, true)]                          // no HTTP answer at all
+    public async Task OnlyTransportSilenceCountsForAPeer(HttpStatusCode? status, bool silent)
+    {
+        var peer = new HubPeer { Name = "hub-b", Url = "http://hub-b:27081", Priority = 2 };
+        using var failover = new HubFailover("hub-a", 1, [peer], null, Token, handler: new StatusNet(status));
+        await failover.RoundAsync();
+        Assert.Equal(silent, Assert.Single(failover.PeerHealth()).SilentSinceUtc is not null);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, false)] // agent token mismatch: alive, never healed
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    [InlineData(null, true)]
+    public async Task OnlyTransportSilenceCountsForAnAgent(HttpStatusCode? status, bool silent)
+    {
+        var token = Path.Combine(_dir, "agent-token");
+        File.WriteAllText(token, "t");
+        using var hub = new FleetHub(new HubConfig { Agents = [new HubAgent { Name = "box-a", Url = "http://box-a:27004", TokenFile = token }] }, handler: new StatusNet(status));
+        await hub.PollOnce();
+        var m = hub.Machine("box-a")!;
+        Assert.False(m.Online);
+        Assert.Equal(silent, m.SilentSinceUtc is not null);
+    }
+
+    [Fact]
+    public async Task AnUnreadableTokenFileIsNotSilence()
+    {
+        using var hub = new FleetHub(new HubConfig { Agents = [new HubAgent { Name = "box-a", Url = "http://box-a:27004", TokenFile = Path.Combine(_dir, "missing") }] }, handler: new StatusNet(null));
+        await hub.PollOnce();
+        Assert.Null(hub.Machine("box-a")!.SilentSinceUtc);
     }
 
     [Fact]
