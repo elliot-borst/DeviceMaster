@@ -184,13 +184,15 @@ async function loadLights(){
           onchange='briBusy=false; setLights({RgbBrightness:+this.value})'><b>${bri}%</b></span>`;
   } catch { /* the bar just stays as it was */ }
 }
+// the DeviceMaster version a server runs, as "v157" (#181): a machine left on an old release stands out
+function dmVersion(m){ return m.Version ? "v" + m.Version.split("+")[0].split(".")[0] : ""; }
 function machine(m){
   const state = !m.Online ? "off" : m.Failsafe ? "bad" : m.WarningCount ? "warn" : "ok";
   const hottest = [m.CpuTemperatureC, m.GpuTemperatureC].filter(x => x != null);
   const alert = !m.Online ? "" : m.Failsafe ? `<div class="alert bad">Failsafe: fans at 100 %</div>` : m.WarningCount ? `<div class="alert">${m.WarningCount} warning${m.WarningCount>1?"s":""}</div>` : "";
   return `<div class="card ${state === "off" ? "off" : state === "bad" ? "bad" : ""}">
     <div class="name"><span class="dot ${state}"></span><span class="ell">${esc(m.Name)}</span>${powerButton(m)}</div>
-    <div class="sub">${m.Online ? "up " + up(m.UptimeSeconds) : "offline"}${m.Platform ? " · " + esc(m.Platform) : ""}</div>
+    <div class="sub">${m.Online ? "up " + up(m.UptimeSeconds) : "offline"}${m.Platform ? " · " + esc(m.Platform) : ""}${dmVersion(m) ? " · " + dmVersion(m) : ""}</div>
     ${alert}
     ${m.Online && hottest.length ? heat(Math.max(...hottest), m.FanCount) : ""}
     <div class="big">

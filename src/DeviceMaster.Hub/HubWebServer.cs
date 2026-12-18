@@ -1053,7 +1053,7 @@ function overview(){
   const online = machines.filter(m => m.Online).length;
   return `<h1>Servers</h1><div class="sub">${online} of ${machines.length} online</div>${fleetSectionCard("cooling","Cooling")}${fleetLightingCard()}${fleetSectionCard("screens","Screens")}<div class="cards">` + machines.map(m =>
     `<div class="card click" onclick='pick(${JSON.stringify(m.Name)})'>
-      <div class="row"><span class="dot ${state(m)}"></span><span class="cname">${esc(m.Name)}</span>${badge(m)}<span class="cmeta">${esc(seen(m))}</span></div>
+      <div class="row"><span class="dot ${state(m)}"></span><span class="cname">${esc(m.Name)}</span>${badge(m)}<span class="cmeta">${esc(seen(m))}${dmVersion(m) ? " · " + dmVersion(m) : ""}</span></div>
       ${stats(m)}${banners(m)}</div>`).join("") + "</div>" + selfHealSection() + displaysSection();
 }
 /* self-heal (#177): frozen peer hubs right now, and the recent automatic heals from the audit log */
@@ -1094,9 +1094,11 @@ function displaysSection(){
       ${d.SyncError ? `<div class="note">${esc(d.SyncError)}</div>` : ""}` : ""}</div>`;
   }).join("") + "</div>";
 }
+// the DeviceMaster version a server runs, as "v157" (#181)
+function dmVersion(m){ return m.Version ? "v" + m.Version.split("+")[0].split(".")[0] : ""; }
 function machinePage(m){
   const d = detail && detail.summary && detail.summary.Name === m.Name ? detail.status : null;
-  const meta = [m.MachineName, m.Platform, m.Version && m.Version.split("+")[0] && `v${m.Version.split("+")[0].split(".")[0]}`].filter(Boolean).join(" · ");
+  const meta = [m.MachineName, m.Platform, dmVersion(m)].filter(Boolean).join(" · ");
   let html = `<h1>${esc(m.Name)}${badge(m)}</h1><div class="sub">${esc(seen(m))}${meta ? " · " + esc(meta) : ""}</div>
     <div class="seg" style="margin:0 0 14px 2px">${m.Online ? `<a class="openfull" href="/m/${encodeURIComponent(m.Name)}/">Open full controls →</a>
       <button onclick='updateNow(${JSON.stringify(m.Name)})'>⇪ Update</button><button onclick='powerAct(${JSON.stringify(m.Name)}, "reboot")'>↻ Reboot</button><button onclick='powerAct(${JSON.stringify(m.Name)}, "off")'>⏻ Shut down</button>` : (m.CanWake ? `<button onclick='powerAct(${JSON.stringify(m.Name)}, "on")'>⏻ Power on</button>` : "")}</div>
