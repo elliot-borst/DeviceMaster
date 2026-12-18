@@ -270,6 +270,7 @@ public sealed class ServersPage
 
     private static string Seen(MachineSummary m) => m.Online
         ? "online"
+        : m.Health is not null ? "frozen"
         : m.SecondsSinceSeen is { } s ? $"offline · seen {(s < 90 ? $"{s} s" : s < 5400 ? $"{s / 60} min" : $"{s / 3600} h")} ago" : "never seen";
 
     private static Ellipse Dot(Brush brush) => new() { Width = 8, Height = 8, Fill = brush, VerticalAlignment = VerticalAlignment.Center };
@@ -391,6 +392,11 @@ public sealed class ServersPage
         figures.Children.Add(Figure("FANS", m.FanDutyPercent is { } d ? $"{d}%" : "—",
             m.FanCount > 0 ? $"{m.FanCount} fan{(m.FanCount == 1 ? "" : "s")}" : "no fans", detailed));
         body.Children.Add(figures);
+
+        if (m.Health is { } health)
+        {
+            body.Children.Add(Note($"Self-heal: {health}", Theme.Warn)); // #177: silent while its host is up
+        }
 
         if (!m.Online)
         {

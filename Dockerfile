@@ -46,6 +46,11 @@ ENV DEVICEMASTER_CONFIG=/config/config.json \
 VOLUME ["/config"]
 # SIGTERM is handled in-process (hubs are restored to hardware mode on stop) — the default
 # docker stop timeout (10 s) is plenty for the graceful path.
+# Self-heal (#177): the agent (or hub) rewrites /tmp/devicemaster-<agent|hub>.heartbeat every 10 s while its loop
+# makes progress, and exits by itself after 2 minutes without any (so `restart: unless-stopped` brings it back).
+# The health check makes a stuck container visible (docker ps "unhealthy").
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD find /tmp -maxdepth 1 -name 'devicemaster-*.heartbeat' -mmin -2 | grep -q . || exit 1
 # CMD is the bare loop; the deployment runs `web --port 27004` (control loop + dashboard).
 ENTRYPOINT ["/app/DeviceMaster.App.Headless"]
 CMD ["loop"]

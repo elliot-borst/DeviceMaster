@@ -117,3 +117,29 @@ public static class UpdateRequest
         return true;
     }
 }
+
+/// <summary>
+/// Self-heal on a Linux host (#177): <c>restart-request</c> in the same folder as the power and update
+/// requests. The host's restart helper (<c>scripts/restart-helper/devicemaster-restart.sh</c>, started by
+/// <c>devicemaster-restart.path</c> or the Unraid watcher) restarts the agent and the hub on that host, and
+/// nothing else. Written by the agent when the active hub asks it to revive a frozen hub beside it, and by a
+/// hub (its <see cref="HubConfig.RestartRequestDir"/>) for a frozen agent beside it.
+/// </summary>
+public static class RestartRequest
+{
+    public const string FileName = "restart-request";
+
+    /// <summary>Writes the request (who, when); the helper deletes it when it acts. False if the folder isn't there.</summary>
+    public static bool Write(string directory, string reason)
+    {
+        if (!Directory.Exists(directory))
+        {
+            return false;
+        }
+
+        var path = Path.Combine(directory, FileName);
+        File.WriteAllText(path + ".tmp", $"{DateTime.UtcNow:O} {reason.Replace('\n', ' ')}\n");
+        File.Move(path + ".tmp", path, overwrite: true);
+        return true;
+    }
+}

@@ -1,0 +1,8 @@
+# Restarts this host's DeviceMaster agent and hub (only those running); nothing else. See devicemaster-restart.path.
+[Unit]
+Description=DeviceMaster self-heal restart requested by the fleet
+
+[Service]
+Type=oneshot
+TimeoutStartSec=300
+ExecStart=/usr/local/sbin/devicemaster-restart.sh /etc/devicemaster/update.conf

@@ -84,3 +84,9 @@ Filename: "{app}\{#MyAppExe}"; Parameters: "--minimized"; Flags: nowait
 ; its absolute System32 path ({sys}), never a bare name, so the search order can't be hijacked (#156).
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""DeviceMaster"" /F"; Flags: runhidden; RunOnceId: "RemoveRunTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""DeviceMaster Startup"" /F"; Flags: runhidden; RunOnceId: "RemoveStartupTask"
+; The self-heal watchdog (#177): every 5 minutes as SYSTEM it restarts a missing or frozen DeviceMaster.
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""DeviceMaster Watchdog"" /F"; Flags: runhidden; RunOnceId: "RemoveWatchdogTask"
+
+[UninstallDelete]
+; the watchdog's script, heartbeat and markers (#177), written by the app, not installed
+Type: filesandordirs; Name: "{app}\watchdog"

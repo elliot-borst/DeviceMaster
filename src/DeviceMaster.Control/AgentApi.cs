@@ -47,6 +47,13 @@ public interface IAgentHost
 
     /// <summary>Withdraws a pending shutdown or reboot. True when one was cancelled.</summary>
     bool CancelShutdown() => false;
+
+    /// <summary>
+    /// Self-heal (#177): asks this host's restart helper to restart the DeviceMaster services here (the agent
+    /// and the hub beside it), e.g. because the active hub found the hub on this host frozen. Returns a short
+    /// description, or null when this machine has no restart helper (Windows: its own watchdogs do this).
+    /// </summary>
+    string? RequestServiceRestart(string reason) => null;
 }
 
 /// <summary>
@@ -62,6 +69,8 @@ public interface IAgentHost
 /// <item><c>POST /api/v1/power/shutdown|reboot|cancel|wake</c> — clean shutdown / reboot (cancellable), Wake-on-LAN</item>
 /// <item><c>POST /api/v1/update-check</c> — check for (and install) a new release now; header <c>X-DeviceMaster-Update: now</c>
 /// presses the app's Check for Updates button (no wait while gaming, #110); 501 where the app isn't self-updating</item>
+/// <item><c>POST /api/v1/service/restart</c> — self-heal (#177): the host's restart helper restarts the agent and the
+/// hub beside it; 501 where there is none</item>
 /// </list>
 /// </summary>
 public sealed class AgentApi
@@ -214,6 +223,18 @@ public sealed class AgentApi
                     else
                     {
                         Respond(ctx, 501, new { error = "this machine has no update helper set up (it is updated by redeploying it)" });
+                    }
+
+                    break;
+                case ("POST", "service/restart"):
+                    if (_host.RequestServiceRestart(ctx.Request.Headers["X-DeviceMaster-Reason"] ?? "fleet hub self-heal") is { } restartHow)
+                    {
+                        _log?.Invoke($"agent api: service restart requested ({restartHow})");
+                        Respond(ctx, 202, new { started = true, how = restartHow });
+                    }
+                    else
+                    {
+                        Respond(ctx, 501, new { error = "this machine has no restart helper set up" });
                     }
 
                     break;

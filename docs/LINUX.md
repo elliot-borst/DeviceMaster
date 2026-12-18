@@ -328,6 +328,80 @@ updates waiting more than 14 days since the last update. DeviceMaster only repor
   - Unraid: put the script next to `unraid-shutdown-watch.sh`; the watcher runs it every 6 h.
 - **Windows:** the app reads Windows Update's own last scan (Windows Update Agent API, no new scan) every 6 h.
 
+## Self-heal: watchdogs and peers healing each other (#177)
+
+A DeviceMaster that hangs (the process alive, but no fan control and offline in the fleet) is restarted
+automatically, first by the machine itself and, where it can't, by the fleet.
+
+**Local watchdogs**
+
+- **Every machine, in process:** a watchdog thread checks the main loop's progress (the agent's 1 Hz control
+  tick; the hub's poll round and failover heartbeats; on Windows the UI thread, and the hub's poll round and
+  failover heartbeats while the app runs a hub). No progress for 2 minutes (for a hub at least 3 poll intervals) ⇒ it logs `watchdog: FROZEN — …`, hands the fans back to the hardware (bounded to 20 s) and exits.
+  On Linux the supervisor starts it again; the Windows app relaunches itself through its startup task.
+- **Linux, systemd (native installs):** the agent and the hub speak systemd's notify protocol: `READY=1` once
+  running, `WATCHDOG=1` while the loop makes progress. Install `scripts/systemd/devicemaster-watchdog.conf` as a
+  drop-in for both units (`Type=notify`, `WatchdogSec=120`, `Restart=always`; instructions in the file) **after**
+  this release runs on the host: an older build never sends `READY=1`.
+- **Linux, Docker:** the process exits on its own when frozen, so the containers need a restart policy
+  (`restart: unless-stopped`). Each rewrites `/tmp/devicemaster-agent.heartbeat` or
+  `/tmp/devicemaster-hub.heartbeat` every 10 s while healthy; the image's `HEALTHCHECK` (and, for images built
+  elsewhere, this compose health check) marks a stuck container unhealthy:
+
+  ```yaml
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "find /tmp -maxdepth 1 -name 'devicemaster-*.heartbeat' -mmin -2 | grep -q ."]
+    interval: 30s
+    timeout: 5s
+    start_period: 60s
+    retries: 3
+  ```
+
+- **Windows:** besides the in-app watchdog, the app registers a third scheduled task, **DeviceMaster Watchdog**
+  (every 5 minutes, as SYSTEM, so no window flashes). Its script and files live in the admin-only
+  `%ProgramFiles%\DeviceMaster\watchdog`: the app writes `heartbeat` (pid and time) every 15 s while healthy. If
+  DeviceMaster is gone, or the process that wrote the heartbeat still runs but the heartbeat is over 5 minutes
+  old, on two checks in a row, it ends the startup task, kills DeviceMaster and runs **DeviceMaster Startup**
+  again (at most every 10 minutes; logged to `watchdog.log` there). It does nothing after **Exit** from the tray
+  (`exited-by-user`), while an update installs (`updating`, ignored after 30 minutes), when the app hasn't run
+  since boot, or while the user who owns the startup task isn't signed in (their `explorer.exe` isn't running:
+  the lock screen after Fast Startup or a sign-out). The uninstaller removes the task and the folder.
+
+**Peers healing each other**
+
+The active hub watches every machine and every peer hub:
+
+- A machine is **frozen** when its agent has given **no HTTP answer at all** for **3 minutes** (timeouts, failed
+  connections) while its own port **still accepts a TCP connection**: the process is there but stuck. Any HTTP
+  answer, even a 401 from a token mismatch or a 500, means it is alive; a refused port means it is stopped and a
+  silent one that the host is off or out of reach. None of those is healed (a restart would also restart the
+  other services on that host). The Servers page shows a frozen machine ("frozen 4 min — restart requested (1/3)").
+- **Linux:** the hub asks the host's restart helper to restart it: it writes `restart-request` into its own
+  `RestartRequestDir` when the frozen agent is on its own host, or asks the peer hub on that host
+  (`POST /api/hub/v1/restart-agent`, peer token). At most once per 10 minutes per machine; after 3 attempts it
+  alerts (audit + log `ALERT`) and backs off to one try every 6 hours. A frozen agent on a host without a hub
+  can't be reached from outside: its local watchdog (above) restarts it, and the page says so.
+- **Windows:** the hub can't restart a frozen app; it notes "frozen — its local watchdog will restart it".
+- **A frozen peer hub** (heartbeats got no HTTP answer for 3 minutes, its peer port still accepts connections,
+  and the agent beside it answers) is restarted through that agent. A hub stopped on purpose (refused), a peer
+  token mismatch (401) or a network split (silent) is never healed, so two hubs that can't see each other never
+  restart each other's hosts. The restart goes through the agent: `POST /api/v1/service/restart` makes it write `restart-request` for its host's helper. If the frozen hub
+  was the active one, failover has already moved the role, and the new active hub does this.
+- Every automatic action is in the fleet audit log as **self-heal** ("restarted X's agent (frozen 4 min, attempt
+  1)") and listed under **Self-heal** on the Servers page.
+
+**Setting it up on a Linux host**
+
+- `hub.json`: `"LocalAgent": "<this host's agent name, as in Agents>"` and `"RestartRequestDir": "<the agent's
+  power folder, as the hub sees it>"`. A container hub needs that folder mounted read-write.
+- The restart helper: copy `scripts/restart-helper/devicemaster-restart.sh` to `/usr/local/sbin/` (it reads the
+  update helper's `/etc/devicemaster/update.conf`: `MODE`, `POWER_DIR`, `AGENT_SERVICE`/`HUB_SERVICE` container
+  names or `UNITS`), set the path in `devicemaster-restart.path`, copy both units to `/etc/systemd/system/`,
+  `systemctl daemon-reload && systemctl enable --now devicemaster-restart.path`. Unraid: put the script next to
+  `unraid-shutdown-watch.sh` (this version or newer). It restarts only what is running, at most once per
+  5 minutes, and never during an update.
+
 ## Automations on the fleet hub (#83)
 
 An agent or a scheduled job (e.g. "blackout at 23:00, lights on at 07:00") can change fleet settings

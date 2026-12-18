@@ -3,3 +3,4 @@
 *.sh text eol=lf
 *.path text eol=lf
 *.service text eol=lf
+scripts/systemd/*.conf text eol=lf
