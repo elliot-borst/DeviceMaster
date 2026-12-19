@@ -569,7 +569,11 @@ const pullConfig = () => fetch("config.json").then(r => r.json()).then(c => { cf
 pullConfig(); setInterval(pullConfig, 5000);
 fetch("config.json").then(r => r.json()).then(c => { cfg = normalize(c); initControls(); }).catch(() => {});
 /* served by the fleet hub at /m/<server>/: link back to the Servers overview, name the tab */
-if (location.pathname.startsWith("/m/")) { document.getElementById("fleetBack").style.display = "flex"; document.title = decodeURIComponent(location.pathname.split("/")[2]) + " · DeviceMaster"; }
+if (location.pathname.startsWith("/m/")) { document.getElementById("fleetBack").style.display = "flex"; document.title = decodeURIComponent(location.pathname.split("/")[2]) + " · DeviceMaster";
+  // opened from the wall display (?kiosk=1, #200): back goes to /display, and it drifts back there after two idle minutes
+  if (new URLSearchParams(location.search).has("kiosk")) { document.getElementById("fleetBack").href = "/display"; let touched = Date.now();
+    ["pointerdown","keydown"].forEach(e => document.addEventListener(e, () => touched = Date.now(), true));
+    setInterval(() => { if (Date.now() - touched > 120000) location.href = "/display"; }, 5000); } }
 </script>
 </body>
 </html>

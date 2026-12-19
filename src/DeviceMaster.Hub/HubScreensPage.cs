@@ -80,6 +80,12 @@ h2 { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.
   <section><h2>Servers with a Turzx screen</h2><div class="list" id="list"></div></section>
 </div>
 <script>
+// opened from the wall display (?kiosk=1, #200): back goes to /display, and it drifts back there after two idle minutes
+const kiosk = new URLSearchParams(location.search).has("kiosk"), home = kiosk ? "/display" : "/";
+document.querySelector(".back").href = home;
+if (kiosk) { let touched = Date.now();
+  ["pointerdown","keydown"].forEach(e => document.addEventListener(e, () => touched = Date.now(), true));
+  setInterval(() => { if (Date.now() - touched > 120000) location.href = home; }, 5000); }
 let machines = [], settings = null, editing = false, scrolled = false;
 const KEYS = ["TurzxScreen","TurzxBrightness","TurzxMetric"];
 const MODES = [["Metrics","Dashboard"],["Off","Off"]]; // what the Windows app and the Linux agents both draw
@@ -150,7 +156,7 @@ function machineRow(m){
     : `<small>${m.Online ? "" : "offline · "}${state}</small>`;
   return `<div class="mrow${hashName() === m.Name ? " hl" : ""}" data-m="${N}">
     <div class="row"><span class="dot ${m.Online ? "ok" : "bad"}"></span>
-      <div class="who"><a href="/#${encodeURIComponent(m.Name)}">${N}</a>${line}</div>
+      <div class="who"><a href="${home}#m/${encodeURIComponent(m.Name)}">${N}</a>${line}</div>
       ${on ? `<div class="seg"><button class="${mine ? "" : "on"}" data-act="follow" data-m="${N}"${dis}>Fleet</button>
         <button class="${mine ? "on" : ""}" data-act="own" data-m="${N}"${dis}>Own</button></div>` : ""}</div>
     ${on && mine ? `<div class="ctl">${controls(m.Name, v)}</div>` : ""}</div>`;

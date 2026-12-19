@@ -237,7 +237,7 @@ public class LegacyFixedModeTests
         Assert.Equal(["Off", "Curve"], Enum.GetNames<ControlMode>());
         Assert.False(Enum.IsDefined(typeof(ControlMode), ControlModeJsonConverter.LegacyFixed));
 
-        foreach (var page in new[] { DeviceMaster.Hub.AgentDashboardPage.Html, DeviceMaster.Hub.HubWebServer.Page })
+        foreach (var page in new[] { DeviceMaster.Hub.AgentDashboardPage.Html, DeviceMaster.Hub.HubDashboardPage.Html })
         {
             Assert.DoesNotContain(">Fixed<", page);   // no Fixed button or chip
             Assert.DoesNotContain("\"Fixed\"", page);
