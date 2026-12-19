@@ -289,6 +289,10 @@ public sealed class HubWebServer : IDisposable
         {
             Send(ctx, 200, "text/html; charset=utf-8", DeviceMaster.Core.Lighting.ColorPalette.Inject(HubDisplayPage.Html));
         }
+        else if (path is "/screens" or "/screens/")
+        {
+            Send(ctx, 200, "text/html; charset=utf-8", HubScreensPage.Html); // fleet Screens (#202)
+        }
         else if (path == "/api/fleet/home")
         {
             Json(ctx, 200, new { machines = _hub.Machines.Select(m => m.Summarize(now) with { CanWake = _hub.CanWake(m.Name) }), displays = _hub.Displays, sabnzbd = _hub.Sabnzbd, at = now });
