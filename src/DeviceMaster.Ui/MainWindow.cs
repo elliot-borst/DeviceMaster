@@ -1241,7 +1241,7 @@ public sealed class MainWindow : Window
         }
         else if (_controlSettings.RgbEffect == RgbEffect.Christmas)
         {
-            _rgbStatus.Text = $"Christmas ({SpeedName(_controlSettings.RgbSpeed).ToLowerInvariant()}): red, green, blue and orange bulbs that twinkle (spinning round each Corsair fan), "
+            _rgbStatus.Text = $"Christmas ({SpeedName(_controlSettings.RgbSpeed).ToLowerInvariant()}): red, green, blue and orange bulbs that twinkle (one colour per Corsair fan, switching in step), "
                 + "on Corsair, Lian Li, motherboard ARGB, RAM and GPU LEDs.";
         }
         else
