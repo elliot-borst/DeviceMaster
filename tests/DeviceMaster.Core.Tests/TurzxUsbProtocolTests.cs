@@ -152,6 +152,7 @@ public class TurzxUsbFrameTests
         Assert.Equal(97, data.Fps);
         Assert.Equal(1200, data.FanRpm); // the motherboard header (the CPU cooler) wins
         Assert.Equal("CPU X", data.CpuName);
+        Assert.Equal(DeviceMaster.Lcd.Skia.DashboardCard.Gpu, DeviceMaster.Lcd.Skia.TurzxDashboard.Layout(data)[2].Kind); // GPU on the right (#205)
     }
 }
 
@@ -184,6 +185,79 @@ public class TurzxServerLayoutTests
         };
         var jpeg = DeviceMaster.Lcd.Skia.TurzxDashboard.RenderNativeJpeg(data, flip: false);
         Assert.Equal([0xFF, 0xD8], jpeg[..2]);
+    }
+}
+
+/// <summary>The common bar shape (#205): CPU left, the speciality in the centre, the GPU right.</summary>
+public class TurzxLayoutTests
+{
+    private static readonly DeviceMaster.Lcd.Skia.TurzxDashboardData Gpu = new() { GpuName = "NVIDIA GeForce RTX 4090", GpuTempC = 60 };
+
+    private static DeviceMaster.Lcd.Skia.DashboardCard[] Kinds(DeviceMaster.Lcd.Skia.TurzxDashboardData d) =>
+        DeviceMaster.Lcd.Skia.TurzxDashboard.Layout(d).Select(c => c.Kind).ToArray();
+
+    [Fact]
+    public void GamingIsCpuFpsGpuInThirds()
+    {
+        var layout = DeviceMaster.Lcd.Skia.TurzxDashboard.Layout(Gpu with { ShowFps = true });
+        Assert.Equal([DeviceMaster.Lcd.Skia.DashboardCard.Cpu, DeviceMaster.Lcd.Skia.DashboardCard.Fps, DeviceMaster.Lcd.Skia.DashboardCard.Gpu], layout.Select(c => c.Kind));
+        Assert.All(layout, c => Assert.Equal(layout[0].Rect.Width, c.Rect.Width, 0.01));
+    }
+
+    [Fact]
+    public void LlmSitsWideInTheCentreWithCpuLeftAndGpuRight()
+    {
+        var layout = DeviceMaster.Lcd.Skia.TurzxDashboard.Layout(Gpu with { HasLlm = true });
+        Assert.Equal([DeviceMaster.Lcd.Skia.DashboardCard.Cpu, DeviceMaster.Lcd.Skia.DashboardCard.Llm, DeviceMaster.Lcd.Skia.DashboardCard.Gpu], layout.Select(c => c.Kind));
+        Assert.Equal(840, layout[1].Rect.Width, 0.01);
+        Assert.Equal(layout[0].Rect.Width, layout[2].Rect.Width, 0.01);
+    }
+
+    [Fact]
+    public void ServerWithAnIntegratedGpuShowsTheGpuOnTheRight()
+    {
+        // an APU NAS: no GPU name, only the iGPU temperature (#98)
+        var data = new DeviceMaster.Lcd.Skia.TurzxDashboardData { ShowServer = true, GpuTempC = 48, Storage = [new("Array", 1, 2)] };
+        Assert.Equal([DeviceMaster.Lcd.Skia.DashboardCard.Cpu, DeviceMaster.Lcd.Skia.DashboardCard.Storage, DeviceMaster.Lcd.Skia.DashboardCard.Gpu], Kinds(data));
+    }
+
+    [Fact]
+    public void ServerWithoutAGpuShowsTheServerCardOnTheRight()
+    {
+        var data = new DeviceMaster.Lcd.Skia.TurzxDashboardData { ShowServer = true, Storage = [new("Array", 1, 2)] };
+        Assert.Equal([DeviceMaster.Lcd.Skia.DashboardCard.Cpu, DeviceMaster.Lcd.Skia.DashboardCard.Storage, DeviceMaster.Lcd.Skia.DashboardCard.Server], Kinds(data));
+        // a producer that says "no GPU" wins over stray figures
+        Assert.Equal(DeviceMaster.Lcd.Skia.DashboardCard.Server, Kinds(data with { GpuTempC = 40, GpuPresent = false })[2]);
+    }
+
+    [Fact]
+    public void PlainMachineIsCpuAndGpuInHalves()
+    {
+        var layout = DeviceMaster.Lcd.Skia.TurzxDashboard.Layout(Gpu);
+        Assert.Equal([DeviceMaster.Lcd.Skia.DashboardCard.Cpu, DeviceMaster.Lcd.Skia.DashboardCard.Gpu], layout.Select(c => c.Kind));
+        Assert.Equal(layout[0].Rect.Width, layout[1].Rect.Width, 0.01);
+        // no GPU at all: never an empty GPU card
+        Assert.Equal([DeviceMaster.Lcd.Skia.DashboardCard.Cpu, DeviceMaster.Lcd.Skia.DashboardCard.Server], Kinds(new DeviceMaster.Lcd.Skia.TurzxDashboardData()));
+    }
+
+    [Fact]
+    public void AKnownGpuThatStopsReportingKeepsItsCard() =>
+        Assert.Equal(DeviceMaster.Lcd.Skia.DashboardCard.Gpu, Kinds(new DeviceMaster.Lcd.Skia.TurzxDashboardData { ShowFps = true, GpuPresent = true })[2]);
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
+    public void CardsTileTheBarWithoutOverlap(bool fps, bool llm, bool server)
+    {
+        var layout = DeviceMaster.Lcd.Skia.TurzxDashboard.Layout(Gpu with { ShowFps = fps, HasLlm = llm, ShowServer = server });
+        Assert.Equal(18, layout[0].Rect.Left, 0.01);
+        Assert.Equal(DeviceMaster.Lcd.Skia.TurzxDashboard.Width - 18, layout[^1].Rect.Right, 0.01);
+        for (var i = 1; i < layout.Count; i++)
+        {
+            Assert.Equal(layout[i - 1].Rect.Right + 16, layout[i].Rect.Left, 0.01);
+        }
     }
 }
 

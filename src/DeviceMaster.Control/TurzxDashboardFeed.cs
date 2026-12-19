@@ -5,7 +5,8 @@ namespace DeviceMaster.Control;
 /// <summary>
 /// The Linux dashboard's data from the Windows app's status (#102): the Turzx 8.8" V1.x USB panel
 /// shows the same MindForge-style cards as the headless agents, in the gaming layout:
-/// CPU | FPS | GPU. No local LLM panel on Windows.
+/// CPU | FPS | GPU (#205: every machine has CPU on the left and the GPU on the right). No local LLM
+/// panel on Windows.
 /// </summary>
 public static class TurzxDashboardFeed
 {

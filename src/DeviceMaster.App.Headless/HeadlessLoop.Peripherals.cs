@@ -477,8 +477,10 @@ public sealed partial class HeadlessLoop
         _dashboard = new TurzxDashboardData
         {
             HasLlm = cfg.StrataUrl is { Length: > 0 },
-            // a server with no local AI and no graphics card (a NAS): CPU | STORAGE | SERVER instead of an empty GPU card (#104)
-            ShowServer = cfg.StrataUrl is not { Length: > 0 } && status.GpuName is null && status.Storage.Count > 0,
+            // a server with no local AI (a NAS): STORAGE in the centre (#104, #205); the right card is the GPU
+            // when there is one (an integrated GPU counts, #98), else SERVER
+            ShowServer = cfg.StrataUrl is not { Length: > 0 } && status.Storage.Count > 0,
+            GpuPresent = status.GpuName is not null || status.GpuTemperatureC is not null || _gpuTempSeen,
             Storage = status.Storage.Select(p => new DashboardStorage(p.Name, p.UsedBytes, p.TotalBytes)).ToList(),
             ContainersRunning = status.Docker?.Running,
             ContainersTotal = status.Docker?.Total,

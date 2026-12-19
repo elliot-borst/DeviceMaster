@@ -474,7 +474,7 @@ internal static class Program
         var sample = SampleDashboard(args.Contains("--busy"), llm: !args.Contains("--no-llm"));
         if (args.Contains("--server"))
         {
-            // the NAS layout: CPU | STORAGE | SERVER (#104)
+            // the NAS layout: CPU | STORAGE | SERVER (#104); --igpu adds an integrated GPU, which takes the right (#205)
             sample = sample with
             {
                 HasLlm = false, ShowServer = true, CpuName = "AMD Ryzen 9 9950X 16-Core Processor",
@@ -482,6 +482,9 @@ internal static class Program
                 ContainersRunning = 64, ContainersTotal = 66, StoppedContainers = ["fluxer-seaweedfs-init", "minecraft-horror"],
                 UptimeSeconds = 2 * 86_400 + 3_900, FanCount = 8,
             };
+            sample = args.Contains("--igpu")
+                ? sample with { GpuName = "GPU", GpuTempC = 48, GpuUtil = 3, GpuPowerW = null, GpuFanPercent = null, GpuFanRpm = null, VramUsedGb = null, VramTotalGb = null }
+                : sample with { GpuPresent = false };
         }
 
         if (args.Contains("--fps"))

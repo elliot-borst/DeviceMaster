@@ -68,8 +68,9 @@ devicemaster ene [--hex 8000FF] [--persist] [--i2c /dev/i2c-10]
 devicemaster loop [--config /config/config.json]   # the daemon
 devicemaster web [--config /config/config.json] --port 27004 [--bind 100.x.y.z --bind 127.0.0.1]
     # --bind (repeatable) limits the dashboard to those addresses, e.g. tailnet IP + localhost
-devicemaster dashboard-preview [--busy] [--out dashboard.png]
-    # renders the Turzx 8.8" dashboard with sample figures to a PNG (layout check, no panel needed)
+devicemaster dashboard-preview [--busy] [--no-llm | --fps | --server [--igpu]] [--out dashboard.png]
+    # renders the Turzx 8.8" dashboard with sample figures to a PNG (layout check, no panel needed):
+    # CPU left, the speciality (local AI / FPS / storage) in the centre, the GPU (else SERVER) right
     # control loop + built-in web dashboard (page at /, data at /status.json)
 ```
 
