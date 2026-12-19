@@ -524,6 +524,9 @@ public sealed partial class HeadlessLoop
 
     // whether a Turzx screen is attached (open, or found by a once-a-minute probe while unmanaged)
     private volatile bool _turzxOpen;
+
+    /// <summary>The last frame the Turzx screen was sent, for the fleet Screens page's preview (#213).</summary>
+    public TurzxPreview TurzxPreview { get; } = new();
     private bool _turzxSeen;
     private long _turzxProbeDue;
 
@@ -565,6 +568,7 @@ public sealed partial class HeadlessLoop
             {
                 if (mode == LcdMode.Unmanaged)
                 {
+                    TurzxPreview.Clear();
                     CloseTurzx(ref screen, ref usb);
                     brightness = null;
                 }
@@ -584,6 +588,7 @@ public sealed partial class HeadlessLoop
                         }
                         else
                         {
+                            TurzxPreview.Clear();
                             retryAt = Environment.TickCount64 + TurzxRetryMs;
                             throw new InvalidOperationException("no Turzx screen found");
                         }
@@ -611,6 +616,7 @@ public sealed partial class HeadlessLoop
                             usb?.SetBrightness(0);
                             screen?.SendJpegFrame(LcdFrames.Solid(TurzxLandscapeWidth, TurzxLandscapeHeight, 0, 0, 0));
                             usb?.SendJpeg(TurzxDashboard.SolidJpeg(0, 0, 0));
+                            TurzxPreview.Off();
                             offRefreshAt = Environment.TickCount64 + TurzxOffRefreshMs;
                         }
                     }
@@ -619,11 +625,15 @@ public sealed partial class HeadlessLoop
                         if (screen is not null)
                         {
                             screen.FlipLandscape = flip;
-                            screen.SendNativeFrame(TurzxDashboard.RenderNative(data, flip));
+                            var native = TurzxDashboard.RenderNative(data, flip);
+                            screen.SendNativeFrame(native);
+                            TurzxPreview.Native(native, flip);
                         }
                         else
                         {
-                            usb!.SendJpeg(TurzxDashboard.RenderNativeJpeg(data, flip));
+                            var jpeg = TurzxDashboard.RenderNativeJpeg(data, flip);
+                            usb!.SendJpeg(jpeg);
+                            TurzxPreview.Portrait(jpeg, flip);
                         }
                     }
                 }

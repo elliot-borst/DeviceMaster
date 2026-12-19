@@ -60,6 +60,9 @@ public interface IAgentHost
     /// description, or null when this machine has no restart helper (Windows: its own watchdogs do this).
     /// </summary>
     string? RequestServiceRestart(string reason) => null;
+
+    /// <summary>The last frame this machine's Turzx screen was sent (#213); null = this app keeps none.</summary>
+    TurzxPreview? TurzxPreview => null;
 }
 
 /// <summary>
@@ -77,6 +80,8 @@ public interface IAgentHost
 /// presses the app's Check for Updates button (no wait while gaming, #110); 501 where the app isn't self-updating</item>
 /// <item><c>POST /api/v1/service/restart</c> — self-heal (#177): the host's restart helper restarts the agent and the
 /// hub beside it; 501 where there is none</item>
+/// <item><c>GET /api/v1/turzx/frame</c> — the last frame the Turzx screen was sent, as an upright landscape
+/// <c>image/jpeg</c> (#213); 404 with <c>state</c> "off" (the screen is dark) or "none" (no picture)</item>
 /// </list>
 /// </summary>
 public sealed class AgentApi
@@ -170,6 +175,9 @@ public sealed class AgentApi
                     break;
                 case ("GET", "status"):
                     Respond(ctx, 200, _host.Status);
+                    break;
+                case ("GET", "turzx/frame"):
+                    HandleTurzxFrame(ctx);
                     break;
                 case ("GET", "profile"):
                     var profile = _host.ReadProfile();
@@ -382,6 +390,25 @@ public sealed class AgentApi
         {
             Respond(ctx, 502, new { error = $"couldn't broadcast ({ex.Message})" });
         }
+    }
+
+    /// <summary>The Turzx screen's last frame (#213): the JPEG, or 404 saying why there is none.</summary>
+    private void HandleTurzxFrame(HttpListenerContext ctx)
+    {
+        var (state, jpeg) = _host.TurzxPreview?.Read() ?? (TurzxPreviewState.None, null);
+        if (state != TurzxPreviewState.Frame || jpeg is null)
+        {
+            var off = state == TurzxPreviewState.Off;
+            Respond(ctx, 404, new { error = off ? "screen off" : "no preview", state = off ? "off" : "none" });
+            return;
+        }
+
+        ctx.Response.StatusCode = 200;
+        ctx.Response.ContentType = "image/jpeg";
+        ctx.Response.AddHeader("Cache-Control", "no-store");
+        ctx.Response.ContentLength64 = jpeg.Length;
+        ctx.Response.OutputStream.Write(jpeg);
+        ctx.Response.Close();
     }
 
     private static void RespondRaw(HttpListenerContext ctx, int status, string json)

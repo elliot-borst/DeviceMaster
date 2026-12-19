@@ -25,6 +25,27 @@ public class ConfigPatcherTests
         Assert.Equal(0, cfg.Control.Curve.EvaluateDuty(95));
     }
 
+    [Fact]
+    public void TheScreensPageSetsAMachinesOwnTurzxScreen()
+    {
+        // #213: Dashboard / Off and brightness, clamped; an unknown mode is ignored
+        var cfg = NewConfig();
+        var applied = ConfigPatcher.ApplyPatch(cfg.Control, """{"turzxScreen":4,"turzxBrightness":140}""", out var invalid);
+        Assert.False(invalid);
+        Assert.Equal(LcdMode.Metrics, cfg.Control.TurzxScreen);
+        Assert.Equal(100, cfg.Control.TurzxBrightness);
+        Assert.Equal(["turzxScreen=4", "turzxBrightness=100"], applied);
+
+        Assert.Empty(ConfigPatcher.ApplyPatch(cfg.Control, """{"turzxScreen":99}""", out _));
+        Assert.Equal(LcdMode.Metrics, cfg.Control.TurzxScreen);
+
+        // during blackout it sets what blackout restores, and the screen stays dark
+        cfg.Control.SetBlackout(true);
+        ConfigPatcher.ApplyPatch(cfg.Control, """{"turzxScreen":1}""", out _);
+        Assert.Equal(LcdMode.Off, cfg.Control.TurzxScreen);
+        Assert.Equal(LcdMode.Off, cfg.Control.BlackoutPrevTurzx);
+    }
+
     [Theory]
     [InlineData("""{"fanDuty":40}""")] // a duty alone said nothing in Curve mode before either
     [InlineData("""{"mode":1}""")]     // Fixed without its duty: nothing to keep the fans at

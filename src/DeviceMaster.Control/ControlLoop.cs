@@ -222,6 +222,9 @@ public sealed class ControlLoop : IDisposable
 
     public ControlStatus Status => _status;
 
+    /// <summary>The last frame the Turzx screen was sent, for the fleet Screens page's preview (#213).</summary>
+    public TurzxPreview TurzxPreview { get; } = new();
+
     // set when the user picks a new color: the woken tick paints BEFORE its duty/telemetry
     // passes, because the eye notices color lag far more than a briefly deferred duty write
     private readonly AutoResetEvent _wake = new(false);
@@ -1741,6 +1744,7 @@ public sealed class ControlLoop : IDisposable
             {
                 if (mode == LcdMode.Unmanaged)
                 {
+                    TurzxPreview.Clear();
                     if (_turzxUsb is not null)
                     {
                         CloseTurzxUsb(); // the panel keeps showing its last frame on its own
@@ -1782,6 +1786,7 @@ public sealed class ControlLoop : IDisposable
                     if (target.ComPort is null)
                     {
                         _turzxStatusText = "Not detected";
+                        TurzxPreview.Clear();
                         _turzxRetryAt = Environment.TickCount64 + 5_000;
                         continue;
                     }
@@ -1812,6 +1817,7 @@ public sealed class ControlLoop : IDisposable
                         {
                             _turzx.SetBrightness(0);
                             _turzx.SendJpegFrame(LcdFrames.Solid(TurzxLandscapeWidth, TurzxLandscapeHeight, 0, 0, 0));
+                            TurzxPreview.Off();
                             _turzxShownKey = "off";
                             _turzxOffRefreshAt = Environment.TickCount64 + TurzxOffRefreshMs;
                         }
@@ -1821,6 +1827,7 @@ public sealed class ControlLoop : IDisposable
                         if (_turzxShownKey != "black")
                         {
                             _turzx.SendJpegFrame(LcdFrames.Solid(TurzxLandscapeWidth, TurzxLandscapeHeight, 0, 0, 0));
+                            TurzxPreview.Off();
                             _turzxShownKey = "black";
                         }
 
@@ -1828,7 +1835,9 @@ public sealed class ControlLoop : IDisposable
                     case LcdMode.White:
                         if (_turzxShownKey != "white")
                         {
-                            _turzx.SendJpegFrame(LcdFrames.Solid(TurzxLandscapeWidth, TurzxLandscapeHeight, 255, 255, 255));
+                            var white = LcdFrames.Solid(TurzxLandscapeWidth, TurzxLandscapeHeight, 255, 255, 255);
+                            _turzx.SendJpegFrame(white);
+                            TurzxPreview.Landscape(white);
                             _turzxShownKey = "white";
                         }
 
@@ -1843,6 +1852,7 @@ public sealed class ControlLoop : IDisposable
                         {
                             var pushStart = Environment.TickCount64;
                             var push = _turzx.SendJpegFrame(frame);
+                            TurzxPreview.Landscape(frame);
                             _turzxShownKey = key;
                             var pushEnd = Environment.TickCount64;
                             // Full frames are throughput-bound (~2.35 s) and can't go back-to-back —
@@ -1996,15 +2006,19 @@ public sealed class ControlLoop : IDisposable
                     // brightness 0 alone leaves the panel lit (#134): black frame too, repeated now and then
                     _turzxUsb.SetBrightness(0);
                     _turzxUsb.SendJpeg(Lcd.Skia.TurzxDashboard.SolidJpeg(0, 0, 0));
+                    TurzxPreview.Off();
                     _turzxUsbShownKey = "off";
                     _turzxOffRefreshAt = Environment.TickCount64 + TurzxOffRefreshMs;
                     break;
                 case LcdMode.Black when _turzxUsbShownKey != "black":
                     _turzxUsb.SendJpeg(Lcd.Skia.TurzxDashboard.SolidJpeg(0, 0, 0));
+                    TurzxPreview.Off();
                     _turzxUsbShownKey = "black";
                     break;
                 case LcdMode.White when _turzxUsbShownKey != "white":
-                    _turzxUsb.SendJpeg(Lcd.Skia.TurzxDashboard.SolidJpeg(255, 255, 255));
+                    var white = Lcd.Skia.TurzxDashboard.SolidJpeg(255, 255, 255);
+                    _turzxUsb.SendJpeg(white);
+                    TurzxPreview.Portrait(white, flip);
                     _turzxUsbShownKey = "white";
                     break;
                 case LcdMode.Metrics when Environment.TickCount64 >= _turzxUsbNextAt:
@@ -2019,7 +2033,9 @@ public sealed class ControlLoop : IDisposable
                     }
 
                     var data = TurzxDashboardFeed.From(_status, fps, history, fpsSource);
-                    _turzxUsb.SendJpeg(Lcd.Skia.TurzxDashboard.RenderNativeJpeg(data, flip));
+                    var jpeg = Lcd.Skia.TurzxDashboard.RenderNativeJpeg(data, flip);
+                    _turzxUsb.SendJpeg(jpeg);
+                    TurzxPreview.Portrait(jpeg, flip);
                     _turzxUsbShownKey = "metrics";
                     _turzxUsbNextAt = Environment.TickCount64 + 1_000;
                     break;

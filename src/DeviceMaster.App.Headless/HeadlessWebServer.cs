@@ -27,6 +27,8 @@ public sealed class HeadlessWebServer : IDisposable
     {
         public ControlStatus Status => server._loop.Status;
 
+        public TurzxPreview? TurzxPreview => server._loop.TurzxPreview;
+
         public FleetProfile ReadProfile() => FleetProfile.From(HeadlessConfig.Load(server._configPath).Control);
 
         public string? RequestShutdown(string reason) =>

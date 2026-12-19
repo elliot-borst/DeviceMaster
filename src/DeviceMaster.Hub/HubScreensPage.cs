@@ -1,15 +1,17 @@
 namespace DeviceMaster.Hub;
 
 /// <summary>
-/// Fleet Screens (#202), beside fleet Cooling and Lighting: one Turzx screen setting that every machine
-/// follows, and per machine either "follow the fleet" or its own setting (a <c>FleetOverride</c> of the
-/// Screens section). A single page sized for a phone in portrait and for a desktop without scrolling.
-/// Writes go through the existing <c>PUT /api/fleet/settings/screens</c> and
-/// <c>PUT /api/fleet/machines/{name}/screens</c>; this page adds no API of its own.
+/// The fleet Screens page (#202, #213): one card per machine with a Turzx screen, each showing a live
+/// preview of exactly what that screen displays (refreshed about every 5 s while the page is visible,
+/// from <c>GET /api/fleet/machines/{name}/turzx/frame</c>) and that screen's own controls, Dashboard / Off
+/// and brightness. There is no fleet-wide screen setting here: every screen is set on its own. While the
+/// fleet manages Screens a change is that machine's override (<c>PUT /api/fleet/machines/{name}/screens</c>);
+/// otherwise it goes straight to the machine's own settings (<c>POST /m/{name}/config.json</c>).
+/// Sized for a phone in portrait (up to about four screens without scrolling) and for a desktop.
 /// </summary>
 public static class HubScreensPage
 {
-    /// <summary>Where a machine's screen setting lives: <c>/screens#name</c> highlights that machine's row.</summary>
+    /// <summary>Where a machine's screen lives: <c>/screens#name</c> highlights that machine's card.</summary>
     public static string Link(string machine) => "/screens#" + Uri.EscapeDataString(machine);
 
     public const string Html = """
@@ -30,55 +32,52 @@ public static class HubScreensPage
 * { box-sizing:border-box; margin:0; }
 html,body { min-height:100%; }
 body { background:var(--bg); color:var(--text); font:14px/1.4 "Segoe UI",system-ui,sans-serif; -webkit-tap-highlight-color:transparent;
-  padding:max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); }
-header { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+  padding:max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); }
+header { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
 .back { display:inline-flex; align-items:center; min-height:44px; padding:0 14px 0 10px; border-radius:10px; border:1px solid var(--line2);
   background:var(--inset); color:var(--dim); text-decoration:none; font-size:13.5px; }
 .back:hover { color:var(--text); }
 h1 { font-size:21px; font-weight:700; }
 header .sub { margin-left:auto; font-size:12px; color:var(--faint); text-align:right; }
-.layout { display:grid; gap:12px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:12px 14px; min-width:0; }
-.cname { font-size:15px; font-weight:600; }
-.row { display:flex; align-items:center; gap:10px; }
+.list { display:grid; gap:8px; }
+.scr { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:8px 10px; min-width:0; scroll-margin:12px; }
+.scr.hl { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+.top { display:flex; align-items:baseline; gap:8px; min-width:0; height:20px; }
+.top a { color:var(--text); text-decoration:none; font-weight:600; font-size:14.5px; white-space:nowrap; flex:none; }
+.top small { font-size:11.5px; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.top small.warn { color:var(--warn); }
+.dot { width:8px; height:8px; border-radius:50%; background:var(--faint); flex:none; align-self:center; }
+.dot.ok { background:var(--good); } .dot.bad { background:var(--danger); }
+/* the panel is 1920×480: the preview keeps that shape at the card's width */
+.pv { position:relative; margin-top:6px; aspect-ratio:4/1; border-radius:8px; overflow:hidden; background:#000; border:1px solid var(--line); }
+.pv img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:block; }
+.pv img[hidden] { display:none; }
+.pv .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--faint); font-size:12.5px; letter-spacing:.02em; }
+.pv .ph[hidden] { display:none; }
+.pv.stale img { opacity:.45; }
+.ctl { display:flex; align-items:center; gap:10px; margin-top:6px; }
 .seg { display:flex; gap:6px; flex:none; }
 .seg button { min-height:44px; min-width:44px; padding:0 14px; background:var(--inset); border:1px solid var(--line2); color:var(--dim);
   font:13px "Segoe UI",sans-serif; border-radius:10px; cursor:pointer; }
 .seg button.on { background:var(--grad); border-color:transparent; color:#fff; font-weight:600; }
 .seg button:disabled { opacity:.5; cursor:default; }
-.ctl { display:flex; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap; }
-.ctl > label { font-size:12px; color:var(--faint); width:72px; }
-.bri { display:flex; align-items:center; gap:8px; flex:1; min-width:150px; min-height:44px; }
+.bri { display:flex; align-items:center; gap:8px; flex:1; min-width:0; min-height:44px; }
 input[type=range] { flex:1; min-width:0; height:44px; accent-color:var(--accent); }
+input[type=range]:disabled { opacity:.4; }
 .val { font-size:13px; font-weight:600; color:var(--accent2); min-width:40px; text-align:right; font-variant-numeric:tabular-nums; }
-.note { font-size:12px; color:var(--faint); margin-top:8px; }
-.note.warn { color:var(--warn); }
-h2 { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--faint); margin:2px 2px 8px; }
-.list { display:grid; gap:6px; }
-.mrow { background:var(--card); border:1px solid var(--line); border-radius:13px; padding:4px 6px 4px 12px; min-width:0; scroll-margin:12px; }
-.mrow.hl { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
-.mrow .ctl { margin:2px 0 4px; }
-.who { min-width:0; flex:1; }
-.who a { color:var(--text); text-decoration:none; font-weight:600; font-size:14.5px; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.who small { display:block; font-size:11.5px; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.who small b { font-weight:600; color:var(--dim); }
-.who small.warn { color:var(--warn); }
-.dot { width:8px; height:8px; border-radius:50%; background:var(--faint); flex:none; }
-.dot.ok { background:var(--good); } .dot.bad { background:var(--danger); }
-.empty { color:var(--faint); font-size:13px; padding:14px; text-align:center; }
-@media (min-width:900px) {
-  body { padding:22px 26px; }
-  .layout { grid-template-columns:360px 1fr; align-items:start; }
-  .list { grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); align-items:start; }
+.note { font-size:12px; color:var(--faint); margin-top:10px; text-align:center; }
+.empty { color:var(--faint); font-size:13px; padding:14px; text-align:center; background:var(--card); border:1px solid var(--line); border-radius:15px; }
+@media (min-width:760px) {
+  body { padding:20px 24px; }
+  .list { grid-template-columns:repeat(auto-fill,minmax(460px,1fr)); }
+  .scr { padding:10px 12px; }
 }
 </style>
 </head>
 <body>
 <header><a class="back" href="/">‹ Fleet</a><h1>Screens</h1><span class="sub" id="sub">loading…</span></header>
-<div class="layout">
-  <section class="card" id="fleet"></section>
-  <section><h2>Servers with a Turzx screen</h2><div class="list" id="list"></div></section>
-</div>
+<div class="list" id="list"></div>
+<div class="note" id="note" hidden></div>
 <script>
 // opened from the wall display (?kiosk=1, #200): back goes to /display, and it drifts back there after two idle minutes
 const kiosk = new URLSearchParams(location.search).has("kiosk"), home = kiosk ? "/display" : "/";
@@ -86,23 +85,37 @@ document.querySelector(".back").href = home;
 if (kiosk) { let touched = Date.now();
   ["pointerdown","keydown"].forEach(e => document.addEventListener(e, () => touched = Date.now(), true));
   setInterval(() => { if (Date.now() - touched > 120000) location.href = home; }, 5000); }
-let machines = [], settings = null, editing = false, scrolled = false;
+let machines = [], settings = null, editing = false, scrolled = false, shownKey = null;
 const KEYS = ["TurzxScreen","TurzxBrightness","TurzxMetric"];
 const MODES = [["Metrics","Dashboard"],["Off","Off"]]; // what the Windows app and the Linux agents both draw
+const MODE_NUM = { Unmanaged:0, Off:1, Black:2, White:3, Metrics:4 }; // a machine's own settings take the number
+const PREVIEW_MS = 5000; // how often a visible screen's picture is fetched again
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const st = () => (settings && settings.state) || {};
 const managed = () => (st().Managed || []).includes("Screens");
-const canWrite = () => !!(settings && settings.writable);
-function own(name){ const o = (st().Overrides || {})[name]; return o && KEYS.some(k => o[k] != null) ? o : null; }
+const byName = name => machines.find(m => m.Name === name);
+const pending = {}; // name -> { v, until }: what was just set, shown until the machine reports it
+// what a machine's screen is set to: while the fleet manages Screens, its override (or the fleet's);
+// otherwise what the machine itself runs
 function valuesFor(name){
-  const f = st().Profile || {}, o = (name != null && own(name)) || {}, r = {};
-  KEYS.forEach(k => r[k] = o[k] ?? f[k]);
+  const p = pending[name];
+  if (p && Date.now() < p.until) return Object.assign({}, p.v);
+  const r = {};
+  if (managed()) {
+    const f = st().Profile || {}, o = (st().Overrides || {})[name] || {};
+    KEYS.forEach(k => r[k] = o[k] ?? f[k]);
+  } else {
+    const m = byName(name) || {};
+    r.TurzxScreen = m.TurzxScreen; r.TurzxBrightness = m.TurzxBrightness;
+  }
   return r;
 }
+// no fleet state file: the override path can't be written, a machine's own settings still can
+const canWrite = name => { const m = byName(name); return !!m && m.Online && (!managed() || !!(settings && settings.writable)); };
 const describe = v => v.TurzxScreen === "Off" ? "Off" : v.TurzxScreen === "Metrics" ? `Dashboard · ${v.TurzxBrightness ?? 100}%`
   : v.TurzxScreen === "Unmanaged" || v.TurzxScreen == null ? "left alone" : `${v.TurzxScreen} · ${v.TurzxBrightness ?? 100}%`;
-const hashName = () => location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : null;
-const hasScreen = m => !!(m.Capabilities && m.Capabilities.Turzx) || !!own(m.Name);
+const hashName = () => { try { return location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : null; } catch { return null; } };
+const hasScreen = m => !!(m.Capabilities && m.Capabilities.Turzx);
 // operator token for writes (#145): kept per browser session; asked for once when the hub says it's needed
 async function opWrite(url, opts){
   opts = opts || {};
@@ -114,85 +127,110 @@ async function opWrite(url, opts){
       if (t) { sessionStorage.setItem("dm-op-token", t.trim()); r = await send(); } } }
   return r;
 }
-// always a JSON body, so the request carries a Content-Length (#49)
-async function put(url, body){
-  const r = await opWrite(url, { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
-  if (!r.ok) { const e = await r.json().catch(() => ({})); alert(e.error || `Not saved (${r.status})`); }
+// one screen's setting, always with a JSON body so the request carries a Content-Length (#49)
+async function send(name, v){
+  pending[name] = { v, until: Date.now() + 8000 };
+  update();
+  const enc = encodeURIComponent(name);
+  const r = managed()
+    ? await opWrite(`/api/fleet/machines/${enc}/screens`, { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(v) })
+    : await opWrite(`/m/${enc}/config.json`, { method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ turzxScreen: MODE_NUM[v.TurzxScreen] ?? 4, turzxBrightness: v.TurzxBrightness ?? 100 }) });
+  if (!r.ok) { delete pending[name]; const e = await r.json().catch(() => ({})); alert(e.error || `Not saved (${r.status})`); }
   await refresh();
+  setTimeout(() => loadPreview(name), 2500); // show the change once the screen has drawn it
 }
-function send(name, v){
-  return name == null ? put("/api/fleet/settings/screens", Object.assign({}, v, { managed:true }))
-                      : put(`/api/fleet/machines/${encodeURIComponent(name)}/screens`, v);
+// ---- cards: built once per set of machines, then updated in place so the pictures never flicker ----
+const cards = new Map();
+function card(m){
+  const N = esc(m.Name);
+  const modes = MODES.map(([k, label]) => `<button data-act="mode" data-v="${k}">${label}</button>`).join("");
+  return `<section class="scr" data-m="${N}">
+    <div class="top"><span class="dot"></span><a href="${home}#m/${encodeURIComponent(m.Name)}">${N}</a><small></small></div>
+    <div class="pv"><img alt="What ${N}'s screen shows" hidden><span class="ph">loading…</span></div>
+    <div class="ctl"><div class="seg">${modes}</div>
+      <span class="bri"><input type="range" min="0" max="100" data-act="bri" aria-label="Brightness"><span class="val"></span></span></div>
+  </section>`;
 }
-// the mode buttons and brightness slider, for the fleet (no data-m) or one machine (data-m = its name)
-function controls(name, v){
-  const m = name == null ? "" : ` data-m="${esc(name)}"`, dis = canWrite() ? "" : " disabled";
-  const modes = MODES.map(([k, label]) => `<button class="${v.TurzxScreen === k ? "on" : ""}" data-act="mode" data-v="${k}"${m}${dis}>${label}</button>`).join("");
-  const b = v.TurzxBrightness ?? 100;
-  const bri = v.TurzxScreen === "Off" ? "" :
-    `<span class="bri"><input type="range" min="0" max="100" value="${b}" data-act="bri"${m}${dis} aria-label="Brightness"><span class="val">${b}%</span></span>`;
-  return `<div class="seg">${modes}</div>${bri}`;
-}
-function fleetCard(){
-  const on = managed(), v = valuesFor(null), dis = canWrite() ? "" : " disabled";
-  const list = machines.filter(hasScreen), owners = list.filter(m => own(m.Name)).length;
-  let html = `<div class="row"><span class="cname">Fleet default</span><span style="flex:1"></span>
-    <div class="seg"><button class="${on ? "on" : ""}" data-act="manage" data-v="1"${dis}>Fleet</button>
-    <button class="${on ? "" : "on"}" data-act="manage" data-v="0"${dis}>Each server</button></div></div>`;
-  html += on
-    ? `<div class="ctl">${controls(null, v)}</div>
-       <div class="note">${list.length - owners} follow the fleet${owners ? ` · ${owners} with their own setting` : ""}.</div>`
-    : `<div class="note">Each server keeps its own screen setting. Pick Fleet to set every Turzx screen at once.</div>`;
-  if (!settings) html += `<div class="note">loading…</div>`;
-  else if (!settings.writable) html += `<div class="note">This hub is read-only (no fleet state file).</div>`;
-  else if (!settings.user) html += `<div class="note">Open this page through its tailnet address to change settings.</div>`;
-  return html;
-}
-function machineRow(m){
-  const mine = own(m.Name), v = valuesFor(m.Name), N = esc(m.Name), dis = canWrite() ? "" : " disabled", on = managed();
-  const state = !on ? "Its own setting (the fleet doesn't manage screens)"
-    : `${mine ? "<b>Own setting</b>" : "Follows fleet"} · ${esc(describe(v))}`;
-  const line = m.PushError ? `<small class="warn" title="${esc(m.PushError)}">Last push failed: ${esc(m.PushError)}</small>`
-    : `<small>${m.Online ? "" : "offline · "}${state}</small>`;
-  return `<div class="mrow${hashName() === m.Name ? " hl" : ""}" data-m="${N}">
-    <div class="row"><span class="dot ${m.Online ? "ok" : "bad"}"></span>
-      <div class="who"><a href="${home}#m/${encodeURIComponent(m.Name)}">${N}</a>${line}</div>
-      ${on ? `<div class="seg"><button class="${mine ? "" : "on"}" data-act="follow" data-m="${N}"${dis}>Fleet</button>
-        <button class="${mine ? "on" : ""}" data-act="own" data-m="${N}"${dis}>Own</button></div>` : ""}</div>
-    ${on && mine ? `<div class="ctl">${controls(m.Name, v)}</div>` : ""}</div>`;
+function update(){
+  if (editing) return; // never redraw under a slider being dragged
+  for (const [name, el] of cards) {
+    const m = byName(name); if (!m) continue;
+    const v = valuesFor(name), ok = canWrite(name);
+    el.querySelector(".dot").className = "dot " + (m.Online ? "ok" : "bad");
+    const line = el.querySelector(".top small");
+    line.className = m.PushError ? "warn" : "";
+    line.textContent = m.PushError ? `Last push failed: ${m.PushError}` : m.Online ? describe(v) : "offline";
+    line.title = line.textContent;
+    el.querySelectorAll("button[data-act=mode]").forEach(b => { b.className = v.TurzxScreen === b.dataset.v ? "on" : ""; b.disabled = !ok; });
+    const range = el.querySelector("input[type=range]"), b = v.TurzxBrightness ?? 100;
+    range.value = b; range.disabled = !ok || v.TurzxScreen === "Off";
+    el.querySelector(".val").textContent = b + "%";
+    el.classList.toggle("hl", hashName() === name);
+  }
 }
 function render(){
-  if (editing) return; // never redraw under a slider being dragged
-  const list = machines.filter(hasScreen);
-  document.getElementById("sub").textContent = `${list.length} of ${machines.length} servers have a screen`;
-  document.getElementById("fleet").innerHTML = fleetCard();
-  document.getElementById("list").innerHTML = list.length ? list.map(machineRow).join("")
-    : `<div class="card empty">No server reports a Turzx screen yet.</div>`;
-  if (!scrolled && hashName() != null) {
-    const row = [...document.querySelectorAll(".mrow")].find(r => r.dataset.m === hashName());
-    if (row) { row.scrollIntoView({ block:"nearest" }); scrolled = true; }
+  const list = machines.filter(hasScreen), key = list.map(m => m.Name).join("\n");
+  document.getElementById("sub").textContent = `${list.length} screen${list.length === 1 ? "" : "s"}`;
+  if (key !== shownKey) {
+    shownKey = key;
+    cards.forEach(el => watcher.unobserve(el)); cards.clear();
+    const host = document.getElementById("list");
+    host.innerHTML = list.length ? list.map(card).join("") : `<div class="empty">No server reports a Turzx screen yet.</div>`;
+    host.querySelectorAll(".scr").forEach(el => { cards.set(el.dataset.m, el); watcher.observe(el); });
   }
+  update();
+  const note = document.getElementById("note");
+  const msg = !settings ? "" : managed() && !settings.writable ? "This hub is read-only (no fleet state file)." : "";
+  note.textContent = msg; note.hidden = !msg;
+  if (!scrolled && hashName() != null && cards.get(hashName())) { cards.get(hashName()).scrollIntoView({ block:"nearest" }); scrolled = true; }
 }
-const scopeOf = el => "m" in el.dataset ? el.dataset.m : null;
+// ---- live previews: only for cards on screen, only while the page is visible ----
+const visible = new Set(), loading = new Set();
+const watcher = new IntersectionObserver(entries => entries.forEach(e => {
+  const name = e.target.dataset.m;
+  if (e.isIntersecting) { visible.add(name); if (!e.target._loaded) loadPreview(name); } else visible.delete(name);
+}));
+function placeholder(el, text){
+  const img = el.querySelector("img"), ph = el.querySelector(".ph");
+  img.hidden = true; ph.hidden = false; ph.textContent = text;
+}
+async function loadPreview(name){
+  const el = cards.get(name);
+  if (!el || loading.has(name) || document.hidden) return;
+  loading.add(name);
+  try {
+    const r = await fetch(`/api/fleet/machines/${encodeURIComponent(name)}/turzx/frame`, { cache:"no-store" });
+    el._loaded = true;
+    if (r.ok && (r.headers.get("Content-Type") || "").startsWith("image/")) {
+      const url = URL.createObjectURL(await r.blob()), img = el.querySelector("img");
+      await new Promise(done => { img.onload = img.onerror = done; img.src = url; });
+      if (img._url) URL.revokeObjectURL(img._url);
+      img._url = url; img.hidden = false; el.querySelector(".ph").hidden = true;
+    } else {
+      const j = await r.json().catch(() => ({}));
+      placeholder(el, j.state === "off" ? "screen off" : j.state === "offline" ? "offline" : "no preview");
+    }
+    el.querySelector(".pv").classList.remove("stale");
+  } catch { el.querySelector(".pv").classList.add("stale"); }
+  finally { loading.delete(name); }
+}
+setInterval(() => { if (!document.hidden) visible.forEach(loadPreview); }, PREVIEW_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) visible.forEach(loadPreview); });
+// ---- controls ----
+const nameOf = el => { const c = el.closest(".scr"); return c ? c.dataset.m : null; };
 document.addEventListener("click", e => {
-  const b = e.target.closest && e.target.closest("button[data-act]");
+  const b = e.target.closest && e.target.closest("button[data-act=mode]");
   if (!b || b.disabled) return;
-  const name = scopeOf(b), act = b.dataset.act;
-  if (act === "manage") {
-    const v = valuesFor(null);
-    if (b.dataset.v === "1" && v.TurzxScreen !== "Off" && v.TurzxScreen !== "Metrics") v.TurzxScreen = "Metrics"; // a new fleet starts on the dashboard
-    put("/api/fleet/settings/screens", Object.assign(v, { managed: b.dataset.v === "1" }));
-  }
-  else if (act === "mode") send(name, Object.assign(valuesFor(name), { TurzxScreen: b.dataset.v }));
-  else if (act === "follow" && own(name)) put(`/api/fleet/machines/${encodeURIComponent(name)}/screens`, { follow:true });
-  else if (act === "own" && !own(name)) send(name, valuesFor(name));
+  const name = nameOf(b);
+  if (name != null) send(name, Object.assign(valuesFor(name), { TurzxScreen: b.dataset.v }));
 });
 document.addEventListener("input", e => { if (e.target.dataset && e.target.dataset.act === "bri") { editing = true; e.target.nextElementSibling.textContent = e.target.value + "%"; } });
 document.addEventListener("change", e => {
   if (!e.target.dataset || e.target.dataset.act !== "bri") return;
   editing = false;
-  const name = scopeOf(e.target);
-  send(name, Object.assign(valuesFor(name), { TurzxBrightness: +e.target.value }));
+  const name = nameOf(e.target);
+  if (name != null) send(name, Object.assign(valuesFor(name), { TurzxBrightness: +e.target.value }));
 });
 document.addEventListener("pointerdown", e => { if (e.target.type === "range") editing = true; });
 document.addEventListener("pointerup", () => setTimeout(() => editing = false, 400));
