@@ -67,19 +67,20 @@ public static class SensorValidity
         temperatureC is { } t && t > 0 && t <= 115;
 
     /// <summary>
-    /// The smallest GPU memory total reported as the GPU's own memory (#230). Below it the "VRAM" is an integrated GPU's
-    /// carve-out from system RAM (typically 128 MB to 1 GB), which would read as a misleading figure.
+    /// The GPU memory total at or below which the "VRAM" is an integrated GPU's carve-out from system RAM (#230,
+    /// #235): typically 128 MB to 1 GB, and 2 GB is a common BIOS default for Ryzen 7000/9000 graphics. Shown as
+    /// the GPU's own memory it would read as a misleading figure.
     /// </summary>
     public const double MinDedicatedVramGb = 2.0;
 
     /// <summary>
-    /// GPU memory used/total in GB, cleaned for display (#230): both null when the total is under
+    /// GPU memory used/total in GB, cleaned for display (#230): both null when the total is at or under
     /// <see cref="MinDedicatedVramGb"/> or unreadable; the used figure null when it is negative or above the total.
     /// A missing total leaves the used figure as it is.
     /// </summary>
     public static (double? UsedGb, double? TotalGb) DedicatedVram(double? usedGb, double? totalGb)
     {
-        if (totalGb is { } total && (!double.IsFinite(total) || total < MinDedicatedVramGb))
+        if (totalGb is { } total && (!double.IsFinite(total) || total <= MinDedicatedVramGb))
         {
             return (null, null);
         }

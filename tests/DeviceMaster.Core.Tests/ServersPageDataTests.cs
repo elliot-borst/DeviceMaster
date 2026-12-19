@@ -164,7 +164,8 @@ public sealed class ServersPageDataTests : IDisposable
     public void Vram_AnApuCarveOutIsUnknown()
     {
         Assert.Null(IntegratedGpu.ParseVram((300L * 1024 * 1024).ToString(), (512L * 1024 * 1024).ToString()));
-        Assert.Equal((1.0, 2.0), IntegratedGpu.ParseVram(Gib.ToString(), (2 * Gib).ToString())); // a 2 GB card counts
+        Assert.Null(IntegratedGpu.ParseVram((22L * 1024 * 1024).ToString(), (2 * Gib).ToString())); // Ryzen 9000 graphics' 2 GB default (#235)
+        Assert.Equal((1.0, 4.0), IntegratedGpu.ParseVram(Gib.ToString(), (4 * Gib).ToString())); // a 4 GB card counts
     }
 
     [Fact]
