@@ -53,8 +53,12 @@ dotnet publish (Join-Path $PSScriptRoot 'src\DeviceMaster.Ui') -c Release -r win
     -p:PublishSingleFile=true -o (Join-Path $PSScriptRoot 'dist\ui')
 if ($LASTEXITCODE -ne 0) { throw 'publish failed' }
 
-# strip debug symbols from the payload
+# strip debug symbols (and the WebView2 package's IntelliSense files) from the payload
 Remove-Item (Join-Path $PSScriptRoot 'dist\ui\*.pdb') -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $PSScriptRoot 'dist\ui\Microsoft.Web.WebView2.*.xml') -ErrorAction SilentlyContinue
+
+# the Fleet page (#201) needs WebView2's native loader beside the exe (single-file publish can't bundle it)
+if (-not (Test-Path (Join-Path $PSScriptRoot 'dist\ui\WebView2Loader.dll'))) { throw 'publish left out WebView2Loader.dll' }
 
 if ($signTool) {
     $app = Join-Path $PSScriptRoot 'dist\ui\DeviceMaster.exe'

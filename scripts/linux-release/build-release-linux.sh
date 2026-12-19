@@ -75,7 +75,9 @@ fi
 # ---- Windows app (cross-compiled) ----
 "$DOTNET" publish src/DeviceMaster.Ui -c Release -r win-x64 --self-contained -p:PublishSingleFile=true \
   -p:EnableWindowsTargeting=true -p:SourceRevisionId="$COMMIT" -o dist/ui -nologo -v q
-rm -f dist/ui/*.pdb
+rm -f dist/ui/*.pdb dist/ui/Microsoft.Web.WebView2.*.xml
+# the Fleet page (#201) needs WebView2's native loader beside the exe (single-file publish can't bundle it)
+[ -f dist/ui/WebView2Loader.dll ] || { echo "publish left out WebView2Loader.dll" >&2; exit 1; }
 [ $SIGN = 1 ] && bash "$HERE/sign-pkcs11.sh" dist/ui/DeviceMaster.exe >/dev/null
 
 # ---- installer (Inno Setup under Wine; it signs the setup and uninstaller through sign.bat) ----

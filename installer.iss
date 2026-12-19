@@ -65,6 +65,8 @@ SignedUninstaller=yes
 #endif
 
 [Files]
+; the whole publish folder: DeviceMaster.exe plus the native DLLs single-file can't bundle, among them
+; WebView2Loader.dll for the Fleet page (#201; the Evergreen WebView2 runtime itself comes with Windows 11)
 Source: "dist\ui\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]

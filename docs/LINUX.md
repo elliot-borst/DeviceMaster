@@ -317,7 +317,7 @@ Each machine reports its operating system's pending updates to the fleet page (c
 restart pending, last update; for Unraid a newer OS release). The machine's dot turns amber and the line
 shows ⚠ when it falls behind: security updates waiting, a restart pending, a newer Unraid release, or
 updates waiting more than 14 days since the last update. The same line shows on the wall display (`/display`)
-and the Windows app's Servers page, with **Install OS updates** where the machine can install them itself (#193).
+and the Windows app's Fleet page (which embeds the hub's fleet page, #201), with **Install OS updates** where the machine can install them itself (#193).
 
 - **Linux hosts:** `scripts/update-helper/os-updates-status.sh <power dir>/os-updates.json` runs on the host
   as root every 6 h and the agent reads that file (its `ShutdownRequestDir`). Arch/CachyOS: `checkupdates`,
