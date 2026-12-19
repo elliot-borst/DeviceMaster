@@ -76,6 +76,7 @@ public sealed record FleetProfile : IJsonOnDeserialized
     public int RgbG { get; init; } = 130;
     public int RgbB { get; init; } = 255;
     public int RgbBrightness { get; init; } = 100;
+    [JsonConverter(typeof(RgbEffectJsonConverter))]
     public RgbEffect RgbEffect { get; init; } = RgbEffect.Static;
     public int RgbSpeed { get; init; } = RainbowEffect.DefaultSpeed;
 
@@ -235,6 +236,7 @@ public sealed record FleetOverride : IJsonOnDeserialized
     public int? RgbG { get; init; }
     public int? RgbB { get; init; }
     public int? RgbBrightness { get; init; }
+    [JsonConverter(typeof(RgbEffectJsonConverter))]
     public RgbEffect? RgbEffect { get; init; }
     public int? RgbSpeed { get; init; }
     public LcdMode? TurzxScreen { get; init; }

@@ -306,6 +306,18 @@ public sealed class DmDropdown : Border
 
     private string Current => _items.Count > 0 ? _items[SelectedIndex] : "";
 
+    /// <summary>Shows <paramref name="index"/> as the choice without raising <see cref="SelectionChanged"/> (settings changed elsewhere).</summary>
+    public void Select(int index)
+    {
+        index = Math.Clamp(index, 0, Math.Max(_items.Count - 1, 0));
+        if (index != SelectedIndex)
+        {
+            SelectedIndex = index;
+            _label.Text = Current;
+            RebuildList();
+        }
+    }
+
     private void RebuildList()
     {
         _list.Children.Clear();

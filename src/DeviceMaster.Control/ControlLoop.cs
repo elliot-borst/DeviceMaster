@@ -1178,10 +1178,10 @@ public sealed class ControlLoop : IDisposable
         var (r, g, b) = settings.RgbOff
             ? ((byte)0, (byte)0, (byte)0)
             : (Scale(settings.RgbR), Scale(settings.RgbG), Scale(settings.RgbB));
-        // rainbow = the chips' own hardware rainbow; animated = any moving effect (Rainbow or GTA 6),
-        // which every streamed family paints from here (#109)
+        // rainbow = the chips' own hardware rainbow; custom = an effect painted frame by frame (GTA 6,
+        // Christmas); animated = any moving effect, which every streamed family paints from here (#109, #214)
         var rainbow = settings.RainbowActive;
-        var gta6 = settings.Gta6Active;
+        var custom = settings.CustomEffectActive;
         var animated = settings.AnimatedActive;
         var effect = settings.RgbEffect;
         var key = animated ? $"{effect}:{settings.RgbSpeed}:{bright}" : $"{r},{g},{b}";
@@ -1235,7 +1235,7 @@ public sealed class ControlLoop : IDisposable
             }
         }
 
-        if (_aura is not null && (_appliedAuraRgb != key || gta6))
+        if (_aura is not null && (_appliedAuraRgb != key || custom))
         {
             try
             {
@@ -1243,7 +1243,7 @@ public sealed class ControlLoop : IDisposable
                 {
                     _aura.ApplyRainbow();
                 }
-                else if (gta6)
+                else if (custom)
                 {
                     // no custom effects in the controller: walk the palette, one colour per tick
                     var now = DeviceMaster.Core.Lighting.RainbowEffect.Now(effect, settings.RgbSpeed, bright);
@@ -1312,7 +1312,7 @@ public sealed class ControlLoop : IDisposable
                 if (animated)
                 {
                     var phase = DeviceMaster.Core.Lighting.RainbowEffect.PhaseAt(Environment.TickCount64, settings.RgbSpeed);
-                    _msi.ApplyFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(MsiRainbowLeds, phase, bright, effect));
+                    _msi.ApplyFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(MsiRainbowLeds, phase, bright, effect, DeviceMaster.Core.Lighting.RainbowEffect.SeedOf(Environment.MachineName + _msi.DevicePath)));
                 }
                 else
                 {
@@ -1336,14 +1336,14 @@ public sealed class ControlLoop : IDisposable
             }
         }
 
-        if ((_appliedChipRgb != key || gta6)
+        if ((_appliedChipRgb != key || custom)
             && Environment.TickCount64 >= _chipRgbRetryAt
             && (_ramRgb.Count > 0 || _gpuRgb.Any(g2 => g2.Ene is not null)))
         {
             try
             {
-                // GTA 6: the chips only know their own rainbow, so frames go out in direct mode, one
-                // per tick (like MSI and Aura), never saved to flash (#111). Each stick is a little
+                // GTA 6, Christmas: the chips only know their own rainbow, so frames go out in direct mode,
+                // one per tick (like MSI and Aura), never saved to flash (#111, #214). Each stick is a little
                 // further along the palette than the last, so the sticks flow rather than match.
                 var enter = _appliedChipRgb != key;
                 var phase = DeviceMaster.Core.Lighting.RainbowEffect.PhaseAt(Environment.TickCount64, settings.RgbSpeed);
@@ -1354,9 +1354,10 @@ public sealed class ControlLoop : IDisposable
                     {
                         ram.ApplyRainbow(settings.RgbSpeed, persist: false);
                     }
-                    else if (gta6)
+                    else if (custom)
                     {
-                        ram.ApplyDirectFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(ram.LedCount, phase + 0.06 * k, bright, effect), enter);
+                        ram.ApplyDirectFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(ram.LedCount, phase + 0.06 * k, bright, effect,
+                            DeviceMaster.Core.Lighting.RainbowEffect.SeedOf($"{Environment.MachineName}/ram/{ram.BusName}/{ram.Address:X2}")), enter);
                     }
                     else
                     {
@@ -1370,11 +1371,12 @@ public sealed class ControlLoop : IDisposable
                     {
                         gpu.Ene?.ApplyRainbow(settings.RgbSpeed, persist: false);
                     }
-                    else if (gta6)
+                    else if (custom)
                     {
                         if (gpu.Ene is { } ene)
                         {
-                            ene.ApplyDirectFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(ene.LedCount, phase, bright, effect), enter);
+                            ene.ApplyDirectFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(ene.LedCount, phase, bright, effect,
+                                DeviceMaster.Core.Lighting.RainbowEffect.SeedOf($"{Environment.MachineName}/gpu/{ene.BusName}/{ene.Address:X2}")), enter);
                         }
                     }
                     else
@@ -1386,7 +1388,7 @@ public sealed class ControlLoop : IDisposable
                 if (enter)
                 {
                     _log?.Invoke($"RGB applied on {_ramRgb.Count} RAM controller(s) + {_gpuRgb.Count(g2 => g2.Ene is not null)} GPU(s)"
-                        + (gta6 ? " (GTA 6 frames in direct mode)" : ""));
+                        + (custom ? $" ({DeviceMaster.Core.Lighting.RainbowEffect.DisplayName(effect)} frames in direct mode)" : ""));
                 }
 
                 _appliedChipRgb = key;
@@ -1436,9 +1438,9 @@ public sealed class ControlLoop : IDisposable
             {
                 try
                 {
-                    _aura?.Commit();
-                    if (!gta6) // GTA 6 frames are live only: never write moving colours to the chips' flash (#111)
+                    if (!custom) // GTA 6 / Christmas frames are live only: never write moving colours to flash (#111, #214)
                     {
+                        _aura?.Commit();
                         foreach (var ram in _ramRgb)
                         {
                             ram.Persist();

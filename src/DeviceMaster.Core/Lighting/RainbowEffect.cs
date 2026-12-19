@@ -8,11 +8,14 @@ public enum RgbEffect
 
     /// <summary>GTA 6: the GTA VI logo's stripes, sunset orange through pinks and purples to blue, flowing along the chain (#109).</summary>
     Gta6,
+
+    /// <summary>Christmas: deep red, gold, green and warm white flowing along the chain, with gentle warm-white sparkles (#214).</summary>
+    Christmas,
 }
 
 /// <summary>
-/// Pure effect maths shared by every LED family and both apps: a full hue wheel (Rainbow) or the
-/// GTA 6 palette (Gta6) spread along the LEDs, rotating over time. Streamed families (Corsair hubs)
+/// Pure effect maths shared by every LED family and both apps: a full hue wheel (Rainbow), the
+/// GTA 6 palette (Gta6) or the Christmas palette (Christmas) spread along the LEDs, rotating over time. Streamed families (Corsair hubs)
 /// ask for one frame at a time; families that store and loop an animation themselves (Lian Li
 /// SL V3) get a whole cycle.
 /// </summary>
@@ -50,6 +53,38 @@ public static class RainbowEffect
     ];
 
     /// <summary>
+    /// The Christmas bands in the order they flow round the loop (#214): deep red, gold, green, deep
+    /// red, warm white, green, then back to the first red. Each band holds its colour and only
+    /// crossfades into the next at its end, so the chain reads as festive bands rather than a muddy
+    /// blend. Like the GTA 6 stripes, the second channel of red and gold stays low (LEDs make a mid
+    /// value look brighter than it is) and blue stays near zero, so nothing reads cold or pastel.
+    /// </summary>
+    public static readonly (byte R, byte G, byte B)[] ChristmasPalette =
+    [
+        (200, 0, 4),    // deep red
+        (255, 120, 0),  // gold (LEDs show a mid green much brighter than a screen: this reads gold, not orange)
+        (0, 160, 24),   // evergreen
+        (200, 0, 4),    // deep red
+        (255, 170, 80), // warm white (clearly paler than the gold on an LED)
+        (0, 160, 24),   // evergreen
+    ];
+
+    /// <summary>The warm white an LED brightens toward while it sparkles over the Christmas bands.</summary>
+    public static readonly (byte R, byte G, byte B) ChristmasSparkle = (255, 210, 140);
+
+    /// <summary>Share of each Christmas band spent crossfading into the next one.</summary>
+    private const double ChristmasFade = 0.25;
+
+    /// <summary>Sparkle windows per loop: each LED gets this many chances to sparkle per trip round the loop.</summary>
+    public const int SparkleWindows = 3;
+
+    /// <summary>Chance that an LED sparkles in one window: a few LEDs at a time, never the whole chain.</summary>
+    public const double SparkleDensity = 0.08;
+
+    /// <summary>How far toward <see cref="ChristmasSparkle"/> an LED goes at the peak of its sparkle.</summary>
+    public const double SparkleMix = 0.8;
+
+    /// <summary>
     /// How much of the effect's loop one chain shows at once. Rainbow's wheel is a circle, so a whole
     /// turn fits along the chain. GTA 6 goes orange → blue and back, so a whole loop along the chain
     /// would mirror itself (the 2nd fan matching the 2nd-last, #111): the chain shows half the loop,
@@ -57,9 +92,38 @@ public static class RainbowEffect
     /// </summary>
     public static double ChainSpread(RgbEffect effect) => effect == RgbEffect.Gta6 ? 0.5 : 1.0;
 
-    /// <summary>The colour at <paramref name="position"/> 0–1 round the effect's loop.</summary>
+    /// <summary>
+    /// True for the effects no LED controller has built in (GTA 6, Christmas): every family paints
+    /// them frame by frame from here, and they are never saved to a device's flash (#111, #214).
+    /// </summary>
+    public static bool IsCustom(RgbEffect effect) => effect is RgbEffect.Gta6 or RgbEffect.Christmas;
+
+    /// <summary>A short display name: "Colour", "Rainbow", "GTA 6", "Christmas".</summary>
+    public static string DisplayName(RgbEffect effect) => effect switch
+    {
+        RgbEffect.Static => "Colour",
+        RgbEffect.Gta6 => "GTA 6",
+        _ => effect.ToString(),
+    };
+
+    /// <summary>
+    /// Every effect as the web pages' effect dropdowns list it, in enum order (so an index is the
+    /// effect's number): [["Static","Colour"],["Rainbow","Rainbow"],["Gta6","GTA 6"],…] (#214).
+    /// </summary>
+    public static string EffectsJsArray() =>
+        "[" + string.Join(",", Enum.GetValues<RgbEffect>().Select(e => $"[\"{e}\",\"{DisplayName(e)}\"]")) + "]";
+
+    /// <summary>Placeholder the web pages carry where the effect list goes; filled by <see cref="ColorPalette.Inject"/>.</summary>
+    public const string EffectsPlaceholder = "/*EFFECTS*/[]";
+
+    /// <summary>The colour at <paramref name="position"/> 0–1 round the effect's loop (no sparkles).</summary>
     public static (byte R, byte G, byte B) ColorAt(RgbEffect effect, double position)
     {
+        if (effect == RgbEffect.Christmas)
+        {
+            return ChristmasBandAt(position);
+        }
+
         if (effect != RgbEffect.Gta6)
         {
             return HueToRgb(position);
@@ -81,15 +145,19 @@ public static class RainbowEffect
     /// </summary>
     public static byte[] Frame(int ledCount, double phase, int brightness) => Frame(ledCount, phase, brightness, RgbEffect.Rainbow);
 
-    /// <summary>One frame of <paramref name="effect"/> (Rainbow or Gta6); see <see cref="Frame(int, double, int)"/>.</summary>
-    public static byte[] Frame(int ledCount, double phase, int brightness, RgbEffect effect)
+    /// <summary>
+    /// One frame of <paramref name="effect"/> (Rainbow, Gta6 or Christmas); see <see cref="Frame(int, double, int)"/>.
+    /// Christmas LEDs also sparkle, placed by <paramref name="seed"/> (the same seed and phase give the same frame).
+    /// </summary>
+    public static byte[] Frame(int ledCount, double phase, int brightness, RgbEffect effect, int seed = 0)
     {
         var rgb = new byte[Math.Max(ledCount, 0) * 3];
         var scale = Math.Clamp(brightness, 0, 100) / 100.0;
         var spread = ChainSpread(effect);
         for (var i = 0; i < ledCount; i++)
         {
-            var (r, g, b) = ColorAt(effect, Fraction(phase + spread * i / ledCount));
+            var position = Fraction(phase + spread * i / ledCount);
+            var (r, g, b) = effect == RgbEffect.Christmas ? ChristmasAt(position, i, phase, seed) : ColorAt(effect, position);
             rgb[i * 3] = (byte)Math.Round(r * scale);
             rgb[i * 3 + 1] = (byte)Math.Round(g * scale);
             rgb[i * 3 + 2] = (byte)Math.Round(b * scale);
@@ -99,12 +167,12 @@ public static class RainbowEffect
     }
 
     /// <summary>A whole loop of <paramref name="frames"/> frames, back to back (for devices that play it themselves).</summary>
-    public static byte[] Cycle(int ledCount, int frames, int brightness, RgbEffect effect = RgbEffect.Rainbow)
+    public static byte[] Cycle(int ledCount, int frames, int brightness, RgbEffect effect = RgbEffect.Rainbow, int seed = 0)
     {
         var all = new byte[ledCount * 3 * frames];
         for (var f = 0; f < frames; f++)
         {
-            Frame(ledCount, (double)f / frames, brightness, effect).CopyTo(all, f * ledCount * 3);
+            Frame(ledCount, (double)f / frames, brightness, effect, seed).CopyTo(all, f * ledCount * 3);
         }
 
         return all;
@@ -114,12 +182,110 @@ public static class RainbowEffect
     public static double PhaseAt(long milliseconds, int speed) =>
         Fraction(milliseconds / 1000.0 / CycleSeconds(speed));
 
-    /// <summary>The colour a single-LED device shows right now (VKB head, Aura zones), brightness applied.</summary>
+    /// <summary>
+    /// The colour a single-LED device shows right now (VKB head, Aura zones), brightness applied. It
+    /// walks the effect's colours without sparkles: a sparkle there would flash the whole device.
+    /// </summary>
     public static (byte R, byte G, byte B) Now(RgbEffect effect, int speed, int brightness)
     {
-        var frame = Frame(1, PhaseAt(Environment.TickCount64, speed), brightness, effect);
-        return (frame[0], frame[1], frame[2]);
+        var (r, g, b) = ColorAt(effect, PhaseAt(Environment.TickCount64, speed));
+        var scale = Math.Clamp(brightness, 0, 100) / 100.0;
+        return ((byte)Math.Round(r * scale), (byte)Math.Round(g * scale), (byte)Math.Round(b * scale));
     }
+
+    /// <summary>
+    /// The Christmas colour of LED <paramref name="led"/> at <paramref name="position"/> round the loop,
+    /// with its sparkle at <paramref name="phase"/> mixed in (see <see cref="Sparkle"/>). Pure: the
+    /// same arguments always give the same colour.
+    /// </summary>
+    public static (byte R, byte G, byte B) ChristmasAt(double position, int led, double phase, int seed = 0)
+    {
+        var band = ChristmasBandAt(position);
+        var s = Sparkle(led, phase, seed);
+        if (s <= 0)
+        {
+            return band;
+        }
+
+        var w = ChristmasSparkle;
+        byte Mix(byte from, byte to) => (byte)Math.Round(from + (to - from) * s);
+        return (Mix(band.R, w.R), Mix(band.G, w.G), Mix(band.B, w.B));
+    }
+
+    /// <summary>
+    /// How much LED <paramref name="led"/> sparkles (0 none … <see cref="SparkleMix"/>) at <paramref name="phase"/>.
+    /// Each LED has <see cref="SparkleWindows"/> windows per loop, offset by a hash of its index so
+    /// the sparkles never peak together; in each window it sparkles with chance
+    /// <see cref="SparkleDensity"/>, swelling and fading on a smooth sin⁴ curve (no strobing). The
+    /// windows repeat every loop, so a stored cycle (Lian Li) loops seamlessly.
+    /// </summary>
+    public static double Sparkle(int led, double phase, int seed = 0)
+    {
+        var local = Fraction(phase) * SparkleWindows + Unit(Hash(led, -1, seed));
+        var window = (int)Math.Floor(local) % SparkleWindows;
+        if (Unit(Hash(led, window, seed)) >= SparkleDensity)
+        {
+            return 0;
+        }
+
+        var swell = Math.Sin(Math.PI * Fraction(local));
+        return SparkleMix * swell * swell * swell * swell;
+    }
+
+    private static (byte R, byte G, byte B) ChristmasBandAt(double position)
+    {
+        var n = ChristmasPalette.Length;
+        var along = Fraction(position) * n;
+        var index = Math.Min((int)Math.Floor(along), n - 1);
+        var f = along - index;
+        var a = ChristmasPalette[index];
+        if (f <= 1 - ChristmasFade)
+        {
+            return a; // the band holds its colour
+        }
+
+        var b = ChristmasPalette[(index + 1) % n];
+        var t = (f - (1 - ChristmasFade)) / ChristmasFade;
+        t = t * t * (3 - 2 * t); // smoothstep: eases into and out of the crossfade
+        byte Mix(byte from, byte to) => (byte)Math.Round(from + (to - from) * t);
+        return (Mix(a.R, b.R), Mix(a.G, b.G), Mix(a.B, b.B));
+    }
+
+    /// <summary>
+    /// A sparkle seed for one device, from something that names it (a hub serial, a MAC, a device path
+    /// with the machine name): every device sparkles in its own places instead of all of them in step,
+    /// on this machine and across the fleet. FNV-1a, so it is the same on every run and every machine.
+    /// </summary>
+    public static int SeedOf(string id)
+    {
+        unchecked
+        {
+            var h = 2166136261u;
+            foreach (var c in id)
+            {
+                h = (h ^ c) * 16777619u;
+            }
+
+            return (int)h;
+        }
+    }
+
+    /// <summary>A well-mixed 32-bit hash of an LED, a window and a seed (pure integer maths, the same on every machine).</summary>
+    private static uint Hash(int led, int window, int seed)
+    {
+        unchecked
+        {
+            var h = (uint)seed * 0x9E3779B9u ^ (uint)led * 0x85EBCA6Bu ^ (uint)window * 0xC2B2AE35u;
+            h ^= h >> 16;
+            h *= 0x7FEB352Du;
+            h ^= h >> 15;
+            h *= 0x846CA68Bu;
+            h ^= h >> 16;
+            return h;
+        }
+    }
+
+    private static double Unit(uint h) => h / 4294967296.0;
 
     /// <summary>Fully saturated, full-value hue (0–1) to 8-bit RGB.</summary>
     public static (byte R, byte G, byte B) HueToRgb(double hue)

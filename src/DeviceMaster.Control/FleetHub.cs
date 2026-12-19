@@ -759,7 +759,9 @@ public sealed class FleetHub : IDisposable
             if (IsActive() && _store?.State is { Managed.Count: > 0 } state && profile is not null)
             {
                 state = AdoptLocalChanges(agent.Name, state, profile);
-                var desired = state.DesiredFor(agent.Name, profile);
+                // an effect newer than the machine's release goes out as its fallback (#214): the push
+                // still lands, and the comparison below against the real fleet look shows "differs"
+                var desired = RgbEffectSupport.ForVersion(state.DesiredFor(agent.Name, profile), status?.Version);
                 var key = state.ManagedKey(desired);
                 bool due;
                 lock (_gate)

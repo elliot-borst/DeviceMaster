@@ -605,7 +605,7 @@ public sealed class MainWindow : Window
     private UIElement BuildLightingPage()
     {
         var page = new StackPanel { MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left };
-        page.Children.Add(PageTitle("Lighting", "static color or rainbow across every LED"));
+        page.Children.Add(PageTitle("Lighting", "a static colour or an effect across every LED"));
         page.Children.Add(BuildRgbCard());
         return page;
     }
@@ -1087,7 +1087,7 @@ public sealed class MainWindow : Window
 
     private Border BuildRgbCard()
     {
-        var card = Theme.CardShell("◈", "Lighting Control", "static color or rainbow · every LED in the system", out var body, out var head);
+        var card = Theme.CardShell("◈", "Lighting Control", "a static colour or an effect · every LED in the system", out var body, out var head);
 
         var toggle = Theme.Toggle(_controlSettings.RgbEnabled, on =>
         {
@@ -1100,13 +1100,30 @@ public sealed class MainWindow : Window
 
         var effectRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
         effectRow.Children.Add(Theme.SmallLabel("Effect"));
-        effectRow.Children.Add(_effectChips);
+        // a dropdown, not chips: the effect list keeps growing (#214)
+        _effectDrop = new DmDropdown(Enum.GetValues<RgbEffect>().Select(RainbowEffect.DisplayName), (int)_controlSettings.RgbEffect, 170)
+        {
+            CornerRadius = new CornerRadius(10), // rounded rectangles, like the web pages (#209)
+        };
+        _effectDrop.SelectionChanged += i =>
+        {
+            _controlSettings.RgbEffect = (RgbEffect)i;
+            if (i != 0)
+            {
+                _controlSettings.RgbOff = false; // "lights out" and an effect are opposites
+            }
+
+            RefreshRgbEffectUi();
+            RebuildSwatches();
+            OnControlSettingChanged();
+        };
+        effectRow.Children.Add(_effectDrop);
         body.Children.Add(effectRow);
 
         RebuildSwatches();
         body.Children.Add(_swatchPanel);
 
-        // rainbow speed 1–5, shown only while Rainbow is picked
+        // effect speed 1–5, shown only while a moving effect is picked
         _rgbSpeedSlider = new DmSlider(RainbowEffect.MinSpeed, RainbowEffect.MaxSpeed, _controlSettings.RgbSpeed, 300, step: 1);
         var speedLabel = new TextBlock { FontSize = 13, Foreground = Theme.Accent2, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), MinWidth = 60 };
         void ShowSpeed() => speedLabel.Text = SpeedName(_controlSettings.RgbSpeed);
@@ -1140,7 +1157,7 @@ public sealed class MainWindow : Window
         return card;
     }
 
-    private readonly StackPanel _effectChips = new() { Orientation = Orientation.Horizontal };
+    private DmDropdown _effectDrop = null!;
     private DmSlider _rgbSpeedSlider = null!;
     private Border _rgbSpeedRow = null!;
 
@@ -1153,22 +1170,11 @@ public sealed class MainWindow : Window
         _ => "Fastest",
     };
 
-    /// <summary>Static shows the colour swatches; Rainbow and GTA 6 dim them and show the speed (the web page does the same).</summary>
+    /// <summary>Static shows the colour swatches; a moving effect dims them and shows the speed (the web page does the same).</summary>
     private void RefreshRgbEffectUi()
     {
         var rainbow = _controlSettings.RgbEffect != RgbEffect.Static; // any moving effect
-        FillChips(_effectChips, ["Static", "Rainbow", "GTA 6"], (int)_controlSettings.RgbEffect, i =>
-        {
-            _controlSettings.RgbEffect = (RgbEffect)i;
-            if (i != 0)
-            {
-                _controlSettings.RgbOff = false; // "lights out" and an effect are opposites
-            }
-
-            RefreshRgbEffectUi();
-            RebuildSwatches();
-            OnControlSettingChanged();
-        });
+        _effectDrop.Select((int)_controlSettings.RgbEffect);
         _rgbSpeedRow.Visibility = rainbow ? Visibility.Visible : Visibility.Collapsed;
         _swatchPanel.Opacity = rainbow ? 0.45 : 1.0;
     }
@@ -1232,6 +1238,11 @@ public sealed class MainWindow : Window
         {
             _rgbStatus.Text = $"GTA 6 ({SpeedName(_controlSettings.RgbSpeed).ToLowerInvariant()}): the GTA VI logo's stripes, orange to blue, on Corsair, "
                 + "Lian Li, motherboard ARGB, RAM and GPU LEDs.";
+        }
+        else if (_controlSettings.RgbEffect == RgbEffect.Christmas)
+        {
+            _rgbStatus.Text = $"Christmas ({SpeedName(_controlSettings.RgbSpeed).ToLowerInvariant()}): red, gold, green and warm white with gentle sparkles, "
+                + "on Corsair, Lian Li, motherboard ARGB, RAM and GPU LEDs.";
         }
         else
         {

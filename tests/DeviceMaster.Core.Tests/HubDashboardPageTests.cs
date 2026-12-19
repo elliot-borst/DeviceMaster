@@ -17,8 +17,7 @@ public class HubDashboardPageTests
         Assert.Contains("onclick=\"toggleBlackout()\">Blackout</button>", Page);
         Assert.Contains("setLights({Blackout: !blackoutOn()})", Page);
         Assert.DoesNotContain("setLights({RgbOff:true})", Page);
-        Assert.Contains(">Rainbow</button>", Page);
-        Assert.Contains(">GTA 6</button>", Page);
+        Assert.Contains("effectSelect(\"chip effsel\"", Page); // the effects are one dropdown now (#214)
     }
 
     [Fact]

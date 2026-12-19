@@ -65,6 +65,17 @@ public sealed class CurveSourceJsonConverter() : LenientEnumConverter<CurveSourc
     public static bool TryParse(JsonElement element, out CurveSource source) => TryParse(element, CurveSource.Hottest, out source);
 }
 
+/// <summary>
+/// An effect this build doesn't know (one added by a newer hub, like Christmas was in #214) reads as
+/// <see cref="DeviceMaster.Core.Lighting.RgbEffect.Static"/> instead of failing the whole document.
+/// </summary>
+public sealed class RgbEffectJsonConverter() : LenientEnumConverter<DeviceMaster.Core.Lighting.RgbEffect>(DeviceMaster.Core.Lighting.RgbEffect.Static)
+{
+    /// <summary>A current effect by number or name ("Christmas", any case); false for anything else.</summary>
+    public static bool TryParse(JsonElement element, out DeviceMaster.Core.Lighting.RgbEffect effect) =>
+        TryParse(element, DeviceMaster.Core.Lighting.RgbEffect.Static, out effect);
+}
+
 /// <summary>A removed metric (coolant, pump rpm/duty) reads as <see cref="LcdMetric.CpuTemp"/>.</summary>
 public sealed class LcdMetricJsonConverter() : LenientEnumConverter<LcdMetric>(LcdMetric.CpuTemp);
 

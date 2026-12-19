@@ -223,7 +223,8 @@ public sealed class ControlSettings : IJsonOnDeserialized
     /// <summary>Static-color brightness 0–100; scales the RGB value sent to every LED (100 = the chosen color as-is).</summary>
     public int RgbBrightness { get; set; } = 100;
 
-    /// <summary>Static colour, a rainbow or the GTA 6 effect cycling along every LED chain (Blackout/Off still paints black).</summary>
+    /// <summary>Static colour, or an effect (Rainbow, GTA 6, Christmas) cycling along every LED chain (Blackout/Off still paints black).</summary>
+    [JsonConverter(typeof(RgbEffectJsonConverter))]
     public RgbEffect RgbEffect { get; set; } = RgbEffect.Static;
 
     /// <summary>Effect speed 1 (slow) … 5 (fast); see <see cref="RainbowEffect.CycleSeconds"/>.</summary>
@@ -233,13 +234,24 @@ public sealed class ControlSettings : IJsonOnDeserialized
     [JsonIgnore]
     public bool RainbowActive => RgbEnabled && !RgbOff && RgbEffect == RgbEffect.Rainbow;
 
-    /// <summary>True when the LEDs should show the GTA 6 effect right now (#109).</summary>
+    /// <summary>
+    /// True when the LEDs should show an effect no controller has built in (GTA 6 #109, Christmas #214)
+    /// right now: every family paints it frame by frame (ENE chips in direct mode), never saved to flash.
+    /// </summary>
     [JsonIgnore]
-    public bool Gta6Active => RgbEnabled && !RgbOff && RgbEffect == RgbEffect.Gta6;
+    public bool CustomEffectActive => RgbEnabled && !RgbOff && RainbowEffect.IsCustom(RgbEffect);
 
-    /// <summary>True for any moving effect (Rainbow or GTA 6): streamed families animate it from here.</summary>
+    /// <summary>
+    /// Whether a settled colour of <paramref name="key"/> may now be saved to a volatile chip's flash
+    /// (ENE RAM/GPU): applied, not saved yet, and never while a custom effect streams frames, since
+    /// one of its moving frames would become the chip's power-on colour (#111, #214).
+    /// </summary>
+    public bool MaySaveRgbToFlash(string? applied, string? persisted, string key) =>
+        !CustomEffectActive && applied == key && persisted != key;
+
+    /// <summary>True for any moving effect (Rainbow, GTA 6, Christmas): streamed families animate it from here.</summary>
     [JsonIgnore]
-    public bool AnimatedActive => RainbowActive || Gta6Active;
+    public bool AnimatedActive => RainbowActive || CustomEffectActive;
 
     // ---- Turzx 8.8" serial screen ----
 
