@@ -32,7 +32,7 @@ html,body { min-height:100%; }
 body { background:var(--bg); color:var(--text); font:14px/1.4 "Segoe UI",system-ui,sans-serif; -webkit-tap-highlight-color:transparent;
   padding:max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); }
 header { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
-.back { display:inline-flex; align-items:center; min-height:44px; padding:0 14px 0 10px; border-radius:99px; border:1px solid var(--line2);
+.back { display:inline-flex; align-items:center; min-height:44px; padding:0 14px 0 10px; border-radius:10px; border:1px solid var(--line2);
   background:var(--inset); color:var(--dim); text-decoration:none; font-size:13.5px; }
 .back:hover { color:var(--text); }
 h1 { font-size:21px; font-weight:700; }
@@ -43,7 +43,7 @@ header .sub { margin-left:auto; font-size:12px; color:var(--faint); text-align:r
 .row { display:flex; align-items:center; gap:10px; }
 .seg { display:flex; gap:6px; flex:none; }
 .seg button { min-height:44px; min-width:44px; padding:0 14px; background:var(--inset); border:1px solid var(--line2); color:var(--dim);
-  font:13px "Segoe UI",sans-serif; border-radius:99px; cursor:pointer; }
+  font:13px "Segoe UI",sans-serif; border-radius:10px; cursor:pointer; }
 .seg button.on { background:var(--grad); border-color:transparent; color:#fff; font-weight:600; }
 .seg button:disabled { opacity:.5; cursor:default; }
 .ctl { display:flex; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap; }
