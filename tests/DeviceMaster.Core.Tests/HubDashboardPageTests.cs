@@ -33,7 +33,7 @@ public class HubDashboardPageTests
     [InlineData("go('cooling')")]
     [InlineData("go('lighting')")]
     [InlineData("location.href = '/screens'")] // the fleet Screens page (#202)
-    [InlineData("const screensLink = name => \"/screens#\" + encodeURIComponent(name);")] // a drill-down links to its row there
+    [InlineData("const screensLink = name => \"/screens\" + kioskQ + \"#\" + encodeURIComponent(name);")] // a drill-down links to its row there
     [InlineData("go('status')")]
     [InlineData("go('dash')")] // the back button on every page behind the dashboard
     [InlineData("go(\"m\", ${J(m.Name)})")] // a tile opens that machine's drill-down
@@ -45,7 +45,7 @@ public class HubDashboardPageTests
     [InlineData("/api/fleet/machines/${encodeURIComponent(name)}/update")]
     [InlineData("/api/fleet/machines/${encodeURIComponent(name)}/os-update")]
     [InlineData("/api/fleet/settings/lighting")]
-    [InlineData("href=\"/m/${esc(encodeURIComponent(m.Name))}/\"")] // the full agent page, one tap further
+    [InlineData("href=\"/m/${esc(encodeURIComponent(m.Name))}/${kioskQ}\"")] // the full agent page, one tap further
     public void TheKeyControlsAreThere(string control) => Assert.Contains(control, Page);
 
     [Fact]
@@ -67,6 +67,32 @@ public class HubDashboardPageTests
         Assert.DoesNotContain("onclick='", Page);
         Assert.DoesNotMatch(new Regex(@"\$\{(m|d|x|full|s)\.(Name|Platform|Health|Error|OsSummary|Family|PushError|SyncError|MachineName|Source|Mode|Url|Current|TimeLeft|m)\}"), Page);
         Assert.Contains("<span class=\"nm\">${esc(m.Name)}</span>", Page);
+    }
+
+    [Fact]
+    public void TheWallDisplayStaysInKioskModeAcrossPages()
+    {
+        // links out of the kiosk view carry ?kiosk=1; the pages they open come back to /display, by hand or after 2 idle minutes
+        Assert.Contains("location.href = '/screens' + kioskQ", Page);
+        Assert.Contains("href=\"/m/${esc(encodeURIComponent(m.Name))}/${kioskQ}\"", Page);
+        Assert.Contains("home = kiosk ? \"/display\" : \"/\"", HubScreensPage.Html);
+        Assert.Contains("location.href = home; }, 5000)", HubScreensPage.Html);
+        Assert.Contains("<a href=\"${home}#m/${encodeURIComponent(m.Name)}\">", HubScreensPage.Html); // #m/, never a bare #name
+        Assert.Contains("getElementById(\"fleetBack\").href = \"/display\"", AgentDashboardPage.Html);
+    }
+
+    [Fact]
+    public void AFailedReadOrABadHashNeverBlanksThePage()
+    {
+        Assert.Contains("getJson(\"/api/fleet/settings\").catch(() => settings)", Page);
+        Assert.Contains("} catch { return { kind:\"dash\" }; }", Page);
+    }
+
+    [Fact]
+    public void TheTopBarAsksBeforeTakingOverEachServersLighting()
+    {
+        Assert.Contains("if (fleetManaged()) return sendFleetLights(patch);", Page);
+        Assert.Contains("This sets every server's lighting to the fleet's", Page);
     }
 
     [Fact]

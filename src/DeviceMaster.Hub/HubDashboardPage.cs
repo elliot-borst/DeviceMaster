@@ -95,7 +95,7 @@ body.kiosk .when { display:flex; }
 .sub .bad { color:#fca5a5; font-weight:600; }
 .mx { grid-area:mx; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(4px,2cqmin,16px); align-self:center; }
 .k { font-size:clamp(10px,3.6cqmin,20px); font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); }
-.v { font-size:clamp(20px,20cqmin,120px); font-weight:700; line-height:1.05; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.v { font-size:clamp(20px,min(20cqmin,13cqw),120px); font-weight:700; line-height:1.05; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .v small { font-size:.45em; color:var(--dim); } .v.warn { color:var(--warn); } .v.bad { color:var(--bad); }
 .l { font-size:clamp(10px,3.8cqmin,22px); color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
 .ft { grid-area:ft; display:flex; gap:6px; min-width:0; align-items:center; }
@@ -107,13 +107,14 @@ body.kiosk .when { display:flex; }
   .in { grid-template-columns:minmax(0,.95fr) minmax(0,1.2fr); grid-template-rows:auto minmax(0,1fr) auto; grid-template-areas:"hd hd" "sub mx" "ft mx"; }
   .nm { font-size:clamp(16px,13cqh,36px); }
   .sub { font-size:clamp(11px,8cqh,18px); }
-  .v { font-size:clamp(18px,min(22cqh,8.5cqw),72px); } .k, .l { font-size:clamp(10px,min(8cqh,3.4cqw),16px); }
+  .v { font-size:clamp(18px,min(22cqh,7.6cqw),72px); } .k, .l { font-size:clamp(10px,min(8cqh,3.4cqw),16px); }
   .ft .chip { font-size:clamp(12px,8cqh,16px); }
 }
 @container tile (max-height:125px) { .sub { display:none; } }
 @container tile (max-height:200px) and (max-aspect-ratio: 2/1) { .sub, .l { display:none; } .v { font-size:clamp(18px,min(17cqh,12cqw),40px); } }
 @container tile (max-height:125px) and (min-aspect-ratio: 2/1) { .in { grid-template-rows:auto minmax(0,1fr); grid-template-areas:"hd mx" "ft mx"; } }
-@container tile (max-width:300px) { .ft .os .t { display:none; } }
+.ft .c { display:none; }
+@container tile (max-width:480px) { .ft .t { display:none; } .ft .c { display:inline; } .ft .chip { padding:0 .65em; } }
 /* ---- the pages behind the buttons: these may scroll ---- */
 #page { padding:max(var(--pad), env(safe-area-inset-top)) max(var(--pad), env(safe-area-inset-right)) 40px max(var(--pad), env(safe-area-inset-left)); max-width:1400px; margin:0 auto; font-size:14px; }
 .phead { display:flex; align-items:center; gap:14px; margin-bottom:14px; flex-wrap:wrap; }
@@ -180,7 +181,7 @@ h2 { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:upper
     <nav class="nav">
       <button class="navb" onclick="go('cooling')">Cooling</button>
       <button class="navb" onclick="go('lighting')">Lighting</button>
-      <button class="navb" onclick="location.href = '/screens'">Screens</button>
+      <button class="navb" onclick="location.href = '/screens' + kioskQ">Screens</button>
     </nav>
     <span class="when"><span class="date" id="date"></span><span class="clock" id="clock"></span></span>
   </header>
@@ -201,18 +202,21 @@ const deg = v => v == null ? "—" : Math.round(v) + "°";
 const pctLoad = v => v == null ? "load —" : Math.round(v) + "% load";
 const ago = s => s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s/60)} min ago` : `${Math.round(s/3600)} h ago`;
 const kiosk = location.pathname.startsWith("/display") || new URLSearchParams(location.search).has("kiosk");
+const kioskQ = kiosk ? "?kiosk=1" : ""; // pages the wall display opens keep its kiosk look and come back to /display
 function up(s){ if (s == null) return "—"; const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; }
 function bytes(b){ const u = ["B","KB","MB","GB","TB","PB"]; let i = 0; while (b >= 1024 && i < u.length-1) { b /= 1024; i++; } return (b >= 100 ? b.toFixed(0) : b.toFixed(1)) + " " + u[i]; }
 let machines = [], settings = null, selfheal = {}, displays = [], fleetBlackout = null, sab = null, detail = null, loaded = false;
-const busy = {};
+const busy = {}, busyTimers = {};
 
 /* ---------------- routing: the dashboard, or a page behind it ---------------- */
 function parse(h){
   h = (h || "").replace(/^#\/?/, "");
-  if (h.startsWith("m/")) return { kind:"m", name: decodeURIComponent(h.slice(2)) };
-  if (["cooling","lighting","status"].includes(h)) return { kind:h };
-  if (h === "screens") { location.replace("/screens"); return { kind:"dash" }; }
-  return h ? { kind:"m", name: decodeURIComponent(h) } : { kind:"dash" }; // "/#name": the old fleet page's links (the Screens page uses them)
+  try {
+    if (h.startsWith("m/")) return { kind:"m", name: decodeURIComponent(h.slice(2)) };
+    if (["cooling","lighting","status"].includes(h)) return { kind:h };
+    if (h === "screens") { location.replace("/screens" + kioskQ); return { kind:"dash" }; }
+    return h ? { kind:"m", name: decodeURIComponent(h) } : { kind:"dash" }; // "/#name": old bookmarks of the fleet page
+  } catch { return { kind:"dash" }; } // a malformed hash shows the dashboard, never a blank page
 }
 let view = parse(location.hash);
 function go(kind, name){ location.hash = kind === "dash" ? "" : kind === "m" ? "m/" + encodeURIComponent(name) : kind; }
@@ -273,7 +277,8 @@ async function power(name, action){
     toast(r.ok ? `${name}: ${b.how || a.done}` : `${name}: ${b.error || "failed (" + r.status + ")"}`);
     if (!r.ok) delete busy[name];
   } catch { delete busy[name]; toast(`${name}: hub not answering`); }
-  setTimeout(() => delete busy[name], 120000); // the tile shows the real state again within 2 min
+  clearTimeout(busyTimers[name]);
+  busyTimers[name] = setTimeout(() => delete busy[name], 120000); // the tile shows the real state again within 2 min
   refresh();
 }
 function updateNow(name){
@@ -308,7 +313,15 @@ const hexOf = L => hex2(L.RgbR) + hex2(L.RgbG) + hex2(L.RgbB);
 const fleetManaged = () => !!(settings && settings.state && (settings.state.Managed || []).includes("Lighting"));
 function fleetLight(){ return settings && settings.state ? settings.state.Profile : null; }
 let swOpen = false, briBusy = false;
-async function setLights(patch){
+function setLights(patch){
+  if (fleetManaged()) return sendFleetLights(patch);
+  swOpen = false; lightsBar();
+  modal(patch.Blackout ? "Blackout every server?" : "Set every server's lighting?",
+    "Each server keeps its own lighting now. This sets every server's lighting to the fleet's"
+      + (patch.Blackout ? ": Blackout turns every server's lights and screens dark." : ".") + " Continue?",
+    [[patch.Blackout ? "Blackout" : "Continue", "go", () => sendFleetLights(patch)]]);
+}
+async function sendFleetLights(patch){
   const p = fleetLight(), cur = p ? { RgbEnabled:p.RgbEnabled, RgbOff:p.RgbOff, RgbEffect:p.RgbEffect, RgbR:p.RgbR, RgbG:p.RgbG, RgbB:p.RgbB, RgbBrightness:p.RgbBrightness, RgbSpeed:p.RgbSpeed, Blackout:p.Blackout } : {};
   const body = Object.assign({ RgbEnabled:true, RgbOff:false, RgbEffect:"Static", RgbR:128, RgbG:0, RgbB:255, RgbBrightness:100, RgbSpeed:3, Blackout:false }, cur, patch, { managed:true });
   swOpen = false;
@@ -332,7 +345,8 @@ function lightsBar(){
     <button class="chip${gta6 ? " on" : ""}" ${on(`setLights({RgbEffect:"Gta6",RgbOff:false,Blackout:false})`)}>GTA 6</button>
     <button class="chip${blackout ? " on" : ""}" aria-pressed="${blackout}" onclick="toggleBlackout()">Blackout</button>
     <span class="bri" title="Brightness">☀<input type="range" min="0" max="100" step="5" value="${+bri}"
-      onpointerdown="briBusy = true" oninput="this.nextElementSibling.textContent = this.value + '%'"
+      onpointerdown="briBusy = true" onpointerup="briBusy = false" onpointercancel="briBusy = false" onblur="briBusy = false"
+      oninput="this.nextElementSibling.textContent = this.value + '%'"
       onchange="briBusy = false; setLights({RgbBrightness:+this.value})"><b>${+bri}%</b></span>`;
 }
 document.addEventListener("click", e => { if (swOpen && !(e.target.closest && e.target.closest(".swwrap"))) { swOpen = false; lightsBar(); } });
@@ -361,13 +375,14 @@ function verBtn(m, newest){
   if (!m.Online) return `<span class="chip dim" title="DeviceMaster version">v${v}</span>`;
   if (busy[m.Name + ":dm"]) return `<span class="chip dim">Updating…</span>`;
   return `<button class="chip${behind ? " warn" : ""}" title="DeviceMaster v${v}${behind ? `; v${newest} runs elsewhere in the fleet` : ""}. Tap to update."
-    ${on(`event.stopPropagation(); updateNow(${J(m.Name)})`)}>${behind ? `⇪ v${v} → v${newest}` : `v${v} ⇪`}</button>`;
+    ${on(`event.stopPropagation(); updateNow(${J(m.Name)})`)}>${behind ? `⇪ v${v}<span class="t"> → v${newest}</span>` : `v${v} ⇪`}</button>`;
 }
 function osBtn(m){
   if (!m.Online || !m.OsSummary) return "";
   if (busy[m.Name + ":os"]) return `<span class="chip dim os">Starting…</span>`;
   const first = String(m.OsSummary).split(" · ")[0], cls = m.OsBehind ? " warn" : "";
-  const label = `<span>${m.OsCanInstall ? "⇪" : m.OsBehind ? "⚠" : "✓"} OS</span><span class="t">${esc(first)}</span>`;
+  const n = /^\d+/.exec(first); // "23 updates (2 security)": a narrow tile shows "OS 23"
+  const label = `<span>${m.OsCanInstall ? "⇪" : m.OsBehind ? "⚠" : "✓"} OS${n ? `<span class="c"> ${n[0]}</span>` : ""}</span><span class="t">${esc(first)}</span>`;
   return m.OsCanInstall
     ? `<button class="chip os${cls}" title="OS: ${esc(m.OsSummary)}. Tap to install." ${on(`event.stopPropagation(); osUpdate(${J(m.Name)})`)}>${label}</button>`
     : `<span class="chip os${cls}" title="OS: ${esc(m.OsSummary)}">${label}</span>`;
@@ -377,7 +392,8 @@ function tile(m, newest){
   const s = stateOf(m), gpuless = m.Online && m.GpuTemperatureC == null && m.GpuLoadPercent == null;
   const badge = m.Online && m.Failsafe ? `<span class="badge bad">Failsafe</span>`
     : m.Online && m.WarningCount ? `<span class="badge warn" title="${m.WarningCount} warning${m.WarningCount > 1 ? "s" : ""}">⚠ ${m.WarningCount}</span>` : "";
-  return `<div class="tile ${s}" role="button" tabindex="0" title="${esc(m.Name)}: open" ${on(`go("m", ${J(m.Name)})`)}><div class="in">
+  return `<div class="tile ${s}" role="button" tabindex="0" title="${esc(m.Name)}: open" ${on(`go("m", ${J(m.Name)})`)}
+    onkeydown="${esc(`if (event.target === this && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); go("m", ${J(m.Name)}); }`)}"><div class="in">
     <div class="hd"><span class="dot ${s}"></span><span class="nm">${esc(m.Name)}</span>${badge}${powerBtn(m)}</div>
     <div class="sub">${statusLine(m)}</div>
     <div class="mx">
@@ -549,7 +565,8 @@ function auditCard(n){
 function head(title, sub){
   return `<div class="phead"><button class="back" onclick="go('dash')">← All servers</button><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div></div>`;
 }
-function readOnly(){ return settings && !settings.writable ? `<div class="card"><div class="note" style="margin:0">This hub is read-only (no fleet state file), so fleet settings can't be changed here.</div></div>` : ""; }
+function readOnly(){ if (!settings) return `<div class="card"><div class="note" style="margin:0">${loaded ? "The fleet settings aren't answering right now." : "Loading…"}</div></div>`;
+  return !settings.writable ? `<div class="card"><div class="note" style="margin:0">This hub is read-only (no fleet state file), so fleet settings can't be changed here.</div></div>` : ""; }
 function perMachine(cards, title){ const html = cards.filter(Boolean).join(""); return html ? `<h2>${title || "Each server"}</h2><div class="cards">${html}</div>` : ""; }
 function coolingPage(){
   if (!settings || !settings.writable) return head("Cooling") + readOnly();
@@ -595,7 +612,7 @@ function osLine(m){
   return `<div class="osup${m.OsBehind ? " behind" : ""}">${m.OsBehind ? "⚠" : "✓"} OS: ${esc(m.OsSummary)}${btn}</div>`;
 }
 function statusPage(){
-  const hubs = Object.entries(selfheal.current || {}), events = selfheal.events || [];
+  const hubs = Object.entries(selfheal.current || {}).filter(([k]) => k.startsWith("hub ")), events = selfheal.events || [];
   const heal = `<h2>Self-heal</h2><div class="card">` + (hubs.length ? hubs.map(([k, v]) => `<div class="banner bad" style="margin:0 0 8px">${esc(k)}: ${esc(v)}</div>`).join("") : `<div class="note" style="margin:0">Nothing frozen right now.</div>`)
     + (events.length ? `<div class="audit">${events.map(e => `${esc(new Date(e.AtUtc).toLocaleString())} · ${esc(e.What)}`).join("<br>")}</div>` : "") + `</div>`;
   const os = `<h2>OS updates</h2><div class="cards">` + machines.map(m => `<div class="card"><div class="row"><span class="dot ${stateOf(m)}"></span><span class="cname">${esc(m.Name)}</span>
@@ -612,7 +629,7 @@ function caps(c){
   return `<div class="chips">${Object.keys(names).filter(k => c[k]).map(k => `<span class="cap">${names[k]}</span>`).join("")}</div>`;
 }
 // a machine's screen setting lives on the fleet Screens page; /screens#name highlights its row (HubScreensPage.Link)
-const screensLink = name => "/screens#" + encodeURIComponent(name);
+const screensLink = name => "/screens" + kioskQ + "#" + encodeURIComponent(name);
 function seen(m){ return m.Online ? "online" : m.Health ? "frozen" : (m.SecondsSinceSeen == null ? "never seen" : `offline · seen ${ago(m.SecondsSinceSeen)}`); }
 function machinePage(name){
   const m = machines.find(x => x.Name === name);
@@ -620,7 +637,7 @@ function machinePage(name){
   const d = detail && detail.summary && detail.summary.Name === m.Name ? detail.status : null, N = J(m.Name);
   const meta = [m.MachineName, m.Platform, dmVersion(m) && "DeviceMaster " + dmVersion(m)].filter(Boolean).join(" · ");
   const acts = m.Online
-    ? `<a class="openfull" href="/m/${esc(encodeURIComponent(m.Name))}/">Fans and devices →</a>
+    ? `<a class="openfull" href="/m/${esc(encodeURIComponent(m.Name))}/${kioskQ}">Fans and devices →</a>
        <button ${on(`updateNow(${N})`)}>⇪ Update DeviceMaster</button>${m.OsCanInstall ? `<button ${on(`osUpdate(${N})`)}>Install OS updates</button>` : ""}
        <button ${on(`askPower(${N}, "reboot")`)}>↻ Restart</button><button class="danger" ${on(`askPower(${N}, "off")`)}>⏻ Shut down</button>`
     : (m.CanWake ? `<button class="go" ${on(`askPower(${N}, "on")`)}>⏻ Power on</button>` : "");
@@ -665,7 +682,7 @@ document.addEventListener("focusout", e => { if (e.target.type === "number") set
 const getJson = async url => { const r = await fetch(url, { cache:"no-store" }); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); };
 async function refresh(){
   try {
-    const [home, st, sh, ds] = await Promise.all([getJson("/api/fleet/home"), getJson("/api/fleet/settings"),
+    const [home, st, sh, ds] = await Promise.all([getJson("/api/fleet/home"), getJson("/api/fleet/settings").catch(() => settings),
       getJson("/api/fleet/selfheal").catch(() => ({})), getJson("/api/fleet/displays").catch(() => null)]);
     machines = home.machines || []; sab = home.sabnzbd || null; settings = st; selfheal = sh || {};
     displays = (ds && ds.displays) || home.displays || []; fleetBlackout = ds ? ds.fleetBlackout : null;
