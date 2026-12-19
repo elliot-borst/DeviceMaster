@@ -185,7 +185,7 @@ public class RebootRequestTests
 public class ColorPaletteTests
 {
     public static TheoryData<string> Pages() =>
-        [DeviceMaster.App.Headless.HeadlessWebServer.DashboardHtml, DeviceMaster.Hub.HubWebServer.Page, DeviceMaster.Hub.HubDisplayPage.Html];
+        [DeviceMaster.App.Headless.HeadlessWebServer.DashboardHtml, DeviceMaster.Hub.HubDashboardPage.Html];
 
     [Fact]
     public void TheOwnersColoursAreVividAndNamed()

@@ -1,0 +1,693 @@
+namespace DeviceMaster.Hub;
+
+/// <summary>
+/// The fleet dashboard (#200): ONE single-page view of every server for the phone, the wall display
+/// (<c>/display</c>, kiosk look) and the Windows app. The main view never scrolls: a top bar (fleet status,
+/// quick fleet lighting, Cooling / Lighting / Screens buttons) and one tile per machine, laid out from the
+/// viewport and the number of machines. Everything else is a click away on hash routes of the same page:
+/// <c>#m/{name}</c> (a machine's drill-down), <c>#cooling</c>, <c>#lighting</c>, <c>#screens</c> and
+/// <c>#status</c> (self-heal, OS updates, audit). Every value from machine data goes through <c>esc</c> (#153).
+/// </summary>
+public static class HubDashboardPage
+{
+    public const string Html = """
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d11">
+<title>DeviceMaster</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%234f8cff'/%3E%3Cstop offset='.5' stop-color='%23d06cd8'/%3E%3Cstop offset='1' stop-color='%23ff7a45'/%3E%3C/linearGradient%3E%3CclipPath id='d'%3E%3Cpath d='M11.5 12H32.50A20.0 20.0 0 0 1 32.50 52H11.5Z'/%3E%3C/clipPath%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='url(%23g)'/%3E%3Cg clip-path='url(%23d)' fill='%230f1115'%3E%3Crect x='11.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='22.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='33.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='44.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+:root { --bg:#0b0d11; --card:#151820; --card2:#1b1f29; --line:#252a34; --line2:#3c4351; --text:#eef0f4; --dim:#a0a6b3; --faint:#6b7180;
+  --good:#34d399; --warn:#fbbf24; --bad:#ef4444; --frozen:#a78bfa; --a1:#4f8cff; --a2:#d06cd8; --a3:#ff7a45; --accent2:#ffb08f; --inset:#0c0e12;
+  --grad:linear-gradient(90deg,var(--a1),var(--a2),var(--a3));
+  --gap:clamp(6px,1.2vmin,16px); --pad:clamp(8px,1.6vmin,22px); --ui:clamp(13px,calc(1.2vmin + 6px),19px); }
+* { box-sizing:border-box; margin:0; }
+html { background:var(--bg); }
+body { color:var(--text); font:var(--ui)/1.35 "Segoe UI",system-ui,-apple-system,sans-serif; -webkit-tap-highlight-color:transparent; }
+button { font:inherit; color:inherit; cursor:pointer; }
+button:active { transform:scale(.97); }
+#page { display:none; }
+body.sub #dash { display:none; } body.sub #page { display:block; }
+/* ---- the dashboard: fills the viewport, never scrolls ---- */
+body.dash { height:100vh; height:100dvh; overflow:hidden; user-select:none; -webkit-user-select:none; }
+#dash { height:100%; display:flex; flex-direction:column; gap:var(--gap); padding:var(--pad);
+  padding-top:max(var(--pad), env(safe-area-inset-top)); padding-bottom:max(var(--pad), env(safe-area-inset-bottom));
+  padding-left:max(var(--pad), env(safe-area-inset-left)); padding-right:max(var(--pad), env(safe-area-inset-right)); }
+.top { display:flex; flex-wrap:wrap; align-items:center; gap:8px clamp(8px,1vw,16px); flex:none; }
+.title { font-size:1.35em; font-weight:800; background:var(--grad); -webkit-background-clip:text; background-clip:text; color:transparent; white-space:nowrap; }
+.status { display:inline-flex; align-items:center; gap:.5em; min-height:44px; padding:0 1em; border-radius:99px; background:var(--card); border:1px solid var(--line); font-weight:600; white-space:nowrap; }
+.status.warn { border-color:#5c4a14; } .status.bad { border-color:#5b1d20; }
+.status .warn { color:var(--warn); } .status .bad { color:#fca5a5; }
+.lights { display:flex; align-items:center; gap:6px; }
+.nav { display:flex; gap:6px; margin-left:auto; }
+.navb, .chip { min-height:44px; min-width:44px; padding:0 .9em; border-radius:99px; background:var(--card); border:1px solid var(--line); color:var(--dim);
+  font-weight:600; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:.4em; }
+.navb { color:var(--text); }
+.chip.on { background:var(--grad); color:#fff; border-color:transparent; }
+.when { display:none; align-items:baseline; gap:.6em; white-space:nowrap; }
+body.kiosk .when { display:flex; }
+.clock { font-size:1.9em; font-weight:700; font-variant-numeric:tabular-nums; } .clock small { font-size:.5em; color:var(--dim); margin-left:.2em; }
+.date { color:var(--dim); }
+.sw { width:40px; height:40px; margin:2px; border-radius:10px; border:0; padding:0; display:inline-flex; align-items:center; justify-content:center; font-weight:900; font-size:20px; line-height:1; }
+.sw.on { box-shadow:0 0 0 3px var(--bg), 0 0 0 5px var(--text); } /* selected: a tick + a white ring, visible on every colour */
+.swinline { display:none; }
+.swwrap { position:relative; }
+.colourbtn i { width:1em; height:1em; border-radius:4px; display:inline-block; }
+.swpop { position:absolute; top:calc(100% + 6px); left:0; z-index:7; background:var(--card); border:1px solid var(--line2); border-radius:14px; padding:8px;
+  display:grid; grid-template-columns:repeat(3,44px); gap:6px; box-shadow:0 12px 32px rgba(0,0,0,.55); }
+.swpop .sw { margin:0; width:44px; height:44px; }
+.bri { display:none; align-items:center; gap:.4em; color:var(--dim); }
+.bri input { width:9vw; accent-color:var(--a2); height:32px; } .bri b { min-width:3em; color:var(--text); font-weight:600; }
+@media (max-width:999px) { .lights { order:9; width:100%; } }
+@media (max-width:699px) { .title { display:none; } .status .long { display:none; } }
+@media (min-width:700px) { .status .short { display:none; } }
+@media (min-width:1500px) { .swinline { display:inline-flex; } .swwrap { display:none; } }
+@media (min-width:1700px) { .bri { display:inline-flex; } }
+.grid { flex:1; min-height:0; display:grid; gap:var(--gap); grid-template-columns:repeat(var(--cols,1),minmax(0,1fr)); grid-template-rows:repeat(var(--rows,1),minmax(0,1fr)); }
+.empty { color:var(--faint); align-self:center; justify-self:center; }
+.extras { flex:none; display:flex; gap:.5em 1.6em; flex-wrap:wrap; color:var(--dim); font-size:.9em; white-space:nowrap; overflow:hidden; max-height:2.8em; }
+.extras b { color:var(--faint); font-weight:600; text-transform:uppercase; letter-spacing:.06em; font-size:.85em; margin-right:.4em; }
+.extras .warn { color:var(--warn); } .extras .bad { color:#fca5a5; }
+/* ---- a machine tile: sized by the grid, its type sized by the tile (container units) ---- */
+.tile { container:tile / size; background:var(--card); border:1px solid var(--line); border-radius:clamp(12px,1.6vmin,20px); min-width:0; min-height:0; overflow:hidden; cursor:pointer; }
+.tile:hover { border-color:var(--line2); }
+.tile.bad { border-color:#5b1d20; box-shadow:0 0 0 1px #5b1d20 inset; } .tile.frozen { border-color:#4c3a7a; }
+.tile.off .mx, .tile.frozen .mx { opacity:.4; }
+.in { height:100%; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) auto; grid-template-areas:"hd" "sub" "mx" "ft";
+  row-gap:clamp(2px,1.5cqh,12px); column-gap:4cqw; padding:clamp(8px,3.5cqmin,26px); }
+.hd { grid-area:hd; display:flex; align-items:center; gap:clamp(6px,2cqmin,14px); min-width:0; }
+.nm { font-size:clamp(16px,7.5cqmin,46px); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.dot { width:clamp(10px,3cqmin,18px); height:clamp(10px,3cqmin,18px); border-radius:50%; background:var(--faint); flex:none; }
+.dot.ok { background:var(--good); box-shadow:0 0 10px var(--good); } .dot.warn { background:var(--warn); } .dot.bad { background:var(--bad); box-shadow:0 0 10px var(--bad); }
+.dot.frozen { background:var(--frozen); }
+.badge { font-size:clamp(11px,3.4cqmin,18px); font-weight:700; padding:.15em .6em; border-radius:99px; border:1px solid var(--line); white-space:nowrap; flex:none; }
+.badge.warn { color:var(--warn); border-color:#5c4a14; } .badge.bad { color:#fca5a5; border-color:#5b1d20; background:#3a1214; }
+.pwr { margin-left:auto; flex:none; width:44px; height:44px; border-radius:50%; background:var(--inset); border:1px solid var(--line); color:var(--dim);
+  font-size:20px; display:inline-flex; align-items:center; justify-content:center; padding:0; }
+.pwr.go { color:var(--good); border-color:#1f5a46; } .pwr.dim { opacity:.3; cursor:default; }
+.pwr.busy { width:auto; padding:0 .8em; border-radius:99px; font-size:13px; cursor:default; }
+.sub { grid-area:sub; font-size:clamp(11px,3.8cqmin,20px); color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sub .bad { color:#fca5a5; font-weight:600; }
+.mx { grid-area:mx; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(4px,2cqmin,16px); align-self:center; }
+.k { font-size:clamp(10px,3.2cqmin,17px); font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); }
+.v { font-size:clamp(20px,15cqmin,92px); font-weight:700; line-height:1.05; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.v small { font-size:.45em; color:var(--dim); } .v.warn { color:var(--warn); } .v.bad { color:var(--bad); }
+.l { font-size:clamp(10px,3.4cqmin,18px); color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
+.ft { grid-area:ft; display:flex; gap:6px; min-width:0; align-items:center; }
+.ft .chip { font-size:clamp(12px,3.4cqmin,18px); background:var(--inset); padding:0 .8em; }
+.ft .os { min-width:0; flex:0 1 auto; overflow:hidden; } .ft .os .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chip.warn { color:var(--warn); border-color:#5c4a14; } .chip.dim { color:var(--faint); cursor:default; }
+/* a short, wide tile (a phone row): name across the top, status and buttons left, numbers right */
+@container tile (min-aspect-ratio: 2/1) and (max-height: 320px) {
+  .in { grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); grid-template-rows:auto minmax(0,1fr) auto; grid-template-areas:"hd hd" "sub mx" "ft mx"; }
+  .nm { font-size:clamp(16px,13cqh,36px); }
+  .sub { font-size:clamp(11px,8cqh,18px); }
+  .v { font-size:clamp(20px,24cqh,72px); } .k, .l { font-size:clamp(10px,8cqh,16px); }
+  .ft .chip { font-size:clamp(12px,8cqh,16px); }
+}
+@container tile (max-height:125px) { .sub { display:none; } }
+@container tile (max-height:125px) and (min-aspect-ratio: 2/1) { .in { grid-template-rows:auto minmax(0,1fr); grid-template-areas:"hd mx" "ft mx"; } }
+@container tile (max-width:300px) { .ft .os .t { display:none; } }
+/* ---- the pages behind the buttons: these may scroll ---- */
+#page { padding:max(var(--pad), env(safe-area-inset-top)) max(var(--pad), env(safe-area-inset-right)) 40px max(var(--pad), env(safe-area-inset-left)); max-width:1400px; margin:0 auto; font-size:14px; }
+.phead { display:flex; align-items:center; gap:14px; margin-bottom:14px; flex-wrap:wrap; }
+.back { min-height:44px; padding:0 1.1em; border-radius:99px; background:var(--card); border:1px solid var(--line2); color:var(--text); font-weight:600; }
+.phead h1 { font-size:24px; font-weight:700; }
+.phead .sub { font-size:12.5px; }
+.cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:14px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:16px 18px; min-width:0; overflow-wrap:anywhere; margin-bottom:14px; }
+.cards .card { margin-bottom:0; }
+.row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.cname { font-size:15.5px; font-weight:600; }
+.cmeta { font-size:11.5px; color:var(--faint); margin-left:auto; }
+.stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.stat { background:var(--inset); border:1px solid var(--line); border-radius:11px; padding:10px 12px; }
+.stat .k { font-size:10.5px; } .stat .v { font-size:32px; } .stat .l { font-size:11.5px; margin-top:2px; }
+.banner { border-radius:11px; padding:10px 14px; margin:12px 0 0; font-weight:600; font-size:13px; }
+.banner.bad { background:#3a1214; color:#fca5a5; border:1px solid #5b1d20; }
+.banner.off { background:var(--inset); color:var(--dim); border:1px solid var(--line); }
+.osup { font-size:12.5px; color:var(--faint); margin:10px 0 0 2px; } .osup.behind { color:var(--warn); font-weight:600; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.cap { font-size:11.5px; padding:3px 10px; border-radius:99px; background:var(--card2); border:1px solid var(--line); color:var(--dim); }
+ul.warn { margin:12px 0 0 18px; color:var(--warn); font-size:12.5px; }
+table { width:100%; border-collapse:collapse; margin-top:12px; font-size:13px; }
+td,th { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+th { color:var(--faint); font-weight:600; font-size:11px; text-transform:uppercase; }
+.ctl { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px; }
+.ctl > label { font-size:12px; color:var(--faint); min-width:76px; }
+.seg { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.seg button, .seg a { min-height:44px; background:var(--inset); border:1px solid var(--line2); color:var(--dim); font:13px "Segoe UI",sans-serif; padding:0 16px; border-radius:99px; display:inline-flex; align-items:center; }
+.seg button.on, .seg a.openfull { background:var(--grad); border-color:transparent; color:#fff; font-weight:600; text-decoration:none; }
+.seg button.danger { color:#fca5a5; border-color:#5b1d20; } .seg button.go { color:var(--good); border-color:#1f5a46; }
+.acts { margin:0 0 14px; }
+.card .sw { width:36px; height:36px; }
+input[type=range] { width:min(220px, 52vw); accent-color:var(--a3); height:32px; }
+input[type=number] { background:var(--inset); color:var(--text); border:1px solid var(--line2); border-radius:8px; padding:8px 6px; font:13px "Segoe UI",sans-serif; }
+.val { font-size:13px; font-weight:600; color:var(--accent2); min-width:44px; }
+.sbadge { font-size:11.5px; padding:2px 9px; border-radius:99px; border:1px solid var(--line); color:var(--dim); margin-left:8px; font-weight:400; vertical-align:middle; }
+.sbadge.sync { color:var(--good); border-color:#1f5a46; } .sbadge.differs { color:var(--warn); border-color:#5c4a14; }
+.audit { font-size:11.5px; color:var(--faint); margin-top:10px; }
+.note { font-size:12px; color:var(--faint); margin-top:10px; }
+h2 { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); margin:22px 0 10px 2px; }
+.bar { height:8px; border-radius:8px; background:var(--inset); border:1px solid var(--line); overflow:hidden; margin-top:4px; }
+.bar i { display:block; height:100%; background:linear-gradient(90deg,var(--a1),var(--a2)); } .bar i.warn { background:var(--warn); } .bar i.bad { background:var(--bad); }
+.disk { margin-top:10px; } .disk .lbl { display:flex; gap:8px; font-size:12.5px; color:var(--dim); } .disk .lbl span { margin-left:auto; white-space:nowrap; }
+@media (max-width:760px) { .stats { grid-template-columns:repeat(2,1fr); } .ctl > label { min-width:0; width:100%; } .cmeta { margin-left:0; } .cards { grid-template-columns:1fr; } }
+/* ---- shared overlays ---- */
+.modal { position:fixed; inset:0; background:rgba(0,0,0,.65); display:none; align-items:center; justify-content:center; z-index:9; padding:16px; }
+.modal .box { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:24px; width:min(460px,100%); text-align:center; }
+.modal h3 { font-size:1.4em; margin-bottom:8px; overflow-wrap:anywhere; } .modal p { color:var(--dim); margin-bottom:20px; }
+.modal .btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+.modal .btns button { min-height:48px; padding:0 1.4em; border-radius:99px; background:var(--inset); border:1px solid var(--line2); font-weight:600; }
+.modal .btns .danger { color:#fca5a5; border-color:#5b1d20; } .modal .btns .go { color:var(--good); border-color:#1f5a46; }
+.toast { position:fixed; left:50%; bottom:max(3vh, env(safe-area-inset-bottom)); transform:translateX(-50%); background:var(--card); border:1px solid var(--line2); border-radius:99px;
+  padding:10px 20px; display:none; z-index:10; max-width:92vw; text-align:center; }
+.stale { position:fixed; right:12px; bottom:6px; font-size:12px; color:var(--bad); display:none; z-index:8; }
+</style>
+</head>
+<body class="dash">
+<section id="dash">
+  <header class="top">
+    <span class="title">DeviceMaster</span>
+    <button class="status" id="fleetStatus" onclick="go('status')" title="Fleet status: self-heal, OS updates, recent changes"><span class="dot" id="fleetDot"></span><span id="fleetText">loading…</span></button>
+    <div class="lights" id="lights"></div>
+    <nav class="nav">
+      <button class="navb" onclick="go('cooling')">Cooling</button>
+      <button class="navb" onclick="go('lighting')">Lighting</button>
+      <button class="navb" onclick="go('screens')">Screens</button>
+    </nav>
+    <span class="when"><span class="date" id="date"></span><span class="clock" id="clock"></span></span>
+  </header>
+  <main class="grid" id="grid"></main>
+  <footer class="extras" id="extras"></footer>
+</section>
+<section id="page"></section>
+<div class="stale" id="stale">hub not answering</div>
+<div class="modal" id="modal" onclick="if (event.target === this) closeModal()"><div class="box"><h3 id="mTitle"></h3><p id="mText"></p><div class="btns" id="mBtns"></div></div></div>
+<div class="toast" id="toast"></div>
+<script>
+const $ = id => document.getElementById(id);
+// #153: everything from machine data is escaped; an inline handler's JS is escaped as a whole, so a name can't break out of it
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const on = js => `onclick="${esc(js)}"`;
+const J = v => JSON.stringify(v);
+const deg = v => v == null ? "—" : Math.round(v) + "°";
+const pctLoad = v => v == null ? "load —" : Math.round(v) + "% load";
+const ago = s => s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s/60)} min ago` : `${Math.round(s/3600)} h ago`;
+const kiosk = location.pathname.startsWith("/display") || new URLSearchParams(location.search).has("kiosk");
+function up(s){ if (s == null) return "—"; const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; }
+function bytes(b){ const u = ["B","KB","MB","GB","TB","PB"]; let i = 0; while (b >= 1024 && i < u.length-1) { b /= 1024; i++; } return (b >= 100 ? b.toFixed(0) : b.toFixed(1)) + " " + u[i]; }
+let machines = [], settings = null, selfheal = {}, displays = [], fleetBlackout = null, sab = null, detail = null, loaded = false;
+const busy = {};
+
+/* ---------------- routing: the dashboard, or a page behind it ---------------- */
+function parse(h){
+  h = (h || "").replace(/^#\/?/, "");
+  if (h.startsWith("m/")) return { kind:"m", name: decodeURIComponent(h.slice(2)) };
+  return { kind: ["cooling","lighting","screens","status"].includes(h) ? h : "dash" };
+}
+let view = parse(location.hash);
+function go(kind, name){ location.hash = kind === "dash" ? "" : kind === "m" ? "m/" + encodeURIComponent(name) : kind; }
+function show(){ document.body.className = (view.kind === "dash" ? "dash" : "sub") + (kiosk ? " kiosk" : ""); window.scrollTo(0, 0); render(); }
+window.addEventListener("hashchange", () => { view = parse(location.hash); detail = null; editing = false; show(); refresh(); });
+// the wall display drifts back to the dashboard when nobody has touched it for two minutes
+let lastTouch = Date.now();
+["pointerdown","keydown"].forEach(e => document.addEventListener(e, () => lastTouch = Date.now(), true));
+if (kiosk) setInterval(() => { if (view.kind !== "dash" && Date.now() - lastTouch > 120000) go("dash"); }, 5000);
+
+/* ---------------- shared: modal, toast, writes ---------------- */
+function closeModal(){ $("modal").style.display = "none"; }
+function modal(title, text, buttons){ // buttons: [label, class, fn]; built as DOM so no machine text is ever parsed as HTML
+  $("mTitle").textContent = title; $("mText").textContent = text;
+  const box = $("mBtns"); box.textContent = "";
+  [["Cancel", "", closeModal], ...buttons].forEach(([label, cls, fn]) => {
+    const b = document.createElement("button"); b.textContent = label; b.className = cls; b.onclick = () => { closeModal(); if (fn !== closeModal) fn(); }; box.appendChild(b); });
+  $("modal").style.display = "flex";
+}
+function toast(text){ const t = $("toast"); t.textContent = text; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 6000); }
+// operator token for writes (#145): kept per browser session; asked for once when the hub says it's needed
+async function opWrite(url, opts){
+  opts = opts || {};
+  const send = () => { const h = Object.assign({}, opts.headers); const t = sessionStorage.getItem("dm-op-token");
+    if (t) h["Authorization"] = "Bearer " + t; return fetch(url, Object.assign({}, opts, { headers: h })); };
+  let r = await send();
+  if (r.status === 403) { const j = await r.clone().json().catch(() => null);
+    if (j && j.needToken) { const t = prompt("Hub operator token (in the hub's operator-token file / startup log):", "");
+      if (t) { sessionStorage.setItem("dm-op-token", t.trim()); r = await send(); } } }
+  return r;
+}
+async function put(url, body){
+  const r = await opWrite(url, { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+  if (!r.ok) { const e = await r.json().catch(() => ({})); toast(e.error || `Not saved (${r.status})`); }
+  editing = false;
+  await refresh();
+}
+
+/* ---------------- power, DeviceMaster update, OS update ---------------- */
+const ACTIONS = {
+  off:    { title: n => `Shut down ${n}?`, text: "A clean shutdown, the same as from its own menu. Fans hand back to the BIOS first.", go: "⏻ Shut down", cls: "danger", busy: "shutting down…", done: "shutting down" },
+  reboot: { title: n => `Restart ${n}?`, text: "A clean restart, the same as from its own menu. It comes back on its own.", go: "↻ Restart", cls: "danger", busy: "restarting…", done: "restarting" },
+  on:     { title: n => `Power on ${n}?`, text: "Sends a Wake-on-LAN packet across the network.", go: "⏻ Power on", cls: "go", busy: "waking…", done: "wake packet sent" },
+};
+function powerMenu(name){
+  const m = machines.find(x => x.Name === name) || {};
+  if (!m.Online) return m.CanWake ? askPower(name, "on") : toast(`${name} can't be woken from here`);
+  modal(`Power · ${name}`, "Restart or shut it down cleanly. You confirm on the next step.",
+    [["↻ Restart", "", () => askPower(name, "reboot")], ["⏻ Shut down", "danger", () => askPower(name, "off")]]);
+}
+function askPower(name, action){ const a = ACTIONS[action]; modal(a.title(name), a.text, [[a.go, a.cls, () => power(name, action)]]); }
+async function power(name, action){
+  const a = ACTIONS[action];
+  busy[name] = a.busy; render();
+  try {
+    const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/power`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ action }) });
+    const b = await r.json().catch(() => ({}));
+    toast(r.ok ? `${name}: ${b.how || a.done}` : `${name}: ${b.error || "failed (" + r.status + ")"}`);
+    if (!r.ok) delete busy[name];
+  } catch { delete busy[name]; toast(`${name}: hub not answering`); }
+  setTimeout(() => delete busy[name], 120000); // the tile shows the real state again within 2 min
+  refresh();
+}
+function updateNow(name){
+  modal(`Update DeviceMaster on ${name}?`, "It installs the newest release if there is one, then restarts DeviceMaster (fans and lighting blip).",
+    [["⇪ Update", "go", async () => {
+      busy[name + ":dm"] = true; render();
+      try {
+        const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/update`, { method:"POST" });
+        const b = await r.json().catch(() => ({}));
+        toast(r.ok ? `${name}: checking for updates — a newer release installs right away` : `${name}: ${b.error || "failed (" + r.status + ")"}`);
+      } catch { toast(`${name}: hub not answering`); }
+      delete busy[name + ":dm"]; refresh();
+    }]]);
+}
+function osUpdate(name){
+  modal(`Install ${name}'s OS updates?`, "It installs the waiting OS updates now. It does not restart by itself; restart it afterwards if it says a restart is pending.",
+    [["Install OS updates", "go", async () => {
+      busy[name + ":os"] = true; render();
+      try {
+        const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/os-update`, { method:"POST" });
+        const b = await r.json().catch(() => ({}));
+        toast(r.ok ? `${name}: installing OS updates (${b.how || "started"})` : `${name}: ${b.error || "failed (" + r.status + ")"}`);
+      } catch { toast(`${name}: hub not answering`); }
+      delete busy[name + ":os"]; refresh();
+    }]]);
+}
+
+/* ---------------- quick fleet lighting (top bar) ---------------- */
+const SWATCHES = /*PALETTE*/[]; // filled from Core ColorPalette when served: one colour list everywhere
+const hex2 = n => (n ?? 0).toString(16).padStart(2, "0");
+const hexOf = L => hex2(L.RgbR) + hex2(L.RgbG) + hex2(L.RgbB);
+const fleetManaged = () => !!(settings && settings.state && (settings.state.Managed || []).includes("Lighting"));
+function fleetLight(){ return settings && settings.state ? settings.state.Profile : null; }
+let swOpen = false, briBusy = false;
+async function setLights(patch){
+  const p = fleetLight(), cur = p ? { RgbEnabled:p.RgbEnabled, RgbOff:p.RgbOff, RgbEffect:p.RgbEffect, RgbR:p.RgbR, RgbG:p.RgbG, RgbB:p.RgbB, RgbBrightness:p.RgbBrightness, RgbSpeed:p.RgbSpeed, Blackout:p.Blackout } : {};
+  const body = Object.assign({ RgbEnabled:true, RgbOff:false, RgbEffect:"Static", RgbR:128, RgbG:0, RgbB:255, RgbBrightness:100, RgbSpeed:3, Blackout:false }, cur, patch, { managed:true });
+  swOpen = false;
+  const r = await opWrite("/api/fleet/settings/lighting", { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+  toast(r.ok ? "Lighting set for every server" : ((await r.json().catch(() => ({}))).error || "Lighting not changed"));
+  refresh();
+}
+function blackoutOn(){ const L = fleetLight() || {}; return fleetManaged() && !!L.Blackout; }
+function toggleBlackout(){ setLights({Blackout: !blackoutOn()}); } // lights and screens dark (#138), and back
+function lightsBar(){
+  if (!settings || !settings.writable) { $("lights").innerHTML = ""; return; } // a read-only hub can't change lighting
+  if (briBusy) return; // don't rebuild the bar under a finger on the brightness slider
+  const L = fleetLight() || {}, live = fleetManaged() && !L.RgbOff && !L.Blackout;
+  const cur = live && L.RgbEffect === "Static" ? hexOf(L) : "";
+  const rainbow = live && L.RgbEffect === "Rainbow", gta6 = live && L.RgbEffect === "Gta6", blackout = blackoutOn(), bri = L.RgbBrightness ?? 100;
+  const sw = SWATCHES.map(([h, n, ink]) => `<button class="sw${h === cur ? " on" : ""}" title="${esc(n)}" aria-label="${esc(n)}" style="background:#${esc(h)};color:#${esc(ink)}"
+      ${on(`setLights({RgbEffect:"Static",RgbOff:false,Blackout:false,RgbR:${parseInt(h.slice(0,2),16)},RgbG:${parseInt(h.slice(2,4),16)},RgbB:${parseInt(h.slice(4,6),16)}})`)}>${h === cur ? "✓" : ""}</button>`).join("");
+  $("lights").innerHTML = `<span class="swinline">${sw}</span>
+    <span class="swwrap"><button class="chip colourbtn${cur ? " on" : ""}" onclick="event.stopPropagation(); swOpen = !swOpen; lightsBar()"><i style="background:#${esc(hexOf(L))}"></i>Colour</button>${swOpen ? `<div class="swpop">${sw}</div>` : ""}</span>
+    <button class="chip${rainbow ? " on" : ""}" ${on(`setLights({RgbEffect:"Rainbow",RgbOff:false,Blackout:false})`)}>Rainbow</button>
+    <button class="chip${gta6 ? " on" : ""}" ${on(`setLights({RgbEffect:"Gta6",RgbOff:false,Blackout:false})`)}>GTA 6</button>
+    <button class="chip${blackout ? " on" : ""}" aria-pressed="${blackout}" onclick="toggleBlackout()">Blackout</button>
+    <span class="bri" title="Brightness">☀<input type="range" min="0" max="100" step="5" value="${+bri}"
+      onpointerdown="briBusy = true" oninput="this.nextElementSibling.textContent = this.value + '%'"
+      onchange="briBusy = false; setLights({RgbBrightness:+this.value})"><b>${+bri}%</b></span>`;
+}
+document.addEventListener("click", e => { if (swOpen && !(e.target.closest && e.target.closest(".swwrap"))) { swOpen = false; lightsBar(); } });
+
+/* ---------------- the dashboard ---------------- */
+function stateOf(m){ return m.Health ? "frozen" : !m.Online ? "off" : m.Failsafe ? "bad" : m.WarningCount ? "warn" : "ok"; }
+function major(m){ const v = m.Version ? parseInt(m.Version.split("+")[0].split(".")[0], 10) : NaN; return isNaN(v) ? null : v; }
+function dmVersion(m){ const v = major(m); return v == null ? "" : "v" + v; } // as "v157" (#181)
+function newestVersion(){ const v = machines.map(major).filter(x => x != null); return v.length ? Math.max(...v) : null; }
+function statusLine(m){
+  if (m.Health) return `<span class="bad">Frozen · ${esc(m.Health)}</span>`; // self-heal (#177)
+  if (!m.Online) return "offline" + (m.SecondsSinceSeen == null ? " · never seen" : " · seen " + ago(m.SecondsSinceSeen));
+  if (m.Failsafe) return `<span class="bad">Failsafe: fans at 100 %</span>`;
+  return "up " + up(m.UptimeSeconds) + (m.Platform ? " · " + esc(m.Platform) : "");
+}
+function powerBtn(m){
+  if (busy[m.Name]) return `<span class="pwr busy" onclick="event.stopPropagation()">${esc(busy[m.Name])}</span>`;
+  if (m.Online) return `<button class="pwr" title="Power: restart or shut down" aria-label="Power" ${on(`event.stopPropagation(); powerMenu(${J(m.Name)})`)}>⏻</button>`;
+  if (m.CanWake) return `<button class="pwr go" title="Power on (Wake-on-LAN)" aria-label="Power on" ${on(`event.stopPropagation(); askPower(${J(m.Name)}, "on")`)}>⏻</button>`;
+  return `<span class="pwr dim" title="Can't be woken from here">⏻</span>`;
+}
+function verBtn(m, newest){
+  const v = major(m);
+  if (v == null) return "";
+  const behind = newest != null && v < newest;
+  if (!m.Online) return `<span class="chip dim" title="DeviceMaster version">v${v}</span>`;
+  if (busy[m.Name + ":dm"]) return `<span class="chip dim">Updating…</span>`;
+  return `<button class="chip${behind ? " warn" : ""}" title="DeviceMaster v${v}${behind ? `; v${newest} runs elsewhere in the fleet` : ""}. Tap to update."
+    ${on(`event.stopPropagation(); updateNow(${J(m.Name)})`)}>${behind ? `⇪ v${v} → v${newest}` : `v${v} ⇪`}</button>`;
+}
+function osBtn(m){
+  if (!m.Online || !m.OsSummary) return "";
+  if (busy[m.Name + ":os"]) return `<span class="chip dim os">Starting…</span>`;
+  const first = String(m.OsSummary).split(" · ")[0], cls = m.OsBehind ? " warn" : "";
+  const label = `${m.OsCanInstall ? "⇪" : m.OsBehind ? "⚠" : "✓"} OS<span class="t">: ${esc(first)}</span>`;
+  return m.OsCanInstall
+    ? `<button class="chip os${cls}" title="OS: ${esc(m.OsSummary)}. Tap to install." ${on(`event.stopPropagation(); osUpdate(${J(m.Name)})`)}>${label}</button>`
+    : `<span class="chip os${cls}" title="OS: ${esc(m.OsSummary)}">${label}</span>`;
+}
+function temp(v){ return `<div class="v${v >= 85 ? " bad" : v >= 75 ? " warn" : ""}">${deg(v)}</div>`; }
+function tile(m, newest){
+  const s = stateOf(m), gpuless = m.Online && m.GpuTemperatureC == null && m.GpuLoadPercent == null;
+  const badge = m.Online && m.Failsafe ? `<span class="badge bad">Failsafe</span>`
+    : m.Online && m.WarningCount ? `<span class="badge warn" title="${m.WarningCount} warning${m.WarningCount > 1 ? "s" : ""}">⚠ ${m.WarningCount}</span>` : "";
+  return `<div class="tile ${s}" role="button" tabindex="0" title="${esc(m.Name)}: open" ${on(`go("m", ${J(m.Name)})`)}><div class="in">
+    <div class="hd"><span class="dot ${s}"></span><span class="nm">${esc(m.Name)}</span>${badge}${powerBtn(m)}</div>
+    <div class="sub">${statusLine(m)}</div>
+    <div class="mx">
+      <div><div class="k">CPU</div>${temp(m.CpuTemperatureC)}<div class="l">${m.Online ? pctLoad(m.CpuLoadPercent) : "&nbsp;"}</div></div>
+      <div><div class="k">GPU</div>${gpuless ? `<div class="v">—</div><div class="l">no GPU</div>` : temp(m.GpuTemperatureC) + `<div class="l">${m.Online ? pctLoad(m.GpuLoadPercent) : "&nbsp;"}</div>`}</div>
+      <div><div class="k">Fans</div><div class="v">${m.FanDutyPercent == null ? "—" : +m.FanDutyPercent + "<small>%</small>"}</div><div class="l">&nbsp;</div></div>
+    </div>
+    <div class="ft">${verBtn(m, newest)}${osBtn(m)}</div>
+  </div></div>`;
+}
+function fleetStatus(){
+  const online = machines.filter(m => m.Online).length, n = machines.length;
+  const failsafe = machines.filter(m => m.Online && m.Failsafe).length, frozen = machines.filter(m => m.Health).length;
+  const warnings = machines.reduce((a, m) => a + (m.Online ? m.WarningCount || 0 : 0), 0);
+  const healHubs = Object.keys(selfheal.current || {}).filter(k => k.startsWith("hub ")).length;
+  const issues = [failsafe ? `<span class="bad">${failsafe} failsafe</span>` : "", frozen + healHubs ? `<span class="bad">${frozen + healHubs} frozen</span>` : "",
+    warnings ? `<span class="warn">⚠ ${warnings}</span>` : ""].filter(Boolean);
+  const worst = failsafe || frozen || healHubs || online < n ? "bad" : warnings ? "warn" : "ok";
+  $("fleetDot").className = "dot " + (n ? worst : "");
+  $("fleetStatus").className = "status " + (n ? worst : "");
+  $("fleetText").innerHTML = (n ? `<span class="long">${online} of ${n} online</span><span class="short">${online}/${n} online</span>` : "no servers") + (issues.length ? " · " + issues.join(" · ") : "");
+}
+function extras(){
+  const parts = [], dk = machines.filter(m => m.Docker);
+  if (dk.length) {
+    const run = dk.reduce((a, m) => a + (m.Docker.Running || 0), 0), total = dk.reduce((a, m) => a + (m.Docker.Total || 0), 0);
+    const stopped = dk.flatMap(m => m.Docker.Stopped || []);
+    parts.push(`<span title="${esc(stopped.length ? "Stopped: " + stopped.join(", ") : "All containers running")}"><b>Containers</b>${run}/${total}${stopped.length ? ` · <span class="warn">${stopped.length} stopped</span>` : ""}</span>`);
+  }
+  if (sab) {
+    if (!sab.Reachable) parts.push(`<span><b>Downloads</b><span class="warn">not answering</span></span>`);
+    else { const active = sab.Items > 0 && !sab.Paused && sab.KBps > 0, speed = sab.KBps >= 1024 ? (sab.KBps / 1024).toFixed(1) + " MB/s" : Math.round(sab.KBps) + " KB/s";
+      parts.push(`<span title="${esc(sab.Current || "")}"><b>Downloads</b>${active ? speed : sab.Paused ? "paused" : "idle"}${sab.Items ? ` · ${+sab.Items} queued` : ""}${active && sab.TimeLeft ? ` · ${esc(sab.TimeLeft)} left` : ""}</span>`); }
+  }
+  const disks = machines.flatMap(m => (m.Storage || []).map(d => ({ m: m.Name, ...d }))).filter(d => d.TotalBytes > 0);
+  if (disks.length) {
+    const full = disks.reduce((a, d) => d.UsedBytes / d.TotalBytes > a.UsedBytes / a.TotalBytes ? d : a), p = full.UsedBytes * 100 / full.TotalBytes;
+    parts.push(`<span><b>Fullest disk</b><span class="${p >= 95 ? "bad" : p >= 85 ? "warn" : ""}">${esc(full.m)} ${esc(full.Name)} ${p.toFixed(0)}%</span></span>`);
+  }
+  $("extras").innerHTML = parts.join("");
+  $("extras").style.display = parts.length ? "" : "none";
+}
+// pick the columns × rows that give tiles the best card shape for this screen and this many machines
+function layout(){
+  const g = $("grid"), n = Math.max(1, machines.length), W = g.clientWidth, Hh = g.clientHeight;
+  if (!W || !Hh) return;
+  const gap = parseFloat(getComputedStyle(g).columnGap) || 8;
+  let cols = 1;
+  if (innerWidth < 560) cols = n > 5 ? 2 : 1; // a phone in portrait: one full-width row per machine
+  else {
+    let best = Infinity;
+    for (let c = 1; c <= n; c++) {
+      const r = Math.ceil(n / c); if (c > 1 && (c - 1) * r >= n) continue;
+      const w = (W - gap * (c - 1)) / c, h = (Hh - gap * (r - 1)) / r;
+      const score = Math.abs(Math.log((w / h) / 1.25)) + 0.35 * (c * r - n);
+      if (score < best) { best = score; cols = c; }
+    }
+  }
+  g.style.setProperty("--cols", cols); g.style.setProperty("--rows", Math.ceil(n / cols));
+}
+new ResizeObserver(layout).observe($("grid"));
+function renderDash(){
+  fleetStatus(); lightsBar(); extras();
+  const newest = newestVersion();
+  $("grid").innerHTML = machines.length ? machines.map(m => tile(m, newest)).join("")
+    : `<div class="empty">${loaded ? "No servers in the fleet yet" : "Loading…"}</div>`;
+  layout();
+}
+
+/* ---------------- fleet lighting / cooling / screens settings (moved off the dashboard) ---------------- */
+let editing = false;
+const uid = s => "u" + Array.from(String(s ?? "fleet")).map(c => c.codePointAt(0).toString(36)).join("");
+const LIGHT_KEYS = ["RgbEnabled","RgbOff","RgbR","RgbG","RgbB","RgbBrightness","RgbEffect","RgbSpeed","Blackout"];
+const SPEEDS = ["","Slowest","Slow","Medium","Fast","Fastest"];
+function ownLight(name){
+  const o = settings && settings.state && settings.state.Overrides ? settings.state.Overrides[name] : null;
+  return o && LIGHT_KEYS.some(k => o[k] != null) ? o : null;
+}
+function lightFor(name){ const f = fleetLight() || {}, o = ownLight(name) || {}; const r = {}; LIGHT_KEYS.forEach(k => r[k] = o[k] ?? f[k]); return r; }
+function syncBadge(m){ return m.InSync === true ? `<span class="sbadge sync">in sync</span>` : m.InSync === false ? `<span class="sbadge differs">differs from fleet</span>` : ""; }
+function mode(L){ return L.Blackout ? "blackout" : L.RgbOff ? "off" : L.RgbEffect === "Rainbow" ? "rainbow" : L.RgbEffect === "Gta6" ? "gta6" : "colour"; }
+function sendLight(scope, L){
+  return scope == null ? put("/api/fleet/settings/lighting", { ...L, RgbEnabled:true, managed:true })
+                       : put(`/api/fleet/machines/${encodeURIComponent(scope)}/lighting`, { ...L, RgbEnabled:true });
+}
+function lightControls(scope, L){
+  const id = uid(scope), md = mode(L), cur = hexOf(L);
+  const set = patch => on(`sendLight(${J(scope)}, Object.assign(${J(L)}, ${patch}))`);
+  return `<div class="ctl"><label>Effect</label><div class="seg">
+      <button class="${md==="colour"?"on":""}" ${set(`{RgbEffect:"Static",RgbOff:false,Blackout:false}`)}>Colour</button>
+      <button class="${md==="rainbow"?"on":""}" ${set(`{RgbEffect:"Rainbow",RgbOff:false,Blackout:false}`)}>Rainbow</button>
+      <button class="${md==="gta6"?"on":""}" ${set(`{RgbEffect:"Gta6",RgbOff:false,Blackout:false}`)}>GTA 6</button>
+      <button class="${md==="off"?"on":""}" ${set(`{RgbOff:true,Blackout:false}`)}>Lights out</button>
+      <button class="${md==="blackout"?"on":""}" ${set(`{Blackout:true}`)}>Blackout</button></div></div>
+    ${md === "colour" ? `<div class="ctl"><label>Colour</label>${SWATCHES.map(([h,n,ink]) => `<button class="sw${h===cur?" on":""}" title="${esc(n)}" style="background:#${esc(h)};color:#${esc(ink)}"
+        ${set(`{RgbR:${parseInt(h.slice(0,2),16)},RgbG:${parseInt(h.slice(2,4),16)},RgbB:${parseInt(h.slice(4,6),16)},RgbEffect:"Static",RgbOff:false,Blackout:false}`)}>${h===cur?"✓":""}</button>`).join("")}
+        </div>` : ""}
+    ${md === "rainbow" ? `<div class="ctl"><label>Speed</label><input type="range" min="1" max="5" step="1" value="${+(L.RgbSpeed ?? 3)}"
+        oninput="${esc(`document.getElementById(${J(id + "-spd")}).textContent = ${J(SPEEDS)}[this.value]`)}" onchange="${esc(`sendLight(${J(scope)}, Object.assign(${J(L)}, {RgbSpeed:+this.value}))`)}"><span class="val" id="${id}-spd">${SPEEDS[L.RgbSpeed ?? 3] || ""}</span></div>` : ""}
+    ${md === "colour" || md === "rainbow" ? `<div class="ctl"><label>Brightness</label><input type="range" min="0" max="100" value="${+(L.RgbBrightness ?? 100)}"
+        oninput="${esc(`document.getElementById(${J(id + "-bri")}).textContent = this.value + "%"`)}" onchange="${esc(`sendLight(${J(scope)}, Object.assign(${J(L)}, {RgbBrightness:+this.value}))`)}"><span class="val" id="${id}-bri">${+(L.RgbBrightness ?? 100)}%</span></div>` : ""}`;
+}
+function fleetLightingCard(){
+  const on_ = fleetManaged(), L = fleetLight() || {};
+  return `<div class="card light"><div class="row"><span class="cname">All servers</span>
+      <span class="cmeta"><div class="seg"><button class="${on_?"on":""}" ${on(`sendLight(null, ${J(L)})`)}>Fleet</button>
+      <button class="${on_?"":"on"}" ${on(`put("/api/fleet/settings/lighting", Object.assign(${J(L)}, {managed:false}))`)}>Each server</button></div></span></div>
+    ${on_ ? lightControls(null, L) : `<div class="note">Each server keeps its own lighting. Pick Fleet to set every server at once.</div>`}</div>`;
+}
+function machineLightingCard(m, heading){
+  if (!m.Capabilities || !m.Capabilities.Lighting) return "";
+  if (!fleetManaged()) return `<div class="card light"><span class="cname">${heading}</span><div class="note">The fleet doesn't manage lighting; this server keeps its own (set it on the server, or switch the fleet lighting to Fleet).</div></div>`;
+  const own = ownLight(m.Name), S = J(m.Name);
+  return `<div class="card light"><div class="row"><span class="cname">${heading}</span>
+      <span class="cmeta"><div class="seg"><button class="${own?"":"on"}" ${on(`put("/api/fleet/machines/" + encodeURIComponent(${S}) + "/lighting", {follow:true})`)}>Follow fleet</button>
+      <button class="${own?"on":""}" ${on(`sendLight(${S}, ${J(lightFor(m.Name))})`)}>Own</button></div></span></div>
+    ${own ? lightControls(m.Name, lightFor(m.Name)) : `<div class="note">Uses the fleet lighting.</div>`}
+    ${m.PushError ? `<div class="note" style="color:var(--warn)">Last push failed: ${esc(m.PushError)}</div>` : ""}</div>`;
+}
+const SECTION_KEYS = { cooling: ["Mode","Source","CurvePoints"], screens: ["TurzxScreen","TurzxBrightness","TurzxMetric"] };
+const SECTION_NAME = { cooling:"Cooling", screens:"Screens" };
+const managedSection = s => !!(settings && settings.state && (settings.state.Managed || []).includes(SECTION_NAME[s]));
+function ownSection(name, s){
+  const o = settings && settings.state && settings.state.Overrides ? settings.state.Overrides[name] : null;
+  return o && SECTION_KEYS[s].some(k => o[k] != null) ? o : null;
+}
+function valuesFor(name, s){ const f = (settings && settings.state && settings.state.Profile) || {}, o = (name && ownSection(name, s)) || {}; const r = {}; SECTION_KEYS[s].forEach(k => r[k] = o[k] ?? f[k]); return r; }
+function sendSection(s, scope, v){
+  return scope == null ? put(`/api/fleet/settings/${s}`, { ...v, managed:true })
+                       : put(`/api/fleet/machines/${encodeURIComponent(scope)}/${s}`, v);
+}
+function coolingControls(scope, v){
+  // the fans always follow the curve (#116): both points at one duty = a constant speed
+  const id = uid(scope), pts = (v.CurvePoints || []).length >= 2 ? v.CurvePoints : [{TemperatureC:20,DutyPercent:0},{TemperatureC:80,DutyPercent:100}];
+  const apply = `const g = k => +document.getElementById(${J(id)} + "-" + k).value; sendSection("cooling", ${J(scope)}, Object.assign(${J(v)}, {Mode:"Curve"}, {CurvePoints:[{TemperatureC:g("t0"),DutyPercent:g("d0")},{TemperatureC:g("t1"),DutyPercent:g("d1")}]}))`;
+  return `<div class="ctl"><label>Curve</label>
+        <input id="${id}-t0" type="number" min="20" max="99" value="${+pts[0].TemperatureC}" style="width:62px"> °C →
+        <input id="${id}-d0" type="number" min="0" max="100" value="${+pts[0].DutyPercent}" style="width:58px"> %, rising to
+        <input id="${id}-d1" type="number" min="0" max="100" value="${+pts[1].DutyPercent}" style="width:58px"> % at
+        <input id="${id}-t1" type="number" min="21" max="100" value="${+pts[1].TemperatureC}" style="width:62px"> °C
+        <div class="seg"><button class="on" ${on(apply)}>Apply</button></div></div>
+      <div class="note">Each server follows the hotter of its own CPU and GPU (a server without a GPU uses its CPU). An unreadable temperature still means 100 %. Both points at one duty keep the fans at that speed.</div>`;
+}
+function screensControls(scope, v){
+  const id = uid(scope), set = patch => on(`sendSection("screens", ${J(scope)}, Object.assign(${J(v)}, ${patch}))`);
+  return `<div class="ctl"><label>Turzx dashboard</label><div class="seg">
+      <button class="${v.TurzxScreen === "Metrics" ? "on" : ""}" ${set(`{TurzxScreen:"Metrics"}`)}>On</button>
+      <button class="${v.TurzxScreen === "Off" ? "on" : ""}" ${set(`{TurzxScreen:"Off"}`)}>Off</button></div>
+      <input type="range" min="0" max="100" value="${+(v.TurzxBrightness ?? 100)}" oninput="${esc(`document.getElementById(${J(id + "-tb")}).textContent = this.value + "%"`)}"
+        onchange="${esc(`sendSection("screens", ${J(scope)}, Object.assign(${J(v)}, {TurzxBrightness:+this.value}))`)}"><span class="val" id="${id}-tb">${+(v.TurzxBrightness ?? 100)}%</span></div>`;
+}
+const CONTROLS = { cooling: coolingControls, screens: screensControls };
+const DEFAULTS = { cooling: { Mode:"Curve", Source:"Hottest", CurvePoints:[{TemperatureC:20,DutyPercent:0},{TemperatureC:80,DutyPercent:100}] } };
+function fleetSectionCard(s){
+  const label = SECTION_NAME[s].toLowerCase(), managed = managedSection(s);
+  const v = managed ? valuesFor(null, s) : Object.assign({}, valuesFor(null, s), s === "cooling" ? DEFAULTS.cooling : {});
+  return `<div class="card light"><div class="row"><span class="cname">All servers</span>
+      <span class="cmeta"><div class="seg"><button class="${managed?"on":""}" ${on(`sendSection(${J(s)}, null, ${J(v)})`)}>Fleet</button>
+      <button class="${managed?"":"on"}" ${on(`put("/api/fleet/settings/${s}", Object.assign(${J(v)}, {managed:false}))`)}>Each server</button></div></span></div>
+    ${managed ? CONTROLS[s](null, v) : `<div class="note">Each server keeps its own ${label}. Pick Fleet to set every server at once${s === "cooling" ? " (starts as the CPU/GPU curve 0 % at 20 °C → 100 % at 80 °C)" : ""}.</div>`}</div>`;
+}
+function machineSectionCard(s, m, heading){
+  if (!managedSection(s)) return "";
+  if (s === "screens" && m.Capabilities && !m.Capabilities.Turzx) return "";
+  const own = ownSection(m.Name, s), S = J(m.Name);
+  return `<div class="card light"><div class="row"><span class="cname">${heading}</span>
+      <span class="cmeta"><div class="seg"><button class="${own?"":"on"}" ${on(`put("/api/fleet/machines/" + encodeURIComponent(${S}) + "/${s}", {follow:true})`)}>Follow fleet</button>
+      <button class="${own?"on":""}" ${on(`sendSection(${J(s)}, ${S}, ${J(valuesFor(m.Name, s))})`)}>Own</button></div></span></div>
+    ${own ? CONTROLS[s](m.Name, valuesFor(m.Name, s)) : `<div class="note">Uses the fleet ${SECTION_NAME[s].toLowerCase()}.</div>`}</div>`;
+}
+function auditCard(n){
+  const audit = ((settings && settings.audit) || []).slice(0, n || 20).map(a => { try { const e = JSON.parse(a); return `${esc(new Date(e.at).toLocaleString())} · ${esc(e.who)} · ${esc(e.what)}`; } catch { return ""; } }).filter(Boolean);
+  return audit.length ? `<h2>Recent changes</h2><div class="card"><div class="audit" style="margin:0">${audit.join("<br>")}</div></div>` : "";
+}
+function head(title, sub){
+  return `<div class="phead"><button class="back" onclick="go('dash')">← All servers</button><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div></div>`;
+}
+function readOnly(){ return settings && !settings.writable ? `<div class="card"><div class="note" style="margin:0">This hub is read-only (no fleet state file), so fleet settings can't be changed here.</div></div>` : ""; }
+function perMachine(cards, title){ const html = cards.filter(Boolean).join(""); return html ? `<h2>${title || "Each server"}</h2><div class="cards">${html}</div>` : ""; }
+function coolingPage(){
+  if (!settings || !settings.writable) return head("Cooling") + readOnly();
+  return head("Cooling", "One fan curve for every server, or a server's own")
+    + fleetSectionCard("cooling") + perMachine(machines.map(m => machineSectionCard("cooling", m, esc(m.Name) + syncBadge(m)))) + auditCard(5);
+}
+function lightingPage(){
+  if (!settings || !settings.writable) return head("Lighting") + readOnly();
+  return head("Lighting", "One look for every server, or a server's own")
+    + fleetLightingCard() + perMachine(machines.map(m => machineLightingCard(m, esc(m.Name) + syncBadge(m)))) + auditCard(5);
+}
+// Android kiosk displays (#160): page, brightness, screen on/off and orientation; Blackout follows the fleet
+function putDisplay(name, body){ return put(`/api/fleet/displays/${encodeURIComponent(name)}`, body); }
+function changePage(name, current){
+  const url = prompt(`Page for ${name}:`, current || "https://");
+  if (url && url !== current) putDisplay(name, { url });
+}
+function displaysSection(){
+  if (!displays.length) return "";
+  return `<h2>Wall displays · ${displays.filter(d => d.Online).length} of ${displays.length} online${fleetBlackout == null ? "" : ` · fleet Blackout ${fleetBlackout ? "on" : "off"}`}</h2><div class="cards">` + displays.map(d => {
+    const s = d.Status || {}, N = J(d.Name), id = uid(d.Name);
+    const where = !d.Online ? `offline${d.Error ? " · " + d.Error : ""}` : [s.Blackout ? "blackout" : s.ScreenOn ? "on" : "screen off",
+      s.BatteryPercent != null ? `battery ${s.BatteryPercent}%${s.Charging ? " ⚡" : ""}` : null, s.Version ? `v${s.Version}` : null].filter(Boolean).join(" · ");
+    return `<div class="card light">
+      <div class="row"><span class="dot ${d.Online ? (d.SyncError ? "warn" : "ok") : "bad"}"></span><span class="cname">${esc(d.Name)}</span><span class="cmeta">${esc(where)}</span></div>
+      ${d.Online ? `<div class="sub" style="margin:8px 0 0;word-break:break-all">${esc(s.Url)}</div>
+      <div class="ctl"><label>Screen</label><div class="seg">
+        <button class="${s.ScreenOn ? "on" : ""}" ${on(`putDisplay(${N}, {screenOn:true})`)}>On</button>
+        <button class="${s.ScreenOn ? "" : "on"}" ${on(`putDisplay(${N}, {screenOn:false})`)}>Off</button>
+        <button ${on(`changePage(${N}, ${J(s.Url || "")})`)}>Change page</button></div></div>
+      <div class="ctl"><label>Brightness</label><input type="range" min="0" max="100" value="${+(s.Brightness ?? 100)}"
+        oninput="${esc(`document.getElementById(${J(id + "-b")}).textContent = this.value + "%"`)}" onchange="${esc(`putDisplay(${N}, {brightness:+this.value})`)}"><span class="val" id="${id}-b">${+(s.Brightness ?? 100)}%</span></div>
+      <div class="ctl"><label>Orientation</label><div class="seg">${["portrait","landscape","auto"].map(o =>
+        `<button class="${s.Orientation === o ? "on" : ""}" ${on(`putDisplay(${N}, {orientation:${J(o)}})`)}>${o[0].toUpperCase() + o.slice(1)}</button>`).join("")}</div></div>
+      ${d.FollowBlackout ? "" : `<div class="note">Doesn't follow the fleet's Blackout.</div>`}
+      ${d.SyncError ? `<div class="note">${esc(d.SyncError)}</div>` : ""}` : ""}</div>`;
+  }).join("") + "</div>";
+}
+function screensPage(){
+  const turzx = settings && settings.writable
+    ? `<h2>Turzx screens</h2>` + fleetSectionCard("screens") + perMachine(machines.map(m => machineSectionCard("screens", m, esc(m.Name) + syncBadge(m))))
+    : readOnly();
+  return head("Screens", "Turzx screens and the wall displays") + turzx + displaysSection();
+}
+/* fleet status: self-heal (#177), OS updates (#129), the failover group (#68) and the audit log */
+function osLine(m){
+  if (!m.OsSummary) return `<div class="osup">OS: no report</div>`;
+  const btn = m.OsCanInstall ? ` <div class="seg" style="display:inline-flex;margin-left:8px"><button ${on(`osUpdate(${J(m.Name)})`)}>Install OS updates</button></div>` : "";
+  return `<div class="osup${m.OsBehind ? " behind" : ""}">${m.OsBehind ? "⚠" : "✓"} OS: ${esc(m.OsSummary)}${btn}</div>`;
+}
+function statusPage(){
+  const hubs = Object.entries(selfheal.current || {}), events = selfheal.events || [];
+  const heal = `<h2>Self-heal</h2><div class="card">` + (hubs.length ? hubs.map(([k, v]) => `<div class="banner bad" style="margin:0 0 8px">${esc(k)}: ${esc(v)}</div>`).join("") : `<div class="note" style="margin:0">Nothing frozen right now.</div>`)
+    + (events.length ? `<div class="audit">${events.map(e => `${esc(new Date(e.AtUtc).toLocaleString())} · ${esc(e.What)}`).join("<br>")}</div>` : "") + `</div>`;
+  const os = `<h2>OS updates</h2><div class="cards">` + machines.map(m => `<div class="card"><div class="row"><span class="dot ${stateOf(m)}"></span><span class="cname">${esc(m.Name)}</span>
+      <span class="cmeta">${esc([m.Platform, dmVersion(m)].filter(Boolean).join(" · "))}</span></div>${m.Online ? osLine(m) : `<div class="osup">offline</div>`}</div>`).join("") + `</div>`;
+  const f = settings && settings.failover;
+  const group = f ? `<h2>Hubs</h2><div class="card"><div class="note" style="margin:0">This hub: ${esc(f.self)} (${esc(f.role)})</div>${Array.isArray(f.hubs) ? `<div class="audit">${f.hubs.map(h => `${esc(h.name)} · ${esc(h.role || "?")} · priority ${esc(h.priority)} · ${h.online ? "online" : "offline"}${h.self ? " (this hub)" : ""}`).join("<br>")}</div>` : ""}</div>` : "";
+  const online = machines.filter(m => m.Online).length;
+  return head("Fleet status", `${online} of ${machines.length} online${settings && settings.user ? " · signed in as " + esc(settings.user) : ""}`) + heal + os + group + auditCard(20);
+}
+/* a machine's drill-down: its numbers, overrides, warnings, devices, storage and containers; the full agent page one tap further */
+function caps(c){
+  if (!c) return "";
+  const names = { CorsairHubs:"Corsair", LianLiFans:"Lian Li", MotherboardFans:"Board fans", MotherboardRgb:"Board RGB", RamRgb:"RAM RGB", GpuRgb:"GPU RGB", Turzx:"Turzx" };
+  return `<div class="chips">${Object.keys(names).filter(k => c[k]).map(k => `<span class="cap">${names[k]}</span>`).join("")}</div>`;
+}
+function seen(m){ return m.Online ? "online" : m.Health ? "frozen" : (m.SecondsSinceSeen == null ? "never seen" : `offline · seen ${ago(m.SecondsSinceSeen)}`); }
+function machinePage(name){
+  const m = machines.find(x => x.Name === name);
+  if (!m) return head(esc(name), loaded ? "not in the fleet" : "loading…");
+  const d = detail && detail.summary && detail.summary.Name === m.Name ? detail.status : null, N = J(m.Name);
+  const meta = [m.MachineName, m.Platform, dmVersion(m) && "DeviceMaster " + dmVersion(m)].filter(Boolean).join(" · ");
+  const acts = m.Online
+    ? `<a class="openfull" href="/m/${esc(encodeURIComponent(m.Name))}/">Fans, devices and screen →</a>
+       <button ${on(`updateNow(${N})`)}>⇪ Update DeviceMaster</button>${m.OsCanInstall ? `<button ${on(`osUpdate(${N})`)}>Install OS updates</button>` : ""}
+       <button ${on(`askPower(${N}, "reboot")`)}>↻ Restart</button><button class="danger" ${on(`askPower(${N}, "off")`)}>⏻ Shut down</button>`
+    : (m.CanWake ? `<button class="go" ${on(`askPower(${N}, "on")`)}>⏻ Power on</button>` : "");
+  const heal = m.Health ? `<div class="banner bad">Self-heal: ${esc(m.Health)}</div>` : "";
+  const banners = heal + (!m.Online ? `<div class="banner off">Not answering${m.Error ? ` — ${esc(m.Error)}` : ""}. It keeps running on its own settings.</div>`
+    : (m.Failsafe ? `<div class="banner bad">Failsafe: fans at 100 % (temperature unreadable)</div>` : "") + osLine(m));
+  let html = head(esc(m.Name) + syncBadge(m), esc(seen(m)) + (m.Online && m.UptimeSeconds != null ? " · up " + up(m.UptimeSeconds) : "") + (meta ? " · " + esc(meta) : ""))
+    + `<div class="seg acts">${acts}</div>`
+    + `<div class="card"><div class="stats">
+        <div class="stat"><div class="k">CPU</div><div class="v">${deg(m.CpuTemperatureC)}</div><div class="l">${pctLoad(m.CpuLoadPercent)}</div></div>
+        <div class="stat"><div class="k">GPU</div><div class="v">${deg(m.GpuTemperatureC)}</div><div class="l">${pctLoad(m.GpuLoadPercent)}</div></div>
+        <div class="stat"><div class="k">Fans</div><div class="v">${m.FanDutyPercent == null ? "—" : +m.FanDutyPercent + "%"}</div><div class="l">${m.FanCount ? +m.FanCount + " under control" : "&nbsp;"}</div></div></div>
+      ${banners}
+      <div class="note">Fans follow ${esc(m.Source || "—")}${m.SourceTemperatureC != null ? ` at ${(+m.SourceTemperatureC).toFixed(1)} °C` : ""}${m.Mode ? " · " + esc(m.Mode) : ""}${m.RamTotalGb ? ` · RAM ${(+m.RamUsedGb).toFixed(1)} / ${(+m.RamTotalGb).toFixed(0)} GB` : ""}</div>
+      ${caps(m.Capabilities)}</div>`;
+  if (settings && settings.writable) html += perMachine([machineSectionCard("cooling", m, "Cooling"), machineLightingCard(m, "Lighting"), machineSectionCard("screens", m, "Turzx screen")], "Fleet settings for this server");
+  if (d && d.Warnings && d.Warnings.length) html += `<div class="card"><b>Warnings</b><ul class="warn">${d.Warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>`;
+  if (d && d.Notes && d.Notes.length) html += `<div class="note" style="margin:0 0 14px">${d.Notes.map(n => `ℹ ${esc(n)}`).join("<br>")}</div>`; // settled facts, not warnings
+  if (d && d.Devices && d.Devices.length) html += `<div class="card"><b>Devices</b><table><tr><th>Device</th><th>Family</th><th>RPM</th><th>Duty</th></tr>` +
+    d.Devices.map(x => `<tr><td>${esc(x.Name)}</td><td>${esc(x.Family)}</td><td>${esc(x.Rpm ?? "—")}</td><td>${esc(x.AppliedDutyPercent)}%</td></tr>`).join("") + "</table></div>";
+  const disks = (m.Storage || []).filter(x => x.TotalBytes > 0);
+  if (disks.length) html += `<div class="card"><b>Storage</b>` + disks.map(x => { const p = x.UsedBytes * 100 / x.TotalBytes;
+    return `<div class="disk"><div class="lbl">${esc(x.Name)}<span>${bytes(x.UsedBytes)} / ${bytes(x.TotalBytes)} · ${p.toFixed(0)}%</span></div><div class="bar"><i class="${p >= 95 ? "bad" : p >= 85 ? "warn" : ""}" style="width:${p.toFixed(1)}%"></i></div></div>`; }).join("") + `</div>`;
+  if (m.Docker) html += `<div class="card"><b>Containers</b> <span class="sub">${+m.Docker.Running} of ${+m.Docker.Total} running</span>${(m.Docker.Stopped || []).length
+    ? `<div class="note">Stopped: ${m.Docker.Stopped.map(esc).join(", ")}</div>` : ""}</div>`;
+  return html;
+}
+
+/* ---------------- render + refresh ---------------- */
+function render(){
+  if (view.kind === "dash") { renderDash(); return; }
+  if (editing) return; // never redraw under a slider being dragged or a number being typed
+  const pages = { cooling: coolingPage, lighting: lightingPage, screens: screensPage, status: statusPage };
+  $("page").innerHTML = view.kind === "m" ? machinePage(view.name) : pages[view.kind]();
+  document.title = (view.kind === "m" ? view.name : view.kind[0].toUpperCase() + view.kind.slice(1)) + " · DeviceMaster";
+}
+document.addEventListener("pointerdown", e => { if (e.target.closest && e.target.closest(".light")) editing = true; });
+document.addEventListener("pointerup", () => setTimeout(() => editing = false, 400));
+document.addEventListener("focusin", e => { if (e.target.type === "number") editing = true; });
+document.addEventListener("focusout", e => { if (e.target.type === "number") setTimeout(() => editing = false, 300); });
+const getJson = async url => { const r = await fetch(url, { cache:"no-store" }); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); };
+async function refresh(){
+  try {
+    const [home, st, sh, ds] = await Promise.all([getJson("/api/fleet/home"), getJson("/api/fleet/settings"),
+      getJson("/api/fleet/selfheal").catch(() => ({})), getJson("/api/fleet/displays").catch(() => null)]);
+    machines = home.machines || []; sab = home.sabnzbd || null; settings = st; selfheal = sh || {};
+    displays = (ds && ds.displays) || home.displays || []; fleetBlackout = ds ? ds.fleetBlackout : null;
+    if (view.kind === "m") detail = await getJson("/api/fleet/machines/" + encodeURIComponent(view.name)).catch(() => null);
+    loaded = true; $("stale").style.display = "none";
+    render();
+  } catch { $("stale").style.display = "block"; }
+}
+function tick(){ // the wall display's clock: date beside the time
+  if (!kiosk) return;
+  const d = new Date(), parts = d.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}).split(/\s+/);
+  $("clock").innerHTML = esc(parts[0]) + (parts[1] ? `<small>${esc(parts[1])}</small>` : "");
+  $("date").textContent = d.toLocaleDateString([], {weekday:"short", day:"numeric", month:"short"});
+}
+show(); tick(); setInterval(tick, 1000);
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>
+""";
+}
