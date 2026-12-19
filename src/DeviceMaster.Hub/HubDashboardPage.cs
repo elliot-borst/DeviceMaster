@@ -2,8 +2,9 @@ namespace DeviceMaster.Hub;
 
 /// <summary>
 /// The fleet dashboard (#200): ONE single-page view of every server for the phone, the wall display
-/// (<c>/display</c>, kiosk look) and the Windows app. The main view never scrolls: a top bar (fleet status,
-/// quick fleet lighting, Cooling / Lighting / Screens buttons) and one tile per machine, laid out from the
+/// (<c>/display</c>, kiosk look) and the Windows app. The main view never scrolls: one top row (a fleet status
+/// dot, the fleet lighting dropdown with Blackout in it, Cooling / Lighting / Screens buttons) and one tile per
+/// machine (its numbers, update buttons beside the power button, its own disks, #227), laid out from the
 /// viewport and the number of machines. Everything else is a click away on hash routes of the same page:
 /// <c>#m/{name}</c> (a machine's drill-down), <c>#cooling</c>, <c>#lighting</c> and <c>#status</c> (self-heal,
 /// OS updates, wall displays, audit); the Screens button opens the fleet Screens page (<c>/screens</c>, #202).
@@ -37,12 +38,15 @@ body.v-dash { height:100vh; height:100dvh; overflow:hidden; user-select:none; -w
 #dash { height:100%; display:flex; flex-direction:column; gap:var(--gap); padding:var(--pad);
   padding-top:max(var(--pad), env(safe-area-inset-top)); padding-bottom:max(var(--pad), env(safe-area-inset-bottom));
   padding-left:max(var(--pad), env(safe-area-inset-left)); padding-right:max(var(--pad), env(safe-area-inset-right)); }
-.top { display:flex; flex-wrap:wrap; align-items:center; gap:8px clamp(8px,1vw,16px); flex:none; }
+/* the top bar (#227): one row on a phone — fleet status dot, the effect dropdown (Blackout is one of its
+   options), the current colour while the lights are on Colour, then Cooling / Lighting / Screens */
+.top { display:flex; flex-wrap:wrap; align-items:center; gap:6px clamp(6px,1vw,16px); flex:none; }
 .title { font-size:1.35em; font-weight:800; background:var(--grad); -webkit-background-clip:text; background-clip:text; color:transparent; white-space:nowrap; }
-.status { display:inline-flex; align-items:center; gap:.5em; min-height:44px; padding:0 1em; border-radius:10px; background:var(--card); border:1px solid var(--line); font-weight:600; white-space:nowrap; }
+.status { display:inline-flex; align-items:center; justify-content:center; gap:.45em; min-height:44px; min-width:44px; padding:0 .8em; border-radius:10px; background:var(--card); border:1px solid var(--line); font-weight:600; white-space:nowrap; }
 .status.warn { border-color:#5c4a14; } .status.bad { border-color:#5b1d20; }
 .status .warn { color:var(--warn); } .status .bad { color:#fca5a5; }
-.lights { display:flex; align-items:center; gap:6px; }
+#fleetText:empty { display:none; }
+.lights { display:flex; align-items:center; gap:6px; min-width:0; }
 .nav { display:flex; gap:6px; margin-left:auto; }
 .navb, .chip { min-height:44px; min-width:44px; padding:0 .9em; border-radius:10px; background:var(--card); border:1px solid var(--line); color:var(--dim);
   font-weight:600; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:.4em; }
@@ -63,40 +67,48 @@ body.kiosk .when { display:flex; }
 .date { color:var(--dim); }
 .sw { width:40px; height:40px; margin:2px; border-radius:10px; border:0; padding:0; display:inline-flex; align-items:center; justify-content:center; font-weight:900; font-size:20px; line-height:1; }
 .sw.on { box-shadow:0 0 0 3px var(--bg), 0 0 0 5px var(--text); } /* selected: a tick + a white ring, visible on every colour */
-.swinline { display:none; }
-.swwrap { position:relative; }
-.colourbtn i { width:1em; height:1em; border-radius:4px; display:inline-block; }
+/* the colour swatches only show when asked for (#227): a popover under the current-colour chip */
+.swwrap { position:relative; flex:none; }
+.colourbtn { padding:0; width:44px; }
+.colourbtn i { width:22px; height:22px; border-radius:6px; display:inline-block; box-shadow:0 0 0 1px rgba(255,255,255,.25) inset; }
 .swpop { position:absolute; top:calc(100% + 6px); left:0; z-index:7; background:var(--card); border:1px solid var(--line2); border-radius:14px; padding:8px;
   display:grid; grid-template-columns:repeat(3,44px); gap:6px; box-shadow:0 12px 32px rgba(0,0,0,.55); }
 .swpop .sw { margin:0; width:44px; height:44px; }
 .bri { display:none; align-items:center; gap:.4em; color:var(--dim); }
 .bri input { width:9vw; accent-color:var(--a2); height:32px; } .bri b { min-width:3em; color:var(--text); font-weight:600; }
-@media (max-width:999px) { .lights { order:9; width:100%; } }
-@media (max-width:699px) { .title { display:none; } .status .long { display:none; } .status { padding:0 .8em; } .navb { padding:0 .75em; } }
-@media (min-width:700px) { .status .short, .extras .short { display:none; } }
-@media (min-width:1500px) { .swinline { display:inline-flex; } .swwrap { display:none; } }
+@media (max-width:699px) { /* a phone: the whole bar fits one row, even while the colour chip shows */
+  .title, #fleetText { display:none; } .top, .nav, .lights { column-gap:5px; } .navb, .chip { padding:0 .5em; }
+  .status { padding:0; min-width:36px; } .colourbtn { width:38px; min-width:38px; }
+  .top select.effsel { padding-left:.55em; padding-right:1.5em; background-position:right .45em center, 0 0; min-width:0; } }
 @media (min-width:2100px) { .bri { display:inline-flex; } }
 .grid { flex:1; min-height:0; display:grid; gap:var(--gap); grid-template-columns:repeat(var(--cols,1),minmax(0,1fr)); grid-template-rows:repeat(var(--rows,1),minmax(0,1fr)); }
 .empty { color:var(--faint); align-self:center; justify-self:center; }
-.extras { flex:none; display:flex; gap:.5em 1.6em; flex-wrap:wrap; color:var(--dim); font-size:.9em; white-space:nowrap; overflow:hidden; max-height:2.8em; }
-.extras b { color:var(--faint); font-weight:600; text-transform:uppercase; letter-spacing:.06em; font-size:.85em; margin-right:.4em; }
-.extras .warn { color:var(--warn); } .extras .bad { color:#fca5a5; }
-@media (max-width:699px) { .extras { flex-wrap:nowrap; gap:1em; } .extras > span { overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; } .extras .long { display:none; } }
 /* ---- a machine tile: sized by the grid, its type sized by the tile (container units) ---- */
 .tile { container:tile / size; background:var(--card); border:1px solid var(--line); border-radius:clamp(12px,1.6vmin,20px); min-width:0; min-height:0; overflow:hidden; cursor:pointer; }
 .tile:hover { border-color:var(--line2); }
 .tile.bad { border-color:#5b1d20; box-shadow:0 0 0 1px #5b1d20 inset; } .tile.frozen { border-color:#4c3a7a; }
-.tile.off .mx, .tile.frozen .mx { opacity:.4; }
-.in { height:100%; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) auto; grid-template-areas:"hd" "sub" "mx" "ft";
+.tile.off .mx, .tile.frozen .mx, .tile.off .st, .tile.frozen .st { opacity:.4; }
+.in { height:100%; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) auto; grid-template-areas:"hd" "sub" "mx" "st";
   row-gap:clamp(2px,1.5cqh,12px); column-gap:4cqw; padding:clamp(8px,3.5cqmin,26px); }
+/* the header (#227): status dot, name, then the update buttons beside the power button */
 .hd { grid-area:hd; display:flex; align-items:center; gap:clamp(6px,2cqmin,14px); min-width:0; }
-.nm { font-size:clamp(16px,7.5cqmin,46px); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.nm { font-size:clamp(16px,6.5cqmin,44px); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
+.tl { margin-left:auto; display:flex; align-items:center; gap:6px; flex:none; }
+.tl .chip { font-size:clamp(12px,3.4cqmin,18px); background:var(--inset); padding:0 .75em; flex:none; }
+.chip.ok { color:var(--good); border-color:#1f5a46; font-weight:800; }
+/* each machine's own disks (#227): a line per disk, used / total and a thin bar */
+.st { grid-area:st; display:flex; gap:clamp(8px,3cqw,24px); min-width:0; align-self:end; }
+.dk { flex:1 1 0; min-width:0; max-width:22em; }
+.dl { display:flex; gap:.5em; font-size:clamp(10px,3.6cqmin,20px); color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.dl .dn { color:var(--faint); overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.dl .ds { margin-left:auto; flex:none; } .dl .ds.warn { color:var(--warn); } .dl .ds.bad { color:#fca5a5; }
+.st .bar { height:clamp(3px,1.2cqmin,8px); margin-top:3px; border:0; background:var(--line); }
 .dot { width:clamp(10px,3cqmin,18px); height:clamp(10px,3cqmin,18px); border-radius:50%; background:var(--faint); flex:none; }
 .dot.ok { background:var(--good); box-shadow:0 0 10px var(--good); } .dot.warn { background:var(--warn); } .dot.bad { background:var(--bad); box-shadow:0 0 10px var(--bad); }
 .dot.frozen { background:var(--frozen); }
 .badge { font-size:clamp(11px,3.4cqmin,18px); font-weight:700; padding:.15em .6em; border-radius:10px; border:1px solid var(--line); white-space:nowrap; flex:none; }
 .badge.warn { color:var(--warn); border-color:#5c4a14; } .badge.bad { color:#fca5a5; border-color:#5b1d20; background:#3a1214; }
-.pwr { margin-left:auto; flex:none; width:44px; height:44px; border-radius:10px; background:var(--inset); border:1px solid var(--line); color:var(--dim);
+.pwr { flex:none; width:44px; height:44px; border-radius:10px; background:var(--inset); border:1px solid var(--line); color:var(--dim);
   font-size:20px; display:inline-flex; align-items:center; justify-content:center; padding:0; }
 .pwr.go { color:var(--good); border-color:#1f5a46; } .pwr.dim { opacity:.3; cursor:default; }
 .pwr.busy { width:auto; padding:0 .8em; border-radius:10px; font-size:13px; cursor:default; }
@@ -104,26 +116,23 @@ body.kiosk .when { display:flex; }
 .sub .bad { color:#fca5a5; font-weight:600; }
 .mx { grid-area:mx; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(4px,2cqmin,16px); align-self:center; }
 .k { font-size:clamp(10px,3.6cqmin,20px); font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); }
-.v { font-size:clamp(20px,min(20cqmin,13cqw),120px); font-weight:700; line-height:1.05; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.v { font-size:clamp(20px,min(20cqmin,15cqw),120px); font-weight:700; line-height:1.05; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .v small { font-size:.45em; color:var(--dim); } .v.warn { color:var(--warn); } .v.bad { color:var(--bad); }
 .l { font-size:clamp(10px,3.8cqmin,22px); color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
-.ft { grid-area:ft; display:flex; gap:6px; min-width:0; align-items:center; }
-.ft .chip { font-size:clamp(12px,3.4cqmin,18px); background:var(--inset); padding:0 .8em; }
-.ft .chip { flex:none; } .ft .os { min-width:0; flex:0 1 auto; overflow:hidden; justify-content:flex-start; } .ft .os .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .chip.warn { color:var(--warn); border-color:#5c4a14; } .chip.dim { color:var(--faint); cursor:default; }
 /* a short, wide tile (a phone row): name across the top, status and buttons left, numbers right */
 @container tile (min-aspect-ratio: 2/1) and (max-height: 320px) {
-  .in { grid-template-columns:minmax(0,.95fr) minmax(0,1.2fr); grid-template-rows:auto minmax(0,1fr) auto; grid-template-areas:"hd hd" "sub mx" "ft mx"; }
+  .in { grid-template-columns:minmax(0,.95fr) minmax(0,1.2fr); grid-template-rows:auto minmax(0,1fr) auto; grid-template-areas:"hd hd" "sub mx" "st mx"; }
   .nm { font-size:clamp(16px,13cqh,36px); }
   .sub { font-size:clamp(11px,8cqh,18px); }
   .v { font-size:clamp(18px,min(22cqh,7.6cqw),72px); } .k, .l { font-size:clamp(10px,min(8cqh,3.4cqw),16px); }
-  .ft .chip { font-size:clamp(12px,8cqh,16px); }
+  .tl .chip { font-size:clamp(12px,8cqh,16px); }
+  .st { flex-direction:column; gap:clamp(2px,2cqh,8px); } .dl { font-size:clamp(10px,min(7.5cqh,3.2cqw),15px); }
 }
 @container tile (max-height:125px) { .sub { display:none; } }
 @container tile (max-height:200px) and (max-aspect-ratio: 2/1) { .sub, .l { display:none; } .v { font-size:clamp(18px,min(17cqh,12cqw),40px); } }
-@container tile (max-height:125px) and (min-aspect-ratio: 2/1) { .in { grid-template-rows:auto minmax(0,1fr); grid-template-areas:"hd mx" "ft mx"; } }
-.ft .c { display:none; }
-@container tile (max-width:480px) { .ft .t { display:none; } .ft .c { display:inline; } .ft .chip { padding:0 .65em; } }
+@container tile (max-height:125px) and (min-aspect-ratio: 2/1) { .in { grid-template-rows:auto minmax(0,1fr); grid-template-areas:"hd hd" "st mx"; } }
+@container tile (max-width:480px) { .tl .t { display:none; } .tl .chip { padding:0 .6em; } }
 /* ---- the pages behind the buttons: these may scroll ---- */
 #page { padding:max(var(--pad), env(safe-area-inset-top)) max(var(--pad), env(safe-area-inset-right)) 40px max(var(--pad), env(safe-area-inset-left)); max-width:1400px; margin:0 auto; font-size:14px; }
 .phead { display:flex; align-items:center; gap:14px; margin-bottom:14px; flex-wrap:wrap; }
@@ -186,7 +195,7 @@ h2 { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:upper
 <section id="dash">
   <header class="top">
     <span class="title">DeviceMaster</span>
-    <button class="status" id="fleetStatus" onclick="go('status')" title="Fleet status: self-heal, OS updates, recent changes"><span class="dot" id="fleetDot"></span><span id="fleetText">loading…</span></button>
+    <button class="status" id="fleetStatus" onclick="go('status')" title="Fleet status: self-heal, OS updates, wall displays, recent changes" aria-label="Fleet status"><span class="dot" id="fleetDot"></span><span id="fleetText"></span></button>
     <div class="lights" id="lights"></div>
     <nav class="nav">
       <button class="navb" onclick="go('cooling')">Cooling</button>
@@ -196,7 +205,6 @@ h2 { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:upper
     <span class="when"><span class="date" id="date"></span><span class="clock" id="clock"></span></span>
   </header>
   <main class="grid" id="grid"></main>
-  <footer class="extras" id="extras"></footer>
 </section>
 <section id="page"></section>
 <div class="stale" id="stale">hub not answering</div>
@@ -215,7 +223,7 @@ const kiosk = location.pathname.startsWith("/display") || new URLSearchParams(lo
 const kioskQ = kiosk ? "?kiosk=1" : ""; // pages the wall display opens keep its kiosk look and come back to /display
 function up(s){ if (s == null) return "—"; const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; }
 function bytes(b){ const u = ["B","KB","MB","GB","TB","PB"]; let i = 0; while (b >= 1024 && i < u.length-1) { b /= 1024; i++; } return (b >= 100 ? b.toFixed(0) : b.toFixed(1)) + " " + u[i]; }
-let machines = [], settings = null, selfheal = {}, displays = [], fleetBlackout = null, sab = null, detail = null, loaded = false;
+let machines = [], settings = null, selfheal = {}, displays = [], fleetBlackout = null, detail = null, loaded = false;
 const busy = {}, busyTimers = {};
 
 /* ---------------- routing: the dashboard, or a page behind it ---------------- */
@@ -334,20 +342,21 @@ function fxPick(sel, apply, now){
   const go = () => { fxEnd(); apply(v); };
   if (now || fxPointer) go(); else { fxAt = Date.now(); fxTimer = setTimeout(go, FX_KEY_MS); }
 }
-document.addEventListener("keyup", e => { if (e.key === "Escape") fxEnd(); });
+document.addEventListener("keyup", e => { if (e.key === "Escape") { fxEnd(); if (swOpen) { swOpen = false; lightsBar(); } } });
 document.addEventListener("pointerdown", e => { if (fxSel && e.target !== fxSel) fxEnd(); }, true);
-function effectSelect(cls, value, apply){
-  const known = EFFECTS.some(([n]) => n === value), fn = `v => { ${apply} }`;
+function effectSelect(cls, value, apply, extra){ // extra: more [name, label] options after the effects (the top bar's Blackout)
+  const all = EFFECTS.concat(extra || []), known = all.some(([n]) => n === value), fn = `v => { ${apply} }`;
   return `<select class="${cls}${known && value !== "Static" ? " on" : ""}" aria-label="Effect" title="Effect"
       onpointerdown="fxStart(this, true)" onfocus="fxStart(this, false)" onblur="fxEnd()" onchange="${esc(`fxPick(this, ${fn})`)}"
       onkeydown="${esc(`if (event.key === "Enter") fxPick(this, ${fn}, true); else fxPointer = false;`)}">${known ? "" : `<option value="" selected disabled hidden>Effect</option>`}${
-    EFFECTS.map(([n, label]) => `<option value="${esc(n)}"${n === value ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
+    all.map(([n, label]) => `<option value="${esc(n)}"${n === value ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
 }
 const hex2 = n => (n ?? 0).toString(16).padStart(2, "0");
 const hexOf = L => hex2(L.RgbR) + hex2(L.RgbG) + hex2(L.RgbB);
 const fleetManaged = () => !!(settings && settings.state && (settings.state.Managed || []).includes("Lighting"));
 function fleetLight(){ return settings && settings.state ? settings.state.Profile : null; }
 let swOpen = false, briBusy = false;
+const BLACKOUT = "_blackout"; // the top bar's dropdown option for Blackout (#227); never an effect name
 function setLights(patch){
   if (fleetManaged()) return sendFleetLights(patch);
   swOpen = false; lightsBar();
@@ -359,31 +368,42 @@ function setLights(patch){
 async function sendFleetLights(patch){
   const p = fleetLight(), cur = p ? { RgbEnabled:p.RgbEnabled, RgbOff:p.RgbOff, RgbEffect:p.RgbEffect, RgbR:p.RgbR, RgbG:p.RgbG, RgbB:p.RgbB, RgbBrightness:p.RgbBrightness, RgbSpeed:p.RgbSpeed, Blackout:p.Blackout } : {};
   const body = Object.assign({ RgbEnabled:true, RgbOff:false, RgbEffect:"Static", RgbR:128, RgbG:0, RgbB:255, RgbBrightness:100, RgbSpeed:3, Blackout:false }, cur, patch, { managed:true });
-  swOpen = false;
   const r = await opWrite("/api/fleet/settings/lighting", { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
   toast(r.ok ? "Lighting set for every server" : ((await r.json().catch(() => ({}))).error || "Lighting not changed"));
   refresh();
 }
 function blackoutOn(){ const L = fleetLight() || {}; return fleetManaged() && !!L.Blackout; }
-function toggleBlackout(){ setLights({Blackout: !blackoutOn()}); } // lights and screens dark (#138), and back
+/* the top bar's dropdown (#227): Blackout is its last option (lights and screens dark, #138); any effect turns it
+   off again. Colour opens the swatches, so the colour is picked right there. */
+function pickTopEffect(v){
+  if (v === BLACKOUT) { swOpen = false; return setLights({Blackout:true}); }
+  swOpen = v === "Static" && fleetManaged();
+  if (swOpen) lightsBar();
+  setLights({RgbEffect:v,RgbOff:false,Blackout:false});
+}
+function pickColour(h){
+  swOpen = false; lightsBar();
+  setLights({RgbEffect:"Static",RgbOff:false,Blackout:false,RgbR:parseInt(h.slice(0,2),16),RgbG:parseInt(h.slice(2,4),16),RgbB:parseInt(h.slice(4,6),16)});
+}
 function lightsBar(){
   if (!settings || !settings.writable) { $("lights").innerHTML = ""; return; } // a read-only hub can't change lighting
   if (briBusy || fxOpen()) return; // don't rebuild the bar under a finger on the brightness slider or an open effect list
   const L = fleetLight() || {}, live = fleetManaged() && !L.RgbOff && !L.Blackout;
-  const cur = live && L.RgbEffect === "Static" ? hexOf(L) : "";
+  const colour = live && L.RgbEffect === "Static", cur = colour ? hexOf(L) : "";
   const blackout = blackoutOn(), bri = L.RgbBrightness ?? 100;
   const sw = SWATCHES.map(([h, n, ink]) => `<button class="sw${h === cur ? " on" : ""}" title="${esc(n)}" aria-label="${esc(n)}" style="background:#${esc(h)};color:#${esc(ink)}"
-      ${on(`setLights({RgbEffect:"Static",RgbOff:false,Blackout:false,RgbR:${parseInt(h.slice(0,2),16)},RgbG:${parseInt(h.slice(2,4),16)},RgbB:${parseInt(h.slice(4,6),16)}})`)}>${h === cur ? "✓" : ""}</button>`).join("");
-  $("lights").innerHTML = `<span class="swinline">${sw}</span>
-    <span class="swwrap"><button class="chip colourbtn${cur ? " on" : ""}" onclick="event.stopPropagation(); swOpen = !swOpen; lightsBar()"><i style="background:#${esc(hexOf(L))}"></i>Colour</button>${swOpen ? `<div class="swpop">${sw}</div>` : ""}</span>
-    ${effectSelect("chip effsel", live ? L.RgbEffect : "", `setLights({RgbEffect:v,RgbOff:false,Blackout:false})`)}
-    <button class="chip${blackout ? " on" : ""}" aria-pressed="${blackout}" onclick="toggleBlackout()">Blackout</button>
-    <span class="bri" title="Brightness">☀<input type="range" min="0" max="100" step="5" value="${+bri}"
+      ${on(`pickColour(${J(h)})`)}>${h === cur ? "✓" : ""}</button>`).join("");
+  // the swatches show only while the lights are on Colour, and only when asked for: tap the colour chip
+  const chip = colour || swOpen ? `<span class="swwrap"><button class="chip colourbtn" title="Colour" aria-label="Colour" aria-expanded="${swOpen}"
+      onclick="event.stopPropagation(); swOpen = !swOpen; lightsBar()"><i style="background:#${esc(hexOf(L))}"></i></button>${swOpen ? `<div class="swpop">${sw}</div>` : ""}</span>` : "";
+  $("lights").innerHTML = effectSelect("chip effsel", blackout ? BLACKOUT : live ? L.RgbEffect : "", `pickTopEffect(v)`, [[BLACKOUT, "Blackout"]])
+    + chip + `<span class="bri" title="Brightness">☀<input type="range" min="0" max="100" step="5" value="${+bri}"
       onpointerdown="briBusy = true" onpointerup="briBusy = false" onpointercancel="briBusy = false" onblur="briBusy = false"
       oninput="this.nextElementSibling.textContent = this.value + '%'"
       onchange="briBusy = false; setLights({RgbBrightness:+this.value})"><b>${+bri}%</b></span>`;
 }
-document.addEventListener("click", e => { if (swOpen && !(e.target.closest && e.target.closest(".swwrap"))) { swOpen = false; lightsBar(); } });
+// a tap anywhere outside the top bar's lighting closes the swatches
+document.addEventListener("click", e => { const t = e.target; if (swOpen && t.isConnected && !(t.closest && t.closest("#lights"))) { swOpen = false; lightsBar(); } });
 
 /* ---------------- the dashboard ---------------- */
 function stateOf(m){ return m.Health ? "frozen" : !m.Online ? "off" : m.Failsafe ? "bad" : m.WarningCount ? "warn" : "ok"; }
@@ -402,24 +422,44 @@ function powerBtn(m){
   if (m.CanWake) return `<button class="pwr go" title="Power on (Wake-on-LAN)" aria-label="Power on" ${on(`event.stopPropagation(); askPower(${J(m.Name)}, "on")`)}>⏻</button>`;
   return `<span class="pwr dim" title="Can't be woken from here">⏻</span>`;
 }
-function verBtn(m, newest){
-  const v = major(m);
-  if (v == null) return "";
-  const behind = newest != null && v < newest;
-  if (!m.Online) return `<span class="chip dim" title="DeviceMaster version">v${v}</span>`;
-  if (busy[m.Name + ":dm"]) return `<span class="chip dim">Updating…</span>`;
-  return `<button class="chip${behind ? " warn" : ""}" title="DeviceMaster v${v}${behind ? `; v${newest} runs elsewhere in the fleet` : ""}. Tap to update."
-    ${on(`event.stopPropagation(); updateNow(${J(m.Name)})`)}>${behind ? `⇪ v${v}<span class="t"> → v${newest}</span>` : `v${v} ⇪`}</button>`;
+/* the update buttons beside the power button (#227): one tick while DeviceMaster is the fleet's newest and the
+   OS is up to date; otherwise a ⇪ button for each kind of update waiting (DeviceMaster, OS), nothing for the other */
+function updBtns(m, newest){
+  if (!m.Online) return "";
+  const v = major(m), dmBusy = busy[m.Name + ":dm"], osBusy = busy[m.Name + ":os"];
+  const dmBehind = v != null && newest != null && v < newest;
+  const osKnown = !!m.OsSummary, osUpd = osKnown && (m.OsCanInstall || m.OsBehind), first = osKnown ? String(m.OsSummary).split(" · ")[0] : "";
+  if (!dmBehind && !osUpd && !dmBusy && !osBusy) {
+    if (v == null && !osKnown) return "";
+    const what = "Up to date: " + [v != null ? `DeviceMaster v${v}` : "", osKnown ? "OS" : ""].filter(Boolean).join(", ");
+    const more = what + (osKnown ? " (" + m.OsSummary + ")" : ""); // escaped where it's used
+    return `<button class="chip ok" title="${esc(more)}" aria-label="${esc(what)}" ${on(`event.stopPropagation(); toast(${J(m.Name + " · " + more)})`)}>✓</button>`;
+  }
+  let html = "";
+  if (dmBusy) html += `<span class="chip dim">Updating…</span>`;
+  else if (dmBehind) html += `<button class="chip warn" title="DeviceMaster v${v}; v${newest} runs elsewhere in the fleet. Tap to update." aria-label="Update DeviceMaster to v${newest}"
+    ${on(`event.stopPropagation(); updateNow(${J(m.Name)})`)}>⇪ v${newest}</button>`;
+  if (osBusy) html += `<span class="chip dim">Starting…</span>`;
+  else if (osUpd) {
+    const label = `⇪ OS<span class="t"> · ${esc(first)}</span>`;
+    html += m.OsCanInstall
+      ? `<button class="chip warn" title="OS: ${esc(m.OsSummary)}. Tap to install." aria-label="Install OS updates" ${on(`event.stopPropagation(); osUpdate(${J(m.Name)})`)}>${label}</button>`
+      : `<span class="chip warn" title="OS: ${esc(m.OsSummary)}">${label}</span>`;
+  }
+  return html;
 }
-function osBtn(m){
-  if (!m.Online || !m.OsSummary) return "";
-  if (busy[m.Name + ":os"]) return `<span class="chip dim os">Starting…</span>`;
-  const first = String(m.OsSummary).split(" · ")[0], cls = m.OsBehind ? " warn" : "";
-  const n = /^\d+/.exec(first); // "23 updates (2 security)": a narrow tile shows "OS 23"
-  const label = `<span>${m.OsCanInstall ? "⇪" : m.OsBehind ? "⚠" : "✓"} OS${n ? `<span class="c"> ${n[0]}</span>` : ""}</span><span class="t">${esc(first)}</span>`;
-  return m.OsCanInstall
-    ? `<button class="chip os${cls}" title="OS: ${esc(m.OsSummary)}. Tap to install." ${on(`event.stopPropagation(); osUpdate(${J(m.Name)})`)}>${label}</button>`
-    : `<span class="chip os${cls}" title="OS: ${esc(m.OsSummary)}">${label}</span>`;
+// a machine's disks, biggest first (#227): "C:  0.9/1.8 TB" over a thin bar; the drill-down lists every one
+function sizes(used, total){
+  const u = ["B","KB","MB","GB","TB","PB"]; let i = 0, d = 1;
+  while (total / d >= 1024 && i < u.length - 1) { d *= 1024; i++; }
+  const f = x => { x /= d; return x >= 100 || Math.abs(x - Math.round(x)) < 0.05 ? Math.round(x).toFixed(0) : x.toFixed(1); };
+  return `${f(used)}/${f(total)} ${u[i]}`;
+}
+function storage(m){
+  const disks = (m.Storage || []).filter(d => d.TotalBytes > 0).sort((a, b) => b.TotalBytes - a.TotalBytes).slice(0, 3);
+  return `<div class="st">` + disks.map(d => { const p = d.UsedBytes * 100 / d.TotalBytes, c = p >= 95 ? "bad" : p >= 85 ? "warn" : "";
+    return `<div class="dk" title="${esc(d.Name)}: ${bytes(d.UsedBytes)} of ${bytes(d.TotalBytes)} used (${p.toFixed(0)}%)"><div class="dl"><span class="dn">${esc(d.Name)}</span>`
+      + `<span class="ds ${c}">${sizes(d.UsedBytes, d.TotalBytes)}</span></div><div class="bar"><i class="${c}" style="width:${Math.min(100, p).toFixed(1)}%"></i></div></div>`; }).join("") + `</div>`;
 }
 function temp(v){ return `<div class="v${v >= 85 ? " bad" : v >= 75 ? " warn" : ""}">${deg(v)}</div>`; }
 function tile(m, newest){
@@ -428,50 +468,27 @@ function tile(m, newest){
     : m.Online && m.WarningCount ? `<span class="badge warn" title="${m.WarningCount} warning${m.WarningCount > 1 ? "s" : ""}">⚠ ${m.WarningCount}</span>` : "";
   return `<div class="tile ${s}" role="button" tabindex="0" title="${esc(m.Name)}: open" ${on(`go("m", ${J(m.Name)})`)}
     onkeydown="${esc(`if (event.target === this && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); go("m", ${J(m.Name)}); }`)}"><div class="in">
-    <div class="hd"><span class="dot ${s}"></span><span class="nm">${esc(m.Name)}</span>${badge}${powerBtn(m)}</div>
+    <div class="hd"><span class="dot ${s}"></span><span class="nm">${esc(m.Name)}</span>${badge}<span class="tl">${updBtns(m, newest)}${powerBtn(m)}</span></div>
     <div class="sub">${statusLine(m)}</div>
     <div class="mx">
       <div><div class="k">CPU</div>${temp(m.CpuTemperatureC)}<div class="l">${m.Online ? pctLoad(m.CpuLoadPercent) : "&nbsp;"}</div></div>
       <div><div class="k">GPU</div>${gpuless ? `<div class="v">—</div><div class="l">no GPU</div>` : temp(m.GpuTemperatureC) + `<div class="l">${m.Online ? pctLoad(m.GpuLoadPercent) : "&nbsp;"}</div>`}</div>
       <div><div class="k">Fans</div><div class="v">${m.FanDutyPercent == null ? "—" : +m.FanDutyPercent + "<small>%</small>"}</div><div class="l">&nbsp;</div></div>
     </div>
-    <div class="ft">${verBtn(m, newest)}${osBtn(m)}</div>
+    ${storage(m)}
   </div></div>`;
 }
-function fleetStatus(){
+function fleetStatus(){ // the top bar's status button (#227): a dot, plus a count only when something needs a look
   const online = machines.filter(m => m.Online).length, n = machines.length;
   const failsafe = machines.filter(m => m.Online && m.Failsafe).length, frozen = machines.filter(m => m.Health).length;
   const warnings = machines.reduce((a, m) => a + (m.Online ? m.WarningCount || 0 : 0), 0);
   const healHubs = Object.keys(selfheal.current || {}).filter(k => k.startsWith("hub ")).length;
-  const issues = [failsafe ? `<span class="bad">${failsafe} failsafe</span>` : "", frozen + healHubs ? `<span class="bad">${frozen + healHubs} frozen</span>` : "",
-    warnings ? `<span class="warn">⚠ ${warnings}</span>` : ""].filter(Boolean);
   const worst = failsafe || frozen || healHubs || online < n ? "bad" : warnings ? "warn" : "ok";
   $("fleetDot").className = "dot " + (n ? worst : "");
   $("fleetStatus").className = "status " + (n ? worst : "");
+  $("fleetStatus").title = (n ? `${online} of ${n} online` : "No servers") + " · fleet status: self-heal, OS updates, wall displays, recent changes";
   const count = failsafe + frozen + healHubs + warnings;
-  $("fleetText").innerHTML = !n ? "no servers"
-    : `<span class="long">${online} of ${n} online${issues.length ? " · " + issues.join(" · ") : ""}</span>`
-    + `<span class="short">${online}/${n} online${count ? ` · <span class="${worst}">⚠ ${count}</span>` : ""}</span>`;
-}
-function extras(){
-  const parts = [], dk = machines.filter(m => m.Docker);
-  if (dk.length) {
-    const run = dk.reduce((a, m) => a + (m.Docker.Running || 0), 0), total = dk.reduce((a, m) => a + (m.Docker.Total || 0), 0);
-    const stopped = dk.flatMap(m => m.Docker.Stopped || []);
-    parts.push(`<span title="${esc(stopped.length ? "Stopped: " + stopped.join(", ") : "All containers running")}"><b class="long">Containers</b><b class="short">Docker</b>${run}/${total}${stopped.length ? ` · <span class="warn">${stopped.length} stopped</span>` : ""}</span>`);
-  }
-  if (sab) {
-    if (!sab.Reachable) parts.push(`<span><b class="long">Downloads</b><b class="short">DL</b><span class="warn">not answering</span></span>`);
-    else { const active = sab.Items > 0 && !sab.Paused && sab.KBps > 0, speed = sab.KBps >= 1024 ? (sab.KBps / 1024).toFixed(1) + " MB/s" : Math.round(sab.KBps) + " KB/s";
-      parts.push(`<span title="${esc(sab.Current || "")}"><b class="long">Downloads</b><b class="short">DL</b>${active ? speed : sab.Paused ? "paused" : "idle"}${sab.Items ? ` · ${+sab.Items} queued` : ""}${active && sab.TimeLeft ? ` · ${esc(sab.TimeLeft)} left` : ""}</span>`); }
-  }
-  const disks = machines.flatMap(m => (m.Storage || []).map(d => ({ m: m.Name, ...d }))).filter(d => d.TotalBytes > 0);
-  if (disks.length) {
-    const full = disks.reduce((a, d) => d.UsedBytes / d.TotalBytes > a.UsedBytes / a.TotalBytes ? d : a), p = full.UsedBytes * 100 / full.TotalBytes;
-    parts.push(`<span><b class="long">Fullest disk</b><b class="short">Disk</b><span class="${p >= 95 ? "bad" : p >= 85 ? "warn" : ""}">${esc(full.m)} ${esc(full.Name)} ${p.toFixed(0)}%</span></span>`);
-  }
-  $("extras").innerHTML = parts.join("");
-  $("extras").style.display = parts.length ? "" : "none";
+  $("fleetText").innerHTML = count ? `<span class="${worst}">⚠ ${count}</span>` : "";
 }
 // pick the columns × rows that give tiles the best card shape for this screen and this many machines
 function layout(){
@@ -493,7 +510,7 @@ function layout(){
 }
 new ResizeObserver(layout).observe($("grid"));
 function renderDash(){
-  fleetStatus(); lightsBar(); extras();
+  fleetStatus(); lightsBar();
   const newest = newestVersion();
   $("grid").innerHTML = machines.length ? machines.map(m => tile(m, newest)).join("")
     : `<div class="empty">${loaded ? "No servers in the fleet yet" : "Loading…"}</div>`;
@@ -718,7 +735,7 @@ async function refresh(){
   try {
     const [home, st, sh, ds] = await Promise.all([getJson("/api/fleet/home"), getJson("/api/fleet/settings").catch(() => settings),
       getJson("/api/fleet/selfheal").catch(() => ({})), getJson("/api/fleet/displays").catch(() => null)]);
-    machines = home.machines || []; sab = home.sabnzbd || null; settings = st; selfheal = sh || {};
+    machines = home.machines || []; settings = st; selfheal = sh || {};
     displays = (ds && ds.displays) || home.displays || []; fleetBlackout = ds ? ds.fleetBlackout : null;
     if (view.kind === "m") detail = await getJson("/api/fleet/machines/" + encodeURIComponent(view.name)).catch(() => null);
     loaded = true; $("stale").style.display = "none";
