@@ -24,7 +24,7 @@ public class HubDashboardPageTests
     [Fact]
     public void TheDashboardFillsTheScreenWithoutScrolling()
     {
-        Assert.Contains("body.dash { height:100vh; height:100dvh; overflow:hidden;", Page);
+        Assert.Contains("body.v-dash { height:100vh; height:100dvh; overflow:hidden;", Page);
         Assert.Contains("grid-template-rows:repeat(var(--rows,1),minmax(0,1fr))", Page); // rows share the height left, never grow past it
         Assert.Contains("new ResizeObserver(layout)", Page);
     }
@@ -32,7 +32,8 @@ public class HubDashboardPageTests
     [Theory]
     [InlineData("go('cooling')")]
     [InlineData("go('lighting')")]
-    [InlineData("go('screens')")]
+    [InlineData("location.href = '/screens'")] // the fleet Screens page (#202)
+    [InlineData("const screensLink = name => \"/screens#\" + encodeURIComponent(name);")] // a drill-down links to its row there
     [InlineData("go('status')")]
     [InlineData("go('dash')")] // the back button on every page behind the dashboard
     [InlineData("go(\"m\", ${J(m.Name)})")] // a tile opens that machine's drill-down

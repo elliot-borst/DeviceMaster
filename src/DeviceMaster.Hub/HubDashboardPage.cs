@@ -5,8 +5,9 @@ namespace DeviceMaster.Hub;
 /// (<c>/display</c>, kiosk look) and the Windows app. The main view never scrolls: a top bar (fleet status,
 /// quick fleet lighting, Cooling / Lighting / Screens buttons) and one tile per machine, laid out from the
 /// viewport and the number of machines. Everything else is a click away on hash routes of the same page:
-/// <c>#m/{name}</c> (a machine's drill-down), <c>#cooling</c>, <c>#lighting</c>, <c>#screens</c> and
-/// <c>#status</c> (self-heal, OS updates, audit). Every value from machine data goes through <c>esc</c> (#153).
+/// <c>#m/{name}</c> (a machine's drill-down), <c>#cooling</c>, <c>#lighting</c> and <c>#status</c> (self-heal,
+/// OS updates, wall displays, audit); the Screens button opens the fleet Screens page (<c>/screens</c>, #202).
+/// Every value from machine data goes through <c>esc</c> (#153).
 /// </summary>
 public static class HubDashboardPage
 {
@@ -30,9 +31,9 @@ body { color:var(--text); font:var(--ui)/1.35 "Segoe UI",system-ui,-apple-system
 button { font:inherit; color:inherit; cursor:pointer; }
 button:active { transform:scale(.97); }
 #page { display:none; }
-body.sub #dash { display:none; } body.sub #page { display:block; }
+body.v-page #dash { display:none; } body.v-page #page { display:block; }
 /* ---- the dashboard: fills the viewport, never scrolls ---- */
-body.dash { height:100vh; height:100dvh; overflow:hidden; user-select:none; -webkit-user-select:none; }
+body.v-dash { height:100vh; height:100dvh; overflow:hidden; user-select:none; -webkit-user-select:none; }
 #dash { height:100%; display:flex; flex-direction:column; gap:var(--gap); padding:var(--pad);
   padding-top:max(var(--pad), env(safe-area-inset-top)); padding-bottom:max(var(--pad), env(safe-area-inset-bottom));
   padding-left:max(var(--pad), env(safe-area-inset-left)); padding-right:max(var(--pad), env(safe-area-inset-right)); }
@@ -62,15 +63,16 @@ body.kiosk .when { display:flex; }
 .bri { display:none; align-items:center; gap:.4em; color:var(--dim); }
 .bri input { width:9vw; accent-color:var(--a2); height:32px; } .bri b { min-width:3em; color:var(--text); font-weight:600; }
 @media (max-width:999px) { .lights { order:9; width:100%; } }
-@media (max-width:699px) { .title { display:none; } .status .long { display:none; } }
-@media (min-width:700px) { .status .short { display:none; } }
+@media (max-width:699px) { .title { display:none; } .status .long { display:none; } .status { padding:0 .8em; } .navb { padding:0 .75em; } }
+@media (min-width:700px) { .status .short, .extras .short { display:none; } }
 @media (min-width:1500px) { .swinline { display:inline-flex; } .swwrap { display:none; } }
-@media (min-width:1700px) { .bri { display:inline-flex; } }
+@media (min-width:2100px) { .bri { display:inline-flex; } }
 .grid { flex:1; min-height:0; display:grid; gap:var(--gap); grid-template-columns:repeat(var(--cols,1),minmax(0,1fr)); grid-template-rows:repeat(var(--rows,1),minmax(0,1fr)); }
 .empty { color:var(--faint); align-self:center; justify-self:center; }
 .extras { flex:none; display:flex; gap:.5em 1.6em; flex-wrap:wrap; color:var(--dim); font-size:.9em; white-space:nowrap; overflow:hidden; max-height:2.8em; }
 .extras b { color:var(--faint); font-weight:600; text-transform:uppercase; letter-spacing:.06em; font-size:.85em; margin-right:.4em; }
 .extras .warn { color:var(--warn); } .extras .bad { color:#fca5a5; }
+@media (max-width:699px) { .extras { flex-wrap:nowrap; gap:1em; } .extras > span { overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; } .extras .long { display:none; } }
 /* ---- a machine tile: sized by the grid, its type sized by the tile (container units) ---- */
 .tile { container:tile / size; background:var(--card); border:1px solid var(--line); border-radius:clamp(12px,1.6vmin,20px); min-width:0; min-height:0; overflow:hidden; cursor:pointer; }
 .tile:hover { border-color:var(--line2); }
@@ -92,23 +94,24 @@ body.kiosk .when { display:flex; }
 .sub { grid-area:sub; font-size:clamp(11px,3.8cqmin,20px); color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .sub .bad { color:#fca5a5; font-weight:600; }
 .mx { grid-area:mx; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(4px,2cqmin,16px); align-self:center; }
-.k { font-size:clamp(10px,3.2cqmin,17px); font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); }
-.v { font-size:clamp(20px,15cqmin,92px); font-weight:700; line-height:1.05; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.k { font-size:clamp(10px,3.6cqmin,20px); font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); }
+.v { font-size:clamp(20px,20cqmin,120px); font-weight:700; line-height:1.05; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .v small { font-size:.45em; color:var(--dim); } .v.warn { color:var(--warn); } .v.bad { color:var(--bad); }
-.l { font-size:clamp(10px,3.4cqmin,18px); color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
+.l { font-size:clamp(10px,3.8cqmin,22px); color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
 .ft { grid-area:ft; display:flex; gap:6px; min-width:0; align-items:center; }
 .ft .chip { font-size:clamp(12px,3.4cqmin,18px); background:var(--inset); padding:0 .8em; }
-.ft .os { min-width:0; flex:0 1 auto; overflow:hidden; } .ft .os .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ft .chip { flex:none; } .ft .os { min-width:0; flex:0 1 auto; overflow:hidden; justify-content:flex-start; } .ft .os .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .chip.warn { color:var(--warn); border-color:#5c4a14; } .chip.dim { color:var(--faint); cursor:default; }
 /* a short, wide tile (a phone row): name across the top, status and buttons left, numbers right */
 @container tile (min-aspect-ratio: 2/1) and (max-height: 320px) {
-  .in { grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); grid-template-rows:auto minmax(0,1fr) auto; grid-template-areas:"hd hd" "sub mx" "ft mx"; }
+  .in { grid-template-columns:minmax(0,.95fr) minmax(0,1.2fr); grid-template-rows:auto minmax(0,1fr) auto; grid-template-areas:"hd hd" "sub mx" "ft mx"; }
   .nm { font-size:clamp(16px,13cqh,36px); }
   .sub { font-size:clamp(11px,8cqh,18px); }
-  .v { font-size:clamp(20px,24cqh,72px); } .k, .l { font-size:clamp(10px,8cqh,16px); }
+  .v { font-size:clamp(18px,min(22cqh,8.5cqw),72px); } .k, .l { font-size:clamp(10px,min(8cqh,3.4cqw),16px); }
   .ft .chip { font-size:clamp(12px,8cqh,16px); }
 }
 @container tile (max-height:125px) { .sub { display:none; } }
+@container tile (max-height:200px) and (max-aspect-ratio: 2/1) { .sub, .l { display:none; } .v { font-size:clamp(18px,min(17cqh,12cqw),40px); } }
 @container tile (max-height:125px) and (min-aspect-ratio: 2/1) { .in { grid-template-rows:auto minmax(0,1fr); grid-template-areas:"hd mx" "ft mx"; } }
 @container tile (max-width:300px) { .ft .os .t { display:none; } }
 /* ---- the pages behind the buttons: these may scroll ---- */
@@ -168,7 +171,7 @@ h2 { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:upper
 .stale { position:fixed; right:12px; bottom:6px; font-size:12px; color:var(--bad); display:none; z-index:8; }
 </style>
 </head>
-<body class="dash">
+<body class="v-dash">
 <section id="dash">
   <header class="top">
     <span class="title">DeviceMaster</span>
@@ -177,7 +180,7 @@ h2 { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:upper
     <nav class="nav">
       <button class="navb" onclick="go('cooling')">Cooling</button>
       <button class="navb" onclick="go('lighting')">Lighting</button>
-      <button class="navb" onclick="go('screens')">Screens</button>
+      <button class="navb" onclick="location.href = '/screens'">Screens</button>
     </nav>
     <span class="when"><span class="date" id="date"></span><span class="clock" id="clock"></span></span>
   </header>
@@ -207,11 +210,13 @@ const busy = {};
 function parse(h){
   h = (h || "").replace(/^#\/?/, "");
   if (h.startsWith("m/")) return { kind:"m", name: decodeURIComponent(h.slice(2)) };
-  return { kind: ["cooling","lighting","screens","status"].includes(h) ? h : "dash" };
+  if (["cooling","lighting","status"].includes(h)) return { kind:h };
+  if (h === "screens") { location.replace("/screens"); return { kind:"dash" }; }
+  return h ? { kind:"m", name: decodeURIComponent(h) } : { kind:"dash" }; // "/#name": the old fleet page's links (the Screens page uses them)
 }
 let view = parse(location.hash);
 function go(kind, name){ location.hash = kind === "dash" ? "" : kind === "m" ? "m/" + encodeURIComponent(name) : kind; }
-function show(){ document.body.className = (view.kind === "dash" ? "dash" : "sub") + (kiosk ? " kiosk" : ""); window.scrollTo(0, 0); render(); }
+function show(){ document.body.className = (view.kind === "dash" ? "v-dash" : "v-page") + (kiosk ? " kiosk" : ""); window.scrollTo(0, 0); render(); }
 window.addEventListener("hashchange", () => { view = parse(location.hash); detail = null; editing = false; show(); refresh(); });
 // the wall display drifts back to the dashboard when nobody has touched it for two minutes
 let lastTouch = Date.now();
@@ -362,7 +367,7 @@ function osBtn(m){
   if (!m.Online || !m.OsSummary) return "";
   if (busy[m.Name + ":os"]) return `<span class="chip dim os">Starting…</span>`;
   const first = String(m.OsSummary).split(" · ")[0], cls = m.OsBehind ? " warn" : "";
-  const label = `${m.OsCanInstall ? "⇪" : m.OsBehind ? "⚠" : "✓"} OS<span class="t">: ${esc(first)}</span>`;
+  const label = `<span>${m.OsCanInstall ? "⇪" : m.OsBehind ? "⚠" : "✓"} OS</span><span class="t">${esc(first)}</span>`;
   return m.OsCanInstall
     ? `<button class="chip os${cls}" title="OS: ${esc(m.OsSummary)}. Tap to install." ${on(`event.stopPropagation(); osUpdate(${J(m.Name)})`)}>${label}</button>`
     : `<span class="chip os${cls}" title="OS: ${esc(m.OsSummary)}">${label}</span>`;
@@ -393,24 +398,27 @@ function fleetStatus(){
   const worst = failsafe || frozen || healHubs || online < n ? "bad" : warnings ? "warn" : "ok";
   $("fleetDot").className = "dot " + (n ? worst : "");
   $("fleetStatus").className = "status " + (n ? worst : "");
-  $("fleetText").innerHTML = (n ? `<span class="long">${online} of ${n} online</span><span class="short">${online}/${n} online</span>` : "no servers") + (issues.length ? " · " + issues.join(" · ") : "");
+  const count = failsafe + frozen + healHubs + warnings;
+  $("fleetText").innerHTML = !n ? "no servers"
+    : `<span class="long">${online} of ${n} online${issues.length ? " · " + issues.join(" · ") : ""}</span>`
+    + `<span class="short">${online}/${n} online${count ? ` · <span class="${worst}">⚠ ${count}</span>` : ""}</span>`;
 }
 function extras(){
   const parts = [], dk = machines.filter(m => m.Docker);
   if (dk.length) {
     const run = dk.reduce((a, m) => a + (m.Docker.Running || 0), 0), total = dk.reduce((a, m) => a + (m.Docker.Total || 0), 0);
     const stopped = dk.flatMap(m => m.Docker.Stopped || []);
-    parts.push(`<span title="${esc(stopped.length ? "Stopped: " + stopped.join(", ") : "All containers running")}"><b>Containers</b>${run}/${total}${stopped.length ? ` · <span class="warn">${stopped.length} stopped</span>` : ""}</span>`);
+    parts.push(`<span title="${esc(stopped.length ? "Stopped: " + stopped.join(", ") : "All containers running")}"><b class="long">Containers</b><b class="short">Docker</b>${run}/${total}${stopped.length ? ` · <span class="warn">${stopped.length} stopped</span>` : ""}</span>`);
   }
   if (sab) {
-    if (!sab.Reachable) parts.push(`<span><b>Downloads</b><span class="warn">not answering</span></span>`);
+    if (!sab.Reachable) parts.push(`<span><b class="long">Downloads</b><b class="short">DL</b><span class="warn">not answering</span></span>`);
     else { const active = sab.Items > 0 && !sab.Paused && sab.KBps > 0, speed = sab.KBps >= 1024 ? (sab.KBps / 1024).toFixed(1) + " MB/s" : Math.round(sab.KBps) + " KB/s";
-      parts.push(`<span title="${esc(sab.Current || "")}"><b>Downloads</b>${active ? speed : sab.Paused ? "paused" : "idle"}${sab.Items ? ` · ${+sab.Items} queued` : ""}${active && sab.TimeLeft ? ` · ${esc(sab.TimeLeft)} left` : ""}</span>`); }
+      parts.push(`<span title="${esc(sab.Current || "")}"><b class="long">Downloads</b><b class="short">DL</b>${active ? speed : sab.Paused ? "paused" : "idle"}${sab.Items ? ` · ${+sab.Items} queued` : ""}${active && sab.TimeLeft ? ` · ${esc(sab.TimeLeft)} left` : ""}</span>`); }
   }
   const disks = machines.flatMap(m => (m.Storage || []).map(d => ({ m: m.Name, ...d }))).filter(d => d.TotalBytes > 0);
   if (disks.length) {
     const full = disks.reduce((a, d) => d.UsedBytes / d.TotalBytes > a.UsedBytes / a.TotalBytes ? d : a), p = full.UsedBytes * 100 / full.TotalBytes;
-    parts.push(`<span><b>Fullest disk</b><span class="${p >= 95 ? "bad" : p >= 85 ? "warn" : ""}">${esc(full.m)} ${esc(full.Name)} ${p.toFixed(0)}%</span></span>`);
+    parts.push(`<span><b class="long">Fullest disk</b><b class="short">Disk</b><span class="${p >= 95 ? "bad" : p >= 85 ? "warn" : ""}">${esc(full.m)} ${esc(full.Name)} ${p.toFixed(0)}%</span></span>`);
   }
   $("extras").innerHTML = parts.join("");
   $("extras").style.display = parts.length ? "" : "none";
@@ -442,7 +450,7 @@ function renderDash(){
   layout();
 }
 
-/* ---------------- fleet lighting / cooling / screens settings (moved off the dashboard) ---------------- */
+/* ---------------- fleet lighting and cooling settings (moved off the dashboard) ---------------- */
 let editing = false;
 const uid = s => "u" + Array.from(String(s ?? "fleet")).map(c => c.codePointAt(0).toString(36)).join("");
 const LIGHT_KEYS = ["RgbEnabled","RgbOff","RgbR","RgbG","RgbB","RgbBrightness","RgbEffect","RgbSpeed","Blackout"];
@@ -492,8 +500,8 @@ function machineLightingCard(m, heading){
     ${own ? lightControls(m.Name, lightFor(m.Name)) : `<div class="note">Uses the fleet lighting.</div>`}
     ${m.PushError ? `<div class="note" style="color:var(--warn)">Last push failed: ${esc(m.PushError)}</div>` : ""}</div>`;
 }
-const SECTION_KEYS = { cooling: ["Mode","Source","CurvePoints"], screens: ["TurzxScreen","TurzxBrightness","TurzxMetric"] };
-const SECTION_NAME = { cooling:"Cooling", screens:"Screens" };
+const SECTION_KEYS = { cooling: ["Mode","Source","CurvePoints"] }; // fleet Screens lives on /screens (#202)
+const SECTION_NAME = { cooling:"Cooling" };
 const managedSection = s => !!(settings && settings.state && (settings.state.Managed || []).includes(SECTION_NAME[s]));
 function ownSection(name, s){
   const o = settings && settings.state && settings.state.Overrides ? settings.state.Overrides[name] : null;
@@ -516,15 +524,7 @@ function coolingControls(scope, v){
         <div class="seg"><button class="on" ${on(apply)}>Apply</button></div></div>
       <div class="note">Each server follows the hotter of its own CPU and GPU (a server without a GPU uses its CPU). An unreadable temperature still means 100 %. Both points at one duty keep the fans at that speed.</div>`;
 }
-function screensControls(scope, v){
-  const id = uid(scope), set = patch => on(`sendSection("screens", ${J(scope)}, Object.assign(${J(v)}, ${patch}))`);
-  return `<div class="ctl"><label>Turzx dashboard</label><div class="seg">
-      <button class="${v.TurzxScreen === "Metrics" ? "on" : ""}" ${set(`{TurzxScreen:"Metrics"}`)}>On</button>
-      <button class="${v.TurzxScreen === "Off" ? "on" : ""}" ${set(`{TurzxScreen:"Off"}`)}>Off</button></div>
-      <input type="range" min="0" max="100" value="${+(v.TurzxBrightness ?? 100)}" oninput="${esc(`document.getElementById(${J(id + "-tb")}).textContent = this.value + "%"`)}"
-        onchange="${esc(`sendSection("screens", ${J(scope)}, Object.assign(${J(v)}, {TurzxBrightness:+this.value}))`)}"><span class="val" id="${id}-tb">${+(v.TurzxBrightness ?? 100)}%</span></div>`;
-}
-const CONTROLS = { cooling: coolingControls, screens: screensControls };
+const CONTROLS = { cooling: coolingControls };
 const DEFAULTS = { cooling: { Mode:"Curve", Source:"Hottest", CurvePoints:[{TemperatureC:20,DutyPercent:0},{TemperatureC:80,DutyPercent:100}] } };
 function fleetSectionCard(s){
   const label = SECTION_NAME[s].toLowerCase(), managed = managedSection(s);
@@ -536,7 +536,6 @@ function fleetSectionCard(s){
 }
 function machineSectionCard(s, m, heading){
   if (!managedSection(s)) return "";
-  if (s === "screens" && m.Capabilities && !m.Capabilities.Turzx) return "";
   const own = ownSection(m.Name, s), S = J(m.Name);
   return `<div class="card light"><div class="row"><span class="cname">${heading}</span>
       <span class="cmeta"><div class="seg"><button class="${own?"":"on"}" ${on(`put("/api/fleet/machines/" + encodeURIComponent(${S}) + "/${s}", {follow:true})`)}>Follow fleet</button>
@@ -589,12 +588,6 @@ function displaysSection(){
       ${d.SyncError ? `<div class="note">${esc(d.SyncError)}</div>` : ""}` : ""}</div>`;
   }).join("") + "</div>";
 }
-function screensPage(){
-  const turzx = settings && settings.writable
-    ? `<h2>Turzx screens</h2>` + fleetSectionCard("screens") + perMachine(machines.map(m => machineSectionCard("screens", m, esc(m.Name) + syncBadge(m))))
-    : readOnly();
-  return head("Screens", "Turzx screens and the wall displays") + turzx + displaysSection();
-}
 /* fleet status: self-heal (#177), OS updates (#129), the failover group (#68) and the audit log */
 function osLine(m){
   if (!m.OsSummary) return `<div class="osup">OS: no report</div>`;
@@ -610,7 +603,7 @@ function statusPage(){
   const f = settings && settings.failover;
   const group = f ? `<h2>Hubs</h2><div class="card"><div class="note" style="margin:0">This hub: ${esc(f.self)} (${esc(f.role)})</div>${Array.isArray(f.hubs) ? `<div class="audit">${f.hubs.map(h => `${esc(h.name)} · ${esc(h.role || "?")} · priority ${esc(h.priority)} · ${h.online ? "online" : "offline"}${h.self ? " (this hub)" : ""}`).join("<br>")}</div>` : ""}</div>` : "";
   const online = machines.filter(m => m.Online).length;
-  return head("Fleet status", `${online} of ${machines.length} online${settings && settings.user ? " · signed in as " + esc(settings.user) : ""}`) + heal + os + group + auditCard(20);
+  return head("Fleet status", `${online} of ${machines.length} online${settings && settings.user ? " · signed in as " + esc(settings.user) : ""}`) + heal + os + displaysSection() + group + auditCard(20);
 }
 /* a machine's drill-down: its numbers, overrides, warnings, devices, storage and containers; the full agent page one tap further */
 function caps(c){
@@ -618,6 +611,8 @@ function caps(c){
   const names = { CorsairHubs:"Corsair", LianLiFans:"Lian Li", MotherboardFans:"Board fans", MotherboardRgb:"Board RGB", RamRgb:"RAM RGB", GpuRgb:"GPU RGB", Turzx:"Turzx" };
   return `<div class="chips">${Object.keys(names).filter(k => c[k]).map(k => `<span class="cap">${names[k]}</span>`).join("")}</div>`;
 }
+// a machine's screen setting lives on the fleet Screens page; /screens#name highlights its row (HubScreensPage.Link)
+const screensLink = name => "/screens#" + encodeURIComponent(name);
 function seen(m){ return m.Online ? "online" : m.Health ? "frozen" : (m.SecondsSinceSeen == null ? "never seen" : `offline · seen ${ago(m.SecondsSinceSeen)}`); }
 function machinePage(name){
   const m = machines.find(x => x.Name === name);
@@ -625,15 +620,16 @@ function machinePage(name){
   const d = detail && detail.summary && detail.summary.Name === m.Name ? detail.status : null, N = J(m.Name);
   const meta = [m.MachineName, m.Platform, dmVersion(m) && "DeviceMaster " + dmVersion(m)].filter(Boolean).join(" · ");
   const acts = m.Online
-    ? `<a class="openfull" href="/m/${esc(encodeURIComponent(m.Name))}/">Fans, devices and screen →</a>
+    ? `<a class="openfull" href="/m/${esc(encodeURIComponent(m.Name))}/">Fans and devices →</a>
        <button ${on(`updateNow(${N})`)}>⇪ Update DeviceMaster</button>${m.OsCanInstall ? `<button ${on(`osUpdate(${N})`)}>Install OS updates</button>` : ""}
        <button ${on(`askPower(${N}, "reboot")`)}>↻ Restart</button><button class="danger" ${on(`askPower(${N}, "off")`)}>⏻ Shut down</button>`
     : (m.CanWake ? `<button class="go" ${on(`askPower(${N}, "on")`)}>⏻ Power on</button>` : "");
+  const screen = !m.Capabilities || m.Capabilities.Turzx ? `<a href="${esc(screensLink(m.Name))}">Turzx screen →</a>` : "";
   const heal = m.Health ? `<div class="banner bad">Self-heal: ${esc(m.Health)}</div>` : "";
   const banners = heal + (!m.Online ? `<div class="banner off">Not answering${m.Error ? ` — ${esc(m.Error)}` : ""}. It keeps running on its own settings.</div>`
     : (m.Failsafe ? `<div class="banner bad">Failsafe: fans at 100 % (temperature unreadable)</div>` : "") + osLine(m));
   let html = head(esc(m.Name) + syncBadge(m), esc(seen(m)) + (m.Online && m.UptimeSeconds != null ? " · up " + up(m.UptimeSeconds) : "") + (meta ? " · " + esc(meta) : ""))
-    + `<div class="seg acts">${acts}</div>`
+    + `<div class="seg acts">${acts}${screen}</div>`
     + `<div class="card"><div class="stats">
         <div class="stat"><div class="k">CPU</div><div class="v">${deg(m.CpuTemperatureC)}</div><div class="l">${pctLoad(m.CpuLoadPercent)}</div></div>
         <div class="stat"><div class="k">GPU</div><div class="v">${deg(m.GpuTemperatureC)}</div><div class="l">${pctLoad(m.GpuLoadPercent)}</div></div>
@@ -641,7 +637,7 @@ function machinePage(name){
       ${banners}
       <div class="note">Fans follow ${esc(m.Source || "—")}${m.SourceTemperatureC != null ? ` at ${(+m.SourceTemperatureC).toFixed(1)} °C` : ""}${m.Mode ? " · " + esc(m.Mode) : ""}${m.RamTotalGb ? ` · RAM ${(+m.RamUsedGb).toFixed(1)} / ${(+m.RamTotalGb).toFixed(0)} GB` : ""}</div>
       ${caps(m.Capabilities)}</div>`;
-  if (settings && settings.writable) html += perMachine([machineSectionCard("cooling", m, "Cooling"), machineLightingCard(m, "Lighting"), machineSectionCard("screens", m, "Turzx screen")], "Fleet settings for this server");
+  if (settings && settings.writable) html += perMachine([machineSectionCard("cooling", m, "Cooling"), machineLightingCard(m, "Lighting")], "Fleet settings for this server");
   if (d && d.Warnings && d.Warnings.length) html += `<div class="card"><b>Warnings</b><ul class="warn">${d.Warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>`;
   if (d && d.Notes && d.Notes.length) html += `<div class="note" style="margin:0 0 14px">${d.Notes.map(n => `ℹ ${esc(n)}`).join("<br>")}</div>`; // settled facts, not warnings
   if (d && d.Devices && d.Devices.length) html += `<div class="card"><b>Devices</b><table><tr><th>Device</th><th>Family</th><th>RPM</th><th>Duty</th></tr>` +
@@ -658,7 +654,7 @@ function machinePage(name){
 function render(){
   if (view.kind === "dash") { renderDash(); return; }
   if (editing) return; // never redraw under a slider being dragged or a number being typed
-  const pages = { cooling: coolingPage, lighting: lightingPage, screens: screensPage, status: statusPage };
+  const pages = { cooling: coolingPage, lighting: lightingPage, status: statusPage };
   $("page").innerHTML = view.kind === "m" ? machinePage(view.name) : pages[view.kind]();
   document.title = (view.kind === "m" ? view.name : view.kind[0].toUpperCase() + view.kind.slice(1)) + " · DeviceMaster";
 }
