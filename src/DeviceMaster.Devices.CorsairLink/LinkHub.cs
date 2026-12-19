@@ -194,6 +194,9 @@ public sealed class LinkHub : IDisposable
     /// <summary>Per-channel LED counts the color buffer was sized from (diagnostics).</summary>
     public IReadOnlyDictionary<int, int> LedCounts => _ledCounts;
 
+    /// <summary>LEDs of each chain device in color-buffer order (ascending channel), for per-fan effects (#221).</summary>
+    public IReadOnlyList<int> LedCountsInOrder => _ledCounts.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToArray();
+
     /// <summary>
     /// Sets every LED on the chain to one static color. On first use, sizes the per-channel
     /// LED map, opens the color endpoint (0x22, handle 0), and writes a black reset frame.

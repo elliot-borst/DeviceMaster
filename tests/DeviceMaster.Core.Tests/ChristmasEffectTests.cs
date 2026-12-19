@@ -382,4 +382,51 @@ public class ChristmasEffectTests
         Assert.Contains(".preview.christmas {", page);
         Assert.Contains("select.effsel { appearance:none; -webkit-appearance:none; border-radius:10px;", page);
     }
+
+    [Fact]
+    public void ChristmasSpinsInsideEveryCorsairFanAllInStep()
+    {
+        // three 8-LED fans: each ring holds the whole loop round itself, and the rings match (#221)
+        int[] fans = [8, 8, 8];
+        const int seedWithNoTwinkleCheck = 0;
+        for (var k = 0; k < 40; k++)
+        {
+            var phase = k / 40.0;
+            var frame = RainbowEffect.FanFrame(fans, phase, 100, RgbEffect.Christmas, seedWithNoTwinkleCheck);
+            Assert.Equal(24 * 3, frame.Length);
+            for (var j = 0; j < 8; j++)
+            {
+                for (var fan = 0; fan < 3; fan++)
+                {
+                    var led = fan * 8 + j;
+                    if (RainbowEffect.Sparkle(led, phase) > 0)
+                    {
+                        continue; // a twinkle brightens one LED on its own
+                    }
+
+                    var expected = RainbowEffect.ColorAt(RgbEffect.Christmas, (phase + j / 8.0) % 1);
+                    Assert.Equal(expected, (frame[led * 3], frame[led * 3 + 1], frame[led * 3 + 2]));
+                }
+            }
+        }
+
+        // one ring shows all four colours at once
+        var still = RainbowEffect.FanFrame([8], 0.05, 100, RgbEffect.Christmas, seed: 123);
+        foreach (var hue in RainbowEffect.ChristmasPalette)
+        {
+            Assert.Contains(Enumerable.Range(0, 8), j => Math.Max(Math.Abs(still[j * 3] - hue.R), Math.Max(Math.Abs(still[j * 3 + 1] - hue.G), Math.Abs(still[j * 3 + 2] - hue.B))) <= 80);
+        }
+    }
+
+    [Fact]
+    public void OtherEffectsStillFlowAlongTheWholeChain()
+    {
+        int[] fans = [8, 34, 18];
+        foreach (var effect in new[] { RgbEffect.Rainbow, RgbEffect.Gta6 })
+        {
+            Assert.Equal(RainbowEffect.Frame(60, 0.3, 80, effect, 5), RainbowEffect.FanFrame(fans, 0.3, 80, effect, 5));
+        }
+
+        Assert.Empty(RainbowEffect.FanFrame([], 0.3, 80, RgbEffect.Christmas));
+    }
 }

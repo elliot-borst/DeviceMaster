@@ -166,6 +166,43 @@ public static class RainbowEffect
         return rgb;
     }
 
+    /// <summary>
+    /// One frame for a chain of fans, <paramref name="ledCounts"/> LEDs each in chain order (#221).
+    /// Christmas spins inside every fan: each ring shows the whole loop (red, green, blue, orange)
+    /// round itself and rotates, all fans in step, with twinkles placed along the whole chain as in
+    /// <see cref="Frame(int, double, int, RgbEffect, int)"/>. Every other effect flows along the
+    /// whole chain, exactly as <see cref="Frame(int, double, int, RgbEffect, int)"/> paints it.
+    /// </summary>
+    public static byte[] FanFrame(IReadOnlyList<int> ledCounts, double phase, int brightness, RgbEffect effect, int seed = 0)
+    {
+        var total = 0;
+        foreach (var n in ledCounts)
+        {
+            total += Math.Max(n, 0);
+        }
+
+        if (effect != RgbEffect.Christmas)
+        {
+            return Frame(total, phase, brightness, effect, seed);
+        }
+
+        var rgb = new byte[total * 3];
+        var scale = Math.Clamp(brightness, 0, 100) / 100.0;
+        var led = 0;
+        foreach (var n in ledCounts)
+        {
+            for (var j = 0; j < n; j++, led++)
+            {
+                var (r, g, b) = ChristmasAt(Fraction(phase + (double)j / n), led, phase, seed);
+                rgb[led * 3] = (byte)Math.Round(r * scale);
+                rgb[led * 3 + 1] = (byte)Math.Round(g * scale);
+                rgb[led * 3 + 2] = (byte)Math.Round(b * scale);
+            }
+        }
+
+        return rgb;
+    }
+
     /// <summary>A whole loop of <paramref name="frames"/> frames, back to back (for devices that play it themselves).</summary>
     public static byte[] Cycle(int ledCount, int frames, int brightness, RgbEffect effect = RgbEffect.Rainbow, int seed = 0)
     {
