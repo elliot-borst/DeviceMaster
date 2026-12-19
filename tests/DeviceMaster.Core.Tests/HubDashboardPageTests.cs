@@ -11,13 +11,69 @@ public class HubDashboardPageTests
     private static readonly string Page = HubDashboardPage.Html;
 
     [Fact]
-    public void TheQuickLightingEndsInABlackoutToggleNotLightsOff()
+    public void BlackoutIsTheLastOptionOfTheTopBarsEffectDropdown()
     {
-        // #138: the top bar's lighting ends in Blackout (lights + screens dark), not a plain "Off"; tapping it again undoes it
-        Assert.Contains("onclick=\"toggleBlackout()\">Blackout</button>", Page);
-        Assert.Contains("setLights({Blackout: !blackoutOn()})", Page);
+        // #138, #227: Blackout (lights + screens dark) is an option of the effect dropdown, not a button of its own;
+        // choosing it sends Blackout on, and choosing any effect turns it off again, as the old button and effects did
+        Assert.Contains("effectSelect(\"chip effsel\", blackout ? BLACKOUT : live ? L.RgbEffect : \"\", `pickTopEffect(v)`, [[BLACKOUT, \"Blackout\"]])", Page);
+        Assert.Contains("if (v === BLACKOUT) { swOpen = false; return setLights({Blackout:true}); }", Page);
+        Assert.Contains("setLights({RgbEffect:v,RgbOff:false,Blackout:false});", Page);
+        Assert.Contains("const all = EFFECTS.concat(extra || [])", Page);
+        Assert.DoesNotContain("toggleBlackout", Page);
         Assert.DoesNotContain("setLights({RgbOff:true})", Page);
-        Assert.Contains("effectSelect(\"chip effsel\"", Page); // the effects are one dropdown now (#214)
+    }
+
+    [Fact]
+    public void TheColourSwatchesOnlyShowWhenAskedFor()
+    {
+        // #227: no row of swatches in the top bar; a colour chip shows while the lights are on Colour, and the swatches
+        // open under it (picking Colour opens them too) and close after a pick, a tap outside or Escape
+        Assert.DoesNotContain("swinline", Page);
+        Assert.Contains("const chip = colour || swOpen ?", Page);
+        Assert.Contains("${swOpen ? `<div class=\"swpop\">${sw}</div>` : \"\"}", Page);
+        Assert.Contains("swOpen = v === \"Static\" && fleetManaged();", Page);
+        Assert.Contains("${on(`pickColour(${J(h)})`)}", Page); // a swatch sets the colour and closes the swatches
+        Assert.Contains("if (swOpen && t.isConnected && !(t.closest && t.closest(\"#lights\"))) { swOpen = false; lightsBar(); }", Page);
+        Assert.Contains("if (e.key === \"Escape\") { fxEnd(); if (swOpen) { swOpen = false; lightsBar(); } }", Page);
+    }
+
+    [Fact]
+    public void TheTopBarIsOneCompactRow()
+    {
+        // #227: no "4/4 online" pill (the tiles show who is online) and no strip of containers, downloads and disks
+        Assert.DoesNotContain("online</span>", Page);
+        Assert.DoesNotContain("id=\"extras\"", Page);
+        Assert.DoesNotContain("function extras()", Page);
+        Assert.DoesNotContain("sabnzbd", Page);
+        Assert.DoesNotContain("Fullest disk", Page);
+        // the fleet status is a dot (a count only when something needs a look), still opening the status page
+        Assert.Contains("$(\"fleetText\").innerHTML = count ? `<span class=\"${worst}\">⚠ ${count}</span>` : \"\";", Page);
+        Assert.Contains("id=\"fleetStatus\" onclick=\"go('status')\"", Page);
+    }
+
+    [Fact]
+    public void EachTileShowsItsOwnDisks()
+    {
+        // #227: every machine has disks, so each tile shows its biggest ones as used / total with a thin bar
+        Assert.Contains("${storage(m)}", Page);
+        Assert.Contains("(m.Storage || []).filter(d => d.TotalBytes > 0).sort((a, b) => b.TotalBytes - a.TotalBytes).slice(0, 3)", Page);
+        Assert.Contains("<span class=\"dn\">${esc(d.Name)}</span>", Page);
+        Assert.Contains("grid-template-areas:\"hd\" \"sub\" \"mx\" \"st\"", Page);
+    }
+
+    [Fact]
+    public void TheUpdateButtonsSitBesideThePowerButton()
+    {
+        // #227: in the header row, not a footer; one tick when DeviceMaster and the OS are both up to date,
+        // otherwise a ⇪ button for each kind of update (the same symbol for both), and nothing for the other
+        Assert.Contains("<span class=\"tl\">${updBtns(m, newest)}${powerBtn(m)}</span>", Page);
+        Assert.DoesNotContain("class=\"ft\"", Page);
+        Assert.Contains("if (!dmBehind && !osUpd && !dmBusy && !osBusy) {", Page);
+        Assert.Contains("const what = \"Up to date: \" + [v != null ? `DeviceMaster v${v}` : \"\", osKnown ? \"OS\" : \"\"]", Page);
+        Assert.Contains("aria-label=\"${esc(what)}\"", Page);
+        Assert.Contains(">⇪ v${newest}</button>", Page);
+        Assert.Contains("const label = `⇪ OS<span class=\"t\"> · ${esc(first)}</span>`;", Page);
+        Assert.DoesNotContain("m.OsCanInstall ? \"⇪\" : m.OsBehind ? \"⚠\" : \"✓\"} OS", Page); // no ⚠ / ✓ OS chips on the tiles any more
     }
 
     [Fact]

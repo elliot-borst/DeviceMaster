@@ -333,11 +333,10 @@ public class ChristmasEffectTests
     public void TheFleetDashboardPicksTheEffectFromADropdown()
     {
         var page = HubDashboardPage.Html;
-        // top bar: Colour (swatches) and Blackout stay buttons; the effects are one <select>
-        Assert.Contains("effectSelect(\"chip effsel\", live ? L.RgbEffect : \"\"", page);
+        // top bar: the effects (and Blackout, #227) are one <select>; the colour chip opens the swatches
+        Assert.Contains("effectSelect(\"chip effsel\", blackout ? BLACKOUT : live ? L.RgbEffect : \"\"", page);
         Assert.Contains("<select class=\"${cls}", page);
-        Assert.Contains("onclick=\"toggleBlackout()\">Blackout</button>", page);
-        Assert.Contains("Colour</button>", page);
+        Assert.Contains("class=\"chip colourbtn\" title=\"Colour\"", page);
         // the old effect chips are gone, here and on the Lighting page
         Assert.DoesNotContain(">Rainbow</button>", page);
         Assert.DoesNotContain(">GTA 6</button>", page);
@@ -348,7 +347,7 @@ public class ChristmasEffectTests
         // a tap elsewhere or a few idle seconds end it); only this page's own list holds a page redraw
         Assert.Contains("if (briBusy || fxOpen()) return;", page);
         Assert.Contains("function fxOpen(){ return !!fxSel && Date.now() - fxAt < FX_IDLE_MS; }", page);
-        Assert.Contains("document.addEventListener(\"keyup\", e => { if (e.key === \"Escape\") fxEnd(); });", page);
+        Assert.Contains("document.addEventListener(\"keyup\", e => { if (e.key === \"Escape\") { fxEnd();", page);
         Assert.Contains("document.addEventListener(\"pointerdown\", e => { if (fxSel && e.target !== fxSel) fxEnd(); }, true);", page);
         Assert.Contains("if (fxOpen() && $(\"page\").contains(fxSel)) return;", page);
         Assert.DoesNotContain("fxBusy", page);
@@ -364,7 +363,8 @@ public class ChristmasEffectTests
     {
         // #207: the top bar's effect goes through setLights, which asks before taking over each server's lighting
         var page = HubDashboardPage.Html;
-        Assert.Contains("effectSelect(\"chip effsel\", live ? L.RgbEffect : \"\", `setLights({RgbEffect:v,RgbOff:false,Blackout:false})`)", page);
+        Assert.Contains("effectSelect(\"chip effsel\", blackout ? BLACKOUT : live ? L.RgbEffect : \"\", `pickTopEffect(v)`, [[BLACKOUT, \"Blackout\"]])", page);
+        Assert.Contains("  setLights({RgbEffect:v,RgbOff:false,Blackout:false});", page);
         Assert.Contains("if (fleetManaged()) return sendFleetLights(patch);", page);
         Assert.Contains("This sets every server's lighting to the fleet's", page);
     }
