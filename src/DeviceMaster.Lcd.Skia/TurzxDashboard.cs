@@ -15,6 +15,17 @@ public sealed record DashboardReply(bool Live, bool Reading, double? Seconds, do
 /// <summary>One storage pool on the server layout (#104): the Unraid array, a cache pool, a disk.</summary>
 public sealed record DashboardStorage(string Name, long UsedBytes, long TotalBytes);
 
+/// <summary>The kinds of card on the 8.8" bar (#205).</summary>
+public enum DashboardCard
+{
+    Cpu,
+    Fps,
+    Llm,
+    Storage,
+    Server,
+    Gpu,
+}
+
 /// <summary>Everything the 8.8" bar shows; any figure may be null (drawn as a dash).</summary>
 public sealed record TurzxDashboardData
 {
@@ -57,8 +68,8 @@ public sealed record TurzxDashboardData
     public IReadOnlyList<double> FpsHistory { get; init; } = [];
 
     /// <summary>
-    /// Server layout (#104): CPU | STORAGE | SERVER, for a machine with no local AI and no graphics card
-    /// worth a card (e.g. a NAS). Uses <see cref="Storage"/>, the container counts and the uptime.
+    /// Server layout (#104, #205): STORAGE in the centre, for a machine with no local AI (e.g. a NAS).
+    /// Uses <see cref="Storage"/>; the SERVER card (containers, uptime) takes the right when there's no GPU.
     /// </summary>
     public bool ShowServer { get; init; }
 
@@ -72,6 +83,16 @@ public sealed record TurzxDashboardData
 
     /// <summary>Fans under control (the server card's FANS line).</summary>
     public int FanCount { get; init; }
+
+    /// <summary>
+    /// Whether the machine has a GPU (discrete or integrated) for the right-hand card; null = judge it
+    /// from the figures (<see cref="HasGpu"/>). A producer that knows a GPU exists but can't read it
+    /// right now sets true, so the card stays (showing dashes) instead of flickering away.
+    /// </summary>
+    public bool? GpuPresent { get; init; }
+
+    /// <summary>The GPU card is shown: <see cref="GpuPresent"/>, else any GPU name or reading.</summary>
+    public bool HasGpu => GpuPresent ?? (GpuName is not ("" or "GPU") || GpuTempC is not null || GpuUtil is not null || VramTotalGb is not null);
 
     public string GpuName { get; init; } = "GPU";
     public double? GpuTempC { get; init; }
@@ -102,7 +123,8 @@ public sealed record TurzxDashboardData
 
 /// <summary>
 /// The Turzx 8.8" (1920×480) system dashboard, drawn with SkiaSharp in the DeviceMaster "Thermal"
-/// palette: local-LLM activity (state, speed, totals, slots), GPU, and CPU/RAM with its cooler.
+/// palette: CPU/RAM with its cooler on the left, the machine's speciality (FPS, local-LLM activity or
+/// storage) in the centre and the GPU on the right (see <see cref="Layout"/>).
 /// Renders landscape and returns the panel's native 480×1920 BGRA frame for
 /// <c>TurzxScreen.SendNativeFrame</c>.
 /// </summary>
@@ -200,42 +222,60 @@ public static class TurzxDashboard
         var bitmap = new SKBitmap(new SKImageInfo(Width, Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         using var canvas = new SKCanvas(bitmap);
         canvas.Clear(Bg);
-
-        // three cards: LLM (widest) | GPU | CPU, the last two sharing what's left equally
-        const float pad = 18, gap = 16, top = 18, llmWidth = 840;
-        var bottom = Height - top;
-        var x = pad;
-        if (d.ShowServer)
+        foreach (var (kind, rect) in Layout(d))
         {
-            // server: CPU | STORAGE | SERVER in three equal cards
-            var third = (Width - 2 * pad - 2 * gap) / 3;
-            DrawCpu(canvas, new SKRect(x, top, x + third, bottom), d);
-            DrawStorage(canvas, new SKRect(x + third + gap, top, x + 2 * third + gap, bottom), d);
-            DrawServer(canvas, new SKRect(x + 2 * (third + gap), top, Width - pad, bottom), d);
-            return bitmap;
+            switch (kind)
+            {
+                case DashboardCard.Cpu: DrawCpu(canvas, rect, d); break;
+                case DashboardCard.Fps: DrawFps(canvas, rect, d); break;
+                case DashboardCard.Llm: DrawLlm(canvas, rect, d); break;
+                case DashboardCard.Storage: DrawStorage(canvas, rect, d); break;
+                case DashboardCard.Server: DrawServer(canvas, rect, d); break;
+                case DashboardCard.Gpu: DrawGpu(canvas, rect, d); break;
+            }
         }
 
-        if (d.ShowFps)
-        {
-            // gaming: CPU | FPS | GPU in three equal cards
-            var third = (Width - 2 * pad - 2 * gap) / 3;
-            DrawCpu(canvas, new SKRect(x, top, x + third, bottom), d);
-            DrawFps(canvas, new SKRect(x + third + gap, top, x + 2 * third + gap, bottom), d);
-            DrawGpu(canvas, new SKRect(x + 2 * (third + gap), top, Width - pad, bottom), d);
-            return bitmap;
-        }
-
-        if (d.HasLlm)
-        {
-            DrawLlm(canvas, new SKRect(x, top, x + llmWidth, bottom), d);
-            x += llmWidth + gap;
-        }
-
-        var gpuWidth = (Width - pad - x - gap) / 2;
-        DrawGpu(canvas, new SKRect(x, top, x + gpuWidth, bottom), d);
-        x += gpuWidth + gap;
-        DrawCpu(canvas, new SKRect(x, top, Width - pad, bottom), d);
         return bitmap;
+    }
+
+    /// <summary>
+    /// Which cards the bar shows, left to right, and where (#205). Every machine has the same shape:
+    /// CPU on the left; the machine's speciality in the centre (FPS on a gaming PC, the local AI, or
+    /// STORAGE on a server/NAS); the GPU on the right whenever there is one (discrete or integrated),
+    /// else the SERVER card. The AI card is wider (840 px) and its neighbours share the rest; other
+    /// three-card layouts are equal thirds. No speciality: CPU | GPU (or CPU | SERVER) in two halves.
+    /// </summary>
+    public static IReadOnlyList<(DashboardCard Kind, SKRect Rect)> Layout(TurzxDashboardData d)
+    {
+        const float pad = 18, gap = 16, top = 18, llmWidth = 840;
+        const float inner = Width - 2 * pad;
+        float bottom = Height - top;
+
+        DashboardCard? centre = d.ShowFps ? DashboardCard.Fps
+            : d.HasLlm ? DashboardCard.Llm
+            : d.ShowServer ? DashboardCard.Storage
+            : null;
+        var right = d.HasGpu ? DashboardCard.Gpu : DashboardCard.Server;
+
+        if (centre is not { } middle)
+        {
+            var half = (inner - gap) / 2;
+            return
+            [
+                (DashboardCard.Cpu, new SKRect(pad, top, pad + half, bottom)),
+                (right, new SKRect(pad + half + gap, top, Width - pad, bottom)),
+            ];
+        }
+
+        var middleWidth = middle == DashboardCard.Llm ? llmWidth : (inner - 2 * gap) / 3;
+        var side = (inner - 2 * gap - middleWidth) / 2;
+        var middleLeft = pad + side + gap;
+        return
+        [
+            (DashboardCard.Cpu, new SKRect(pad, top, pad + side, bottom)),
+            (middle, new SKRect(middleLeft, top, middleLeft + middleWidth, bottom)),
+            (right, new SKRect(middleLeft + middleWidth + gap, top, Width - pad, bottom)),
+        ];
     }
 
     // ---------- cards ----------
@@ -359,7 +399,7 @@ public static class TurzxDashboard
 
     private static void DrawGpu(SKCanvas c, SKRect r, TurzxDashboardData d)
     {
-        CardShell(c, r, "GPU", ShortGpu(d.GpuName), 30, bold: true, VendorColor(d.GpuName));
+        CardShell(c, r, "GPU", d.GpuName is "" or "GPU" ? "" : ShortGpu(d.GpuName), 30, bold: true, VendorColor(d.GpuName));
         Reading(c, r, d.GpuTempC, TempColor(d.GpuTempC, 70, 83), d.GpuPowerW);
         Bar(c, r.Left + 24, r.Right - 24, r.Top + 226, "LOAD", d.GpuUtil, 100, d.GpuUtil is { } u ? $"{u:0}%" : "—");
         Bar(c, r.Left + 24, r.Right - 24, r.Top + 306, "VRAM", d.VramUsedGb, d.VramTotalGb,
