@@ -169,7 +169,8 @@ h2 { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:upper
 .modal .btns .danger { color:#fca5a5; border-color:#5b1d20; } .modal .btns .go { color:var(--good); border-color:#1f5a46; }
 .toast { position:fixed; left:50%; bottom:max(3vh, env(safe-area-inset-bottom)); transform:translateX(-50%); background:var(--card); border:1px solid var(--line2); border-radius:10px;
   padding:10px 20px; display:none; z-index:10; max-width:92vw; text-align:center; }
-.stale { position:fixed; right:12px; bottom:6px; font-size:12px; color:var(--bad); display:none; z-index:8; }
+.stale { position:fixed; left:50%; transform:translateX(-50%); top:max(6px, env(safe-area-inset-top)); font-size:13px; font-weight:600;
+  color:var(--bad); background:var(--card); border:1px solid var(--bad); padding:4px 12px; border-radius:8px; display:none; z-index:8; } /* never over the footer (#210) */
 </style>
 </head>
 <body class="v-dash">
