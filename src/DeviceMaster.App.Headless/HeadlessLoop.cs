@@ -933,7 +933,8 @@ public sealed partial class HeadlessLoop : IDisposable
                     // the chip only knows its own rainbow: GTA 6 / Christmas frames go out in direct mode, one per tick (#111, #214)
                     var phase = DeviceMaster.Core.Lighting.RainbowEffect.PhaseAt(Environment.TickCount64, cfg.Control.RgbSpeed);
                     _gpuRgb.ApplyDirectFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(
-                        _gpuRgb.LedCount, phase, cfg.Control.RgbBrightness, cfg.Control.RgbEffect), enter: _appliedGpuRgb != key);
+                        _gpuRgb.LedCount, phase, cfg.Control.RgbBrightness, cfg.Control.RgbEffect,
+                        DeviceMaster.Core.Lighting.RainbowEffect.SeedOf($"{Environment.MachineName}/gpu/{_gpuRgb.BusName}/{_gpuRgb.Address:X2}")), enter: _appliedGpuRgb != key);
                     _gpuPersistedKey = key; // moving colours are never saved to the chip's flash
                 }
                 else
@@ -958,7 +959,7 @@ public sealed partial class HeadlessLoop : IDisposable
         }
 
         // volatile chip: persist to flash once the color has settled (same policy as the Windows loop)
-        if (_appliedGpuRgb == key && _gpuPersistedKey != key)
+        if (cfg.Control.MaySaveRgbToFlash(_appliedGpuRgb, _gpuPersistedKey, key)) // never a custom effect's frame (#214)
         {
             if (_gpuPersistDue == 0)
             {

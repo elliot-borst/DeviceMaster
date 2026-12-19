@@ -241,6 +241,14 @@ public sealed class ControlSettings : IJsonOnDeserialized
     [JsonIgnore]
     public bool CustomEffectActive => RgbEnabled && !RgbOff && RainbowEffect.IsCustom(RgbEffect);
 
+    /// <summary>
+    /// Whether a settled colour of <paramref name="key"/> may now be saved to a volatile chip's flash
+    /// (ENE RAM/GPU): applied, not saved yet, and never while a custom effect streams frames, since
+    /// one of its moving frames would become the chip's power-on colour (#111, #214).
+    /// </summary>
+    public bool MaySaveRgbToFlash(string? applied, string? persisted, string key) =>
+        !CustomEffectActive && applied == key && persisted != key;
+
     /// <summary>True for any moving effect (Rainbow, GTA 6, Christmas): streamed families animate it from here.</summary>
     [JsonIgnore]
     public bool AnimatedActive => RainbowActive || CustomEffectActive;

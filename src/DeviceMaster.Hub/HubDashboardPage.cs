@@ -231,7 +231,7 @@ function parse(h){
 let view = parse(location.hash);
 function go(kind, name){ location.hash = kind === "dash" ? "" : kind === "m" ? "m/" + encodeURIComponent(name) : kind; }
 function show(){ document.body.className = (view.kind === "dash" ? "v-dash" : "v-page") + (kiosk ? " kiosk" : ""); window.scrollTo(0, 0); render(); }
-window.addEventListener("hashchange", () => { view = parse(location.hash); detail = null; editing = false; fxBusy = false; show(); refresh(); });
+window.addEventListener("hashchange", () => { view = parse(location.hash); detail = null; editing = false; fxEnd(); show(); refresh(); });
 // the wall display drifts back to the dashboard when nobody has touched it for two minutes
 let lastTouch = Date.now();
 ["pointerdown","keydown"].forEach(e => document.addEventListener(e, () => lastTouch = Date.now(), true));
@@ -319,18 +319,35 @@ function osUpdate(name){
 /* ---------------- quick fleet lighting (top bar) ---------------- */
 const SWATCHES = /*PALETTE*/[]; // filled from Core ColorPalette when served: one colour list everywhere
 const EFFECTS = /*EFFECTS*/[]; // [name, label] for every RgbEffect, filled from Core when served (#214)
-/* the effect dropdown: every effect, with a placeholder while the lights are out (or not the fleet's) */
-function effectSelect(cls, value, onchange){
-  const known = EFFECTS.some(([n]) => n === value);
-  return `<select class="${cls}${known && value !== "Static" ? " on" : ""}" aria-label="Effect" title="Effect" onchange="${esc(onchange)}"
-      onfocus="fxBusy = true" onblur="fxBusy = false">${known ? "" : `<option value="" selected disabled hidden>Effect</option>`}${
+/* the effect dropdown: every effect, with a placeholder while the lights are out (or not the fleet's).
+   apply is JS run with v = the effect's name. A pick from the opened list (tap, click) or Enter applies at
+   once; arrow keys on the closed list change it one effect at a time, so those wait until they stop (#214). */
+const FX_IDLE_MS = 8000, FX_KEY_MS = 600;
+let fxSel = null, fxAt = 0, fxPointer = false, fxTimer = 0;
+function fxOpen(){ return !!fxSel && Date.now() - fxAt < FX_IDLE_MS; } // the list may be open: redraws wait, never for long
+function fxStart(sel, pointer){ fxSel = sel; fxAt = Date.now(); if (pointer) fxPointer = true; }
+function fxEnd(){ fxSel = null; fxPointer = false; }
+function fxPick(sel, apply, now){
+  clearTimeout(fxTimer);
+  const v = sel.value;
+  if (!v) return;
+  const go = () => { fxEnd(); apply(v); };
+  if (now || fxPointer) go(); else { fxAt = Date.now(); fxTimer = setTimeout(go, FX_KEY_MS); }
+}
+document.addEventListener("keyup", e => { if (e.key === "Escape") fxEnd(); });
+document.addEventListener("pointerdown", e => { if (fxSel && e.target !== fxSel) fxEnd(); }, true);
+function effectSelect(cls, value, apply){
+  const known = EFFECTS.some(([n]) => n === value), fn = `v => { ${apply} }`;
+  return `<select class="${cls}${known && value !== "Static" ? " on" : ""}" aria-label="Effect" title="Effect"
+      onpointerdown="fxStart(this, true)" onfocus="fxStart(this, false)" onblur="fxEnd()" onchange="${esc(`fxPick(this, ${fn})`)}"
+      onkeydown="${esc(`if (event.key === "Enter") fxPick(this, ${fn}, true); else fxPointer = false;`)}">${known ? "" : `<option value="" selected disabled hidden>Effect</option>`}${
     EFFECTS.map(([n, label]) => `<option value="${esc(n)}"${n === value ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
 }
 const hex2 = n => (n ?? 0).toString(16).padStart(2, "0");
 const hexOf = L => hex2(L.RgbR) + hex2(L.RgbG) + hex2(L.RgbB);
 const fleetManaged = () => !!(settings && settings.state && (settings.state.Managed || []).includes("Lighting"));
 function fleetLight(){ return settings && settings.state ? settings.state.Profile : null; }
-let swOpen = false, briBusy = false, fxBusy = false;
+let swOpen = false, briBusy = false;
 function setLights(patch){
   if (fleetManaged()) return sendFleetLights(patch);
   swOpen = false; lightsBar();
@@ -351,7 +368,7 @@ function blackoutOn(){ const L = fleetLight() || {}; return fleetManaged() && !!
 function toggleBlackout(){ setLights({Blackout: !blackoutOn()}); } // lights and screens dark (#138), and back
 function lightsBar(){
   if (!settings || !settings.writable) { $("lights").innerHTML = ""; return; } // a read-only hub can't change lighting
-  if (briBusy || fxBusy) return; // don't rebuild the bar under a finger on the brightness slider or an open effect list
+  if (briBusy || fxOpen()) return; // don't rebuild the bar under a finger on the brightness slider or an open effect list
   const L = fleetLight() || {}, live = fleetManaged() && !L.RgbOff && !L.Blackout;
   const cur = live && L.RgbEffect === "Static" ? hexOf(L) : "";
   const blackout = blackoutOn(), bri = L.RgbBrightness ?? 100;
@@ -359,7 +376,7 @@ function lightsBar(){
       ${on(`setLights({RgbEffect:"Static",RgbOff:false,Blackout:false,RgbR:${parseInt(h.slice(0,2),16)},RgbG:${parseInt(h.slice(2,4),16)},RgbB:${parseInt(h.slice(4,6),16)}})`)}>${h === cur ? "✓" : ""}</button>`).join("");
   $("lights").innerHTML = `<span class="swinline">${sw}</span>
     <span class="swwrap"><button class="chip colourbtn${cur ? " on" : ""}" onclick="event.stopPropagation(); swOpen = !swOpen; lightsBar()"><i style="background:#${esc(hexOf(L))}"></i>Colour</button>${swOpen ? `<div class="swpop">${sw}</div>` : ""}</span>
-    ${effectSelect("chip effsel", live ? L.RgbEffect : "", `fxBusy = false; if (this.value) setLights({RgbEffect:this.value,RgbOff:false,Blackout:false})`)}
+    ${effectSelect("chip effsel", live ? L.RgbEffect : "", `setLights({RgbEffect:v,RgbOff:false,Blackout:false})`)}
     <button class="chip${blackout ? " on" : ""}" aria-pressed="${blackout}" onclick="toggleBlackout()">Blackout</button>
     <span class="bri" title="Brightness">☀<input type="range" min="0" max="100" step="5" value="${+bri}"
       onpointerdown="briBusy = true" onpointerup="briBusy = false" onpointercancel="briBusy = false" onblur="briBusy = false"
@@ -504,7 +521,7 @@ function lightControls(scope, L){
   const set = patch => on(`sendLight(${J(scope)}, Object.assign(${J(L)}, ${patch}))`);
   return `<div class="ctl"><label>Effect</label><div class="seg">
       ${effectSelect("effsel", md === "off" || md === "blackout" ? "" : (L.RgbEffect || "Static"),
-        `fxBusy = false; if (this.value) sendLight(${J(scope)}, Object.assign(${J(L)}, {RgbEffect:this.value,RgbOff:false,Blackout:false}))`)}
+        `sendLight(${J(scope)}, Object.assign(${J(L)}, {RgbEffect:v,RgbOff:false,Blackout:false}))`)}
       <button class="${md==="off"?"on":""}" ${set(`{RgbOff:true,Blackout:false}`)}>Lights out</button>
       <button class="${md==="blackout"?"on":""}" ${set(`{Blackout:true}`)}>Blackout</button></div></div>
     ${md === "colour" ? `<div class="ctl"><label>Colour</label>${SWATCHES.map(([h,n,ink]) => `<button class="sw${h===cur?" on":""}" title="${esc(n)}" style="background:#${esc(h)};color:#${esc(ink)}"
@@ -686,7 +703,8 @@ function machinePage(name){
 /* ---------------- render + refresh ---------------- */
 function render(){
   if (view.kind === "dash") { renderDash(); return; }
-  if (editing || fxBusy) return; // never redraw under a slider being dragged, a number being typed or an open effect list
+  if (editing) return; // never redraw under a slider being dragged or a number being typed
+  if (fxOpen() && $("page").contains(fxSel)) return; // nor under this page's open effect list (a few seconds at most)
   const pages = { cooling: coolingPage, lighting: lightingPage, status: statusPage };
   $("page").innerHTML = view.kind === "m" ? machinePage(view.name) : pages[view.kind]();
   document.title = (view.kind === "m" ? view.name : view.kind[0].toUpperCase() + view.kind.slice(1)) + " · DeviceMaster";

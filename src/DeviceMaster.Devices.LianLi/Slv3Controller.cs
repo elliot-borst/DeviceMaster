@@ -443,7 +443,9 @@ public sealed class Slv3Controller : IDisposable
         DeviceMaster.Core.Lighting.RgbEffect effect = DeviceMaster.Core.Lighting.RgbEffect.Rainbow)
     {
         var ledCount = (byte)Math.Clamp(device.FanCount * Slv3Protocol.LedsPerFan, Slv3Protocol.LedsPerFan, 255);
-        var raw = DeviceMaster.Core.Lighting.RainbowEffect.Cycle(ledCount, RainbowFrames, brightness, effect);
+        // each fan group sparkles in its own places (seeded by its MAC, #214)
+        var raw = DeviceMaster.Core.Lighting.RainbowEffect.Cycle(ledCount, RainbowFrames, brightness, effect,
+            DeviceMaster.Core.Lighting.RainbowEffect.SeedOf(device.MacText));
         var compressed = TinyUz.Compress(raw);
         var intervalMs = (ushort)Math.Clamp(DeviceMaster.Core.Lighting.RainbowEffect.CycleSeconds(speed) * 1000 / RainbowFrames, 10, 60_000);
         return Slv3Protocol.BuildRgbRfPayloads(

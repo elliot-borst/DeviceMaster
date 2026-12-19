@@ -72,7 +72,7 @@ public sealed class HubRainbowAnimator : IDisposable
                         // the path (one black frame) and the next frame is the real one.
                         hub.ApplyLedColors(hub.TotalLeds == 0
                             ? ReadOnlySpan<byte>.Empty
-                            : RainbowEffect.Frame(hub.TotalLeds, phase, settings.Brightness, settings.Effect));
+                            : RainbowEffect.Frame(hub.TotalLeds, phase, settings.Brightness, settings.Effect, RainbowEffect.SeedOf(hub.SerialNumber)));
                         if (_failStreak.Remove(hub.SerialNumber))
                         {
                             _log?.Invoke($"rainbow: hub {Short(hub.SerialNumber)}… frames flowing again");

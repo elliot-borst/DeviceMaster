@@ -403,7 +403,13 @@ function renderEffect(){
   const c = cfg.Control, rainbow = (c.RgbEffect || 0) > 0, sel = $("effectSel"); // any moving effect
   if (!sel.options.length) {
     EFFECTS.forEach(([, label], i) => sel.add(new Option(label, i)));
-    sel.onchange = () => apply({rgbEffect: +sel.value});
+    // a pick from the opened list or Enter applies at once; arrow keys on the closed list wait until they stop (#214)
+    let pointer = false, timer = 0;
+    const go = () => { clearTimeout(timer); pointer = false; apply({rgbEffect: +sel.value}); };
+    sel.onpointerdown = () => pointer = true;
+    sel.onblur = () => pointer = false;
+    sel.onkeydown = e => { if (e.key === "Enter") go(); else pointer = false; };
+    sel.onchange = () => { clearTimeout(timer); if (pointer) go(); else timer = setTimeout(go, 600); };
   }
   if (document.activeElement !== sel) sel.value = c.RgbEffect || 0; // never under an open list
   $("speedRow").style.display = rainbow ? "" : "none";

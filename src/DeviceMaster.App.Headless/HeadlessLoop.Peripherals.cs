@@ -31,7 +31,7 @@ public sealed partial class HeadlessLoop
     // ASUS Aura
     private AuraController? _aura;
     private string? _appliedAura;
-    private bool _auraWalking;
+    private DeviceMaster.Core.Lighting.RgbEffect? _auraWalkEffect; // the effect whose palette Aura is walking, if any
     private long _auraRetryAt;
     private string _auraSummary = "Aura: not opened yet";
 
@@ -257,7 +257,8 @@ public sealed partial class HeadlessLoop
             {
                 // no built-in effect on this protocol: one wheel step per tick, painted from here
                 var phase = DeviceMaster.Core.Lighting.RainbowEffect.PhaseAt(Environment.TickCount64, cfg.Control.RgbSpeed);
-                _msi.ApplyFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(MsiRainbowLeds, phase, cfg.Control.RgbBrightness, cfg.Control.RgbEffect));
+                _msi.ApplyFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(MsiRainbowLeds, phase, cfg.Control.RgbBrightness, cfg.Control.RgbEffect,
+                    DeviceMaster.Core.Lighting.RainbowEffect.SeedOf(Environment.MachineName + _msi.DevicePath)));
             }
             else
             {
@@ -344,7 +345,9 @@ public sealed partial class HeadlessLoop
 
         try
         {
-            var logIt = !custom || !_auraWalking; // the palette walk changes colour every tick: log it once
+            // the palette walk changes colour every tick: log it once per effect walked (GTA 6 → Christmas logs again)
+            var walking = custom ? cfg.Control.RgbEffect : (DeviceMaster.Core.Lighting.RgbEffect?)null;
+            var logIt = walking is null || walking != _auraWalkEffect;
             if (rainbow)
             {
                 _aura.ApplyRainbow();
@@ -355,7 +358,7 @@ public sealed partial class HeadlessLoop
             }
 
             _appliedAura = key;
-            _auraWalking = custom;
+            _auraWalkEffect = walking;
             _auraSummary = _aura.Describe();
             if (logIt)
             {

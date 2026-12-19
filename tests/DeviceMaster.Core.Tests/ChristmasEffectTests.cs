@@ -138,6 +138,37 @@ public class ChristmasEffectTests
     }
 
     [Fact]
+    public void EachDeviceSparklesInItsOwnPlaces()
+    {
+        // a seed from the device's name: the same on every run and machine, different per device
+        Assert.Equal(RainbowEffect.SeedOf("hub-0123456789"), RainbowEffect.SeedOf("hub-0123456789"));
+        Assert.Equal(unchecked((int)2166136261u), RainbowEffect.SeedOf("")); // FNV-1a, not the per-process string hash
+        var seeds = new[] { "hub-A", "hub-B", "MACHINE1/ram/smbus/71", "MACHINE2/ram/smbus/71", "a1b2c3d4e5f6" }.Select(RainbowEffect.SeedOf).ToList();
+        Assert.Equal(seeds.Count, seeds.Distinct().Count());
+
+        var a = RainbowEffect.Frame(120, 0.3, 100, RgbEffect.Christmas, RainbowEffect.SeedOf("hub-A"));
+        var b = RainbowEffect.Frame(120, 0.3, 100, RgbEffect.Christmas, RainbowEffect.SeedOf("hub-B"));
+        Assert.NotEqual(a, b);
+        // the seed only moves sparkles: Rainbow and GTA 6 don't change with it
+        Assert.Equal(RainbowEffect.Frame(40, 0.3, 100, RgbEffect.Gta6), RainbowEffect.Frame(40, 0.3, 100, RgbEffect.Gta6, 12345));
+        Assert.Equal(RainbowEffect.Cycle(24, 6, 100, RgbEffect.Christmas, 9)[..72], RainbowEffect.Frame(24, 0, 100, RgbEffect.Christmas, 9));
+    }
+
+    [Theory]
+    [InlineData(RgbEffect.Christmas, false)]
+    [InlineData(RgbEffect.Gta6, false)]
+    [InlineData(RgbEffect.Rainbow, true)] // the chips' own rainbow mode, saved like a colour
+    [InlineData(RgbEffect.Static, true)]
+    public void AChipsFlashNeverGetsACustomEffectsFrame(RgbEffect effect, bool saves)
+    {
+        // ENE RAM/GPU on Linux and Windows: a settled colour is saved once; a moving frame never is (#111, #214)
+        var s = new ControlSettings { RgbEnabled = true, RgbEffect = effect };
+        Assert.Equal(saves, s.MaySaveRgbToFlash(applied: "k", persisted: null, key: "k"));
+        Assert.False(s.MaySaveRgbToFlash(applied: null, persisted: null, key: "k")); // not applied yet
+        Assert.False(s.MaySaveRgbToFlash(applied: "k", persisted: "k", key: "k")); // already saved
+    }
+
+    [Fact]
     public void EveryEffectHasAName()
     {
         Assert.Equal(["Colour", "Rainbow", "GTA 6", "Christmas"], Enum.GetValues<RgbEffect>().Select(RainbowEffect.DisplayName));
@@ -186,6 +217,39 @@ public class ChristmasEffectTests
         Assert.Null(JsonSerializer.Deserialize<FleetOverride>("""{"RgbEffect":null}""", AgentApi.Json)!.RgbEffect);
         Assert.Null(JsonSerializer.Deserialize<FleetOverride>("""{}""", AgentApi.Json)!.RgbEffect);
     }
+
+    // ---- a mixed fleet: what an older machine runs instead ----
+
+    [Theory]
+    [InlineData(RgbEffect.Christmas, "164.0.0", RgbEffect.Rainbow)]
+    [InlineData(RgbEffect.Christmas, "165.0.0+abc", RgbEffect.Rainbow)]
+    [InlineData(RgbEffect.Christmas, null, RgbEffect.Rainbow)]
+    [InlineData(RgbEffect.Christmas, "unknown", RgbEffect.Rainbow)]
+    [InlineData(RgbEffect.Christmas, "166.0.0", RgbEffect.Christmas)]
+    [InlineData(RgbEffect.Christmas, "170.0.0+def", RgbEffect.Christmas)]
+    [InlineData(RgbEffect.Gta6, null, RgbEffect.Gta6)]     // known everywhere the fleet runs
+    [InlineData(RgbEffect.Static, "1.0.0", RgbEffect.Static)]
+    public void AnOlderMachineGetsAnEffectItKnows(RgbEffect effect, string? version, RgbEffect expected) =>
+        Assert.Equal(expected, RgbEffectSupport.For(effect, version));
+
+    [Fact]
+    public void TheFallbackChangesOnlyTheEffect()
+    {
+        var fleet = new FleetProfile { RgbEffect = RgbEffect.Christmas, RgbSpeed = 2, RgbBrightness = 60, RgbR = 1 };
+        Assert.Equal(fleet with { RgbEffect = RgbEffect.Rainbow }, RgbEffectSupport.ForVersion(fleet, "165.0.0"));
+        Assert.Same(fleet, RgbEffectSupport.ForVersion(fleet, "166.0.0"));
+        // every fallback is an effect the fleet's oldest supported agents already know
+        Assert.All(RgbEffectSupport.Table.Values, v => Assert.False(RgbEffectSupport.Table.ContainsKey(v.Fallback)));
+    }
+
+    [Theory]
+    [InlineData("165.0.0+e92828bc", 165)]
+    [InlineData("7", 7)]
+    [InlineData("unknown", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void TheReleaseNumberIsReadFromTheReportedVersion(string? version, int? major) =>
+        Assert.Equal(major, RgbEffectSupport.Major(version));
 
     // ---- the agent API ----
 
@@ -245,9 +309,17 @@ public class ChristmasEffectTests
         Assert.DoesNotContain("RgbEffect:\"Gta6\"", page);
         Assert.DoesNotContain("RgbEffect:\"Rainbow\"", page);
         Assert.Contains("effectSelect(\"effsel\", md === \"off\" || md === \"blackout\" ? \"\" : (L.RgbEffect || \"Static\")", page);
-        // never rebuilt under an open list
-        Assert.Contains("if (briBusy || fxBusy) return;", page);
-        Assert.Contains("if (editing || fxBusy) return;", page);
+        // never rebuilt under an open list, and an open list never holds things up for long (Escape,
+        // a tap elsewhere or a few idle seconds end it); only this page's own list holds a page redraw
+        Assert.Contains("if (briBusy || fxOpen()) return;", page);
+        Assert.Contains("function fxOpen(){ return !!fxSel && Date.now() - fxAt < FX_IDLE_MS; }", page);
+        Assert.Contains("document.addEventListener(\"keyup\", e => { if (e.key === \"Escape\") fxEnd(); });", page);
+        Assert.Contains("document.addEventListener(\"pointerdown\", e => { if (fxSel && e.target !== fxSel) fxEnd(); }, true);", page);
+        Assert.Contains("if (fxOpen() && $(\"page\").contains(fxSel)) return;", page);
+        Assert.DoesNotContain("fxBusy", page);
+        // arrow keys on the closed list don't apply every effect they pass
+        Assert.Contains("if (now || fxPointer) go(); else { fxAt = Date.now(); fxTimer = setTimeout(go, FX_KEY_MS); }", page);
+        Assert.Contains("FX_KEY_MS = 600", page);
         // rounded rectangles, not pills (#209)
         Assert.Contains(".seg select.effsel { min-height:44px; border-radius:10px;", page);
     }
@@ -257,7 +329,7 @@ public class ChristmasEffectTests
     {
         // #207: the top bar's effect goes through setLights, which asks before taking over each server's lighting
         var page = HubDashboardPage.Html;
-        Assert.Contains("if (this.value) setLights({RgbEffect:this.value,RgbOff:false,Blackout:false})", page);
+        Assert.Contains("effectSelect(\"chip effsel\", live ? L.RgbEffect : \"\", `setLights({RgbEffect:v,RgbOff:false,Blackout:false})`)", page);
         Assert.Contains("if (fleetManaged()) return sendFleetLights(patch);", page);
         Assert.Contains("This sets every server's lighting to the fleet's", page);
     }
@@ -267,7 +339,8 @@ public class ChristmasEffectTests
     {
         var page = AgentDashboardPage.Html;
         Assert.Contains("<select class=\"effsel\" id=\"effectSel\" aria-label=\"Effect\"></select>", page);
-        Assert.Contains("sel.onchange = () => apply({rgbEffect: +sel.value});", page);
+        Assert.Contains("const go = () => { clearTimeout(timer); pointer = false; apply({rgbEffect: +sel.value}); };", page);
+        Assert.Contains("sel.onchange = () => { clearTimeout(timer); if (pointer) go(); else timer = setTimeout(go, 600); };", page);
         Assert.Contains("const ENUMS = { RgbEffect:EFFECTS.map(e => e[0]),", page);
         Assert.DoesNotContain("effectChips", page);
         Assert.DoesNotContain("[\"Static\",\"Rainbow\",\"GTA 6\"]", page);

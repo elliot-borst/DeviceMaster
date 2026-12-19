@@ -113,7 +113,8 @@ public sealed partial class HeadlessLoop
                     else if (custom)
                     {
                         ram.ApplyDirectFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(
-                            ram.LedCount, phase + 0.06 * k, cfg.Control.RgbBrightness, cfg.Control.RgbEffect), enter: _appliedRamRgb != key);
+                            ram.LedCount, phase + 0.06 * k, cfg.Control.RgbBrightness, cfg.Control.RgbEffect,
+                            DeviceMaster.Core.Lighting.RainbowEffect.SeedOf($"{Environment.MachineName}/ram/{ram.BusName}/{ram.Address:X2}")), enter: _appliedRamRgb != key);
                     }
                     else
                     {
@@ -143,7 +144,7 @@ public sealed partial class HeadlessLoop
         }
 
         // volatile chips: persist to flash once the color has settled (flash endurance)
-        if (_appliedRamRgb == key && _ramPersistedKey != key)
+        if (cfg.Control.MaySaveRgbToFlash(_appliedRamRgb, _ramPersistedKey, key)) // never a custom effect's frame (#214)
         {
             if (_ramPersistDue == 0)
             {

@@ -167,12 +167,12 @@ public static class RainbowEffect
     }
 
     /// <summary>A whole loop of <paramref name="frames"/> frames, back to back (for devices that play it themselves).</summary>
-    public static byte[] Cycle(int ledCount, int frames, int brightness, RgbEffect effect = RgbEffect.Rainbow)
+    public static byte[] Cycle(int ledCount, int frames, int brightness, RgbEffect effect = RgbEffect.Rainbow, int seed = 0)
     {
         var all = new byte[ledCount * 3 * frames];
         for (var f = 0; f < frames; f++)
         {
-            Frame(ledCount, (double)f / frames, brightness, effect).CopyTo(all, f * ledCount * 3);
+            Frame(ledCount, (double)f / frames, brightness, effect, seed).CopyTo(all, f * ledCount * 3);
         }
 
         return all;
@@ -249,6 +249,25 @@ public static class RainbowEffect
         t = t * t * (3 - 2 * t); // smoothstep: eases into and out of the crossfade
         byte Mix(byte from, byte to) => (byte)Math.Round(from + (to - from) * t);
         return (Mix(a.R, b.R), Mix(a.G, b.G), Mix(a.B, b.B));
+    }
+
+    /// <summary>
+    /// A sparkle seed for one device, from something that names it (a hub serial, a MAC, a device path
+    /// with the machine name): every device sparkles in its own places instead of all of them in step,
+    /// on this machine and across the fleet. FNV-1a, so it is the same on every run and every machine.
+    /// </summary>
+    public static int SeedOf(string id)
+    {
+        unchecked
+        {
+            var h = 2166136261u;
+            foreach (var c in id)
+            {
+                h = (h ^ c) * 16777619u;
+            }
+
+            return (int)h;
+        }
     }
 
     /// <summary>A well-mixed 32-bit hash of an LED, a window and a seed (pure integer maths, the same on every machine).</summary>

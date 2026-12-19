@@ -84,7 +84,7 @@ public sealed class FleetPushTests : IDisposable
         public ControlSettings Settings { get; } = new() { RgbEnabled = true, RgbR = 10, RgbG = 20, RgbB = 30 };
         public int Applies { get; private set; }
 
-        public ControlStatus Status { get; } = new() { Running = true, Capabilities = new MachineCapabilities { MotherboardRgb = true } };
+        public ControlStatus Status { get; set; } = new() { Running = true, Capabilities = new MachineCapabilities { MotherboardRgb = true } };
 
         public FleetProfile ReadProfile() => FleetProfile.From(Settings);
 
@@ -166,6 +166,39 @@ public sealed class FleetPushTests : IDisposable
         Assert.Equal(2, _agent.Applies);
         Assert.Equal(RgbEffect.Rainbow, _agent.Settings.RgbEffect);
         Assert.Equal(2, _agent.Settings.RgbSpeed);
+    }
+
+    [Theory]
+    [InlineData("165.0.0+abc")] // the release before Christmas (#214)
+    [InlineData(null)]          // a version it doesn't report counts as too old
+    public async Task AMachineTooOldForAnEffectGetsItsFallbackAndShowsDiffers(string? version)
+    {
+        _agent.Status = _agent.Status with { Version = version! };
+        _store.Update(s => s with { Managed = [FleetSection.Lighting], Profile = s.Profile with { RgbEffect = RgbEffect.Christmas, RgbSpeed = 2, RgbBrightness = 70 } }, "t", "t");
+
+        await _hub.PollOnce();
+        Assert.Equal(1, _agent.Applies);
+        Assert.Equal(RgbEffect.Rainbow, _agent.Settings.RgbEffect); // the fallback...
+        Assert.Equal(2, _agent.Settings.RgbSpeed);                  // ...with everything else as the fleet has it
+        Assert.Equal(70, _agent.Settings.RgbBrightness);
+        var machine = _hub.Machine("A")!;
+        Assert.False(machine.InSync);   // "differs", not a failed push
+        Assert.Null(machine.PushError);
+
+        await _hub.PollOnce();
+        Assert.Equal(1, _agent.Applies); // settled: not pushed again every round
+        Assert.Equal(RgbEffect.Christmas, _store.State.Profile.RgbEffect); // and its fallback isn't adopted as the fleet's
+    }
+
+    [Fact]
+    public async Task AMachineNewEnoughForAnEffectGetsIt()
+    {
+        _agent.Status = _agent.Status with { Version = "166.0.0+abc" };
+        _store.Update(s => s with { Managed = [FleetSection.Lighting], Profile = s.Profile with { RgbEffect = RgbEffect.Christmas } }, "t", "t");
+
+        await _hub.PollOnce();
+        Assert.Equal(RgbEffect.Christmas, _agent.Settings.RgbEffect);
+        Assert.True(_hub.Machine("A")!.InSync);
     }
 
     [Fact]

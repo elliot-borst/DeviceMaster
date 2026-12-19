@@ -1312,7 +1312,7 @@ public sealed class ControlLoop : IDisposable
                 if (animated)
                 {
                     var phase = DeviceMaster.Core.Lighting.RainbowEffect.PhaseAt(Environment.TickCount64, settings.RgbSpeed);
-                    _msi.ApplyFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(MsiRainbowLeds, phase, bright, effect));
+                    _msi.ApplyFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(MsiRainbowLeds, phase, bright, effect, DeviceMaster.Core.Lighting.RainbowEffect.SeedOf(Environment.MachineName + _msi.DevicePath)));
                 }
                 else
                 {
@@ -1356,7 +1356,8 @@ public sealed class ControlLoop : IDisposable
                     }
                     else if (custom)
                     {
-                        ram.ApplyDirectFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(ram.LedCount, phase + 0.06 * k, bright, effect), enter);
+                        ram.ApplyDirectFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(ram.LedCount, phase + 0.06 * k, bright, effect,
+                            DeviceMaster.Core.Lighting.RainbowEffect.SeedOf($"{Environment.MachineName}/ram/{ram.BusName}/{ram.Address:X2}")), enter);
                     }
                     else
                     {
@@ -1374,7 +1375,8 @@ public sealed class ControlLoop : IDisposable
                     {
                         if (gpu.Ene is { } ene)
                         {
-                            ene.ApplyDirectFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(ene.LedCount, phase, bright, effect), enter);
+                            ene.ApplyDirectFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(ene.LedCount, phase, bright, effect,
+                                DeviceMaster.Core.Lighting.RainbowEffect.SeedOf($"{Environment.MachineName}/gpu/{ene.BusName}/{ene.Address:X2}")), enter);
                         }
                     }
                     else
