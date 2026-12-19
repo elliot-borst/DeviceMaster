@@ -168,9 +168,10 @@ public static class RainbowEffect
 
     /// <summary>
     /// One frame for a chain of fans, <paramref name="ledCounts"/> LEDs each in chain order (#221).
-    /// Christmas spins inside every fan: each ring shows the whole loop (red, green, blue, orange)
-    /// round itself and rotates, all fans in step, with twinkles placed along the whole chain as in
-    /// <see cref="Frame(int, double, int, RgbEffect, int)"/>. Every other effect flows along the
+    /// Christmas lights each fan as one bulb (#224): the whole ring is one solid colour, fan k showing
+    /// <see cref="ChristmasPalette"/>[(k + step) % 4], so neighbouring fans differ, and at every step
+    /// (a quarter of the loop) all fans cut straight to their next colour, no fade and no twinkles.
+    /// Every other effect flows along the
     /// whole chain, exactly as <see cref="Frame(int, double, int, RgbEffect, int)"/> paints it.
     /// </summary>
     public static byte[] FanFrame(IReadOnlyList<int> ledCounts, double phase, int brightness, RgbEffect effect, int seed = 0)
@@ -188,15 +189,24 @@ public static class RainbowEffect
 
         var rgb = new byte[total * 3];
         var scale = Math.Clamp(brightness, 0, 100) / 100.0;
+        var colours = ChristmasPalette.Length;
+        var step = Math.Min((int)Math.Floor(Fraction(phase) * colours), colours - 1);
         var led = 0;
+        var fan = 0;
         foreach (var n in ledCounts)
         {
+            var (r, g, b) = ChristmasPalette[(fan + step) % colours];
+            var (sr, sg, sb) = ((byte)Math.Round(r * scale), (byte)Math.Round(g * scale), (byte)Math.Round(b * scale));
             for (var j = 0; j < n; j++, led++)
             {
-                var (r, g, b) = ChristmasAt(Fraction(phase + (double)j / n), led, phase, seed);
-                rgb[led * 3] = (byte)Math.Round(r * scale);
-                rgb[led * 3 + 1] = (byte)Math.Round(g * scale);
-                rgb[led * 3 + 2] = (byte)Math.Round(b * scale);
+                rgb[led * 3] = sr;
+                rgb[led * 3 + 1] = sg;
+                rgb[led * 3 + 2] = sb;
+            }
+
+            if (n > 0)
+            {
+                fan++;
             }
         }
 

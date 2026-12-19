@@ -384,38 +384,40 @@ public class ChristmasEffectTests
     }
 
     [Fact]
-    public void ChristmasSpinsInsideEveryCorsairFanAllInStep()
+    public void ChristmasLightsEachCorsairFanOneColourAndCutsToTheNext()
     {
-        // three 8-LED fans: each ring holds the whole loop round itself, and the rings match (#221)
-        int[] fans = [8, 8, 8];
-        const int seedWithNoTwinkleCheck = 0;
-        for (var k = 0; k < 40; k++)
+        // five 8-LED fans: each fan one solid palette colour, neighbours different, and every
+        // quarter of the loop all fans cut straight to their next colour (#224)
+        int[] fans = [8, 8, 8, 8, 8];
+        var p = RainbowEffect.ChristmasPalette;
+        for (var k = 0; k < 80; k++)
         {
-            var phase = k / 40.0;
-            var frame = RainbowEffect.FanFrame(fans, phase, 100, RgbEffect.Christmas, seedWithNoTwinkleCheck);
-            Assert.Equal(24 * 3, frame.Length);
-            for (var j = 0; j < 8; j++)
+            var phase = k / 80.0;
+            var step = (int)(phase * 4);
+            var frame = RainbowEffect.FanFrame(fans, phase, 100, RgbEffect.Christmas, seed: 9);
+            Assert.Equal(40 * 3, frame.Length);
+            for (var fan = 0; fan < fans.Length; fan++)
             {
-                for (var fan = 0; fan < 3; fan++)
+                var want = p[(fan + step) % 4];
+                for (var j = 0; j < 8; j++)
                 {
                     var led = fan * 8 + j;
-                    if (RainbowEffect.Sparkle(led, phase) > 0)
-                    {
-                        continue; // a twinkle brightens one LED on its own
-                    }
-
-                    var expected = RainbowEffect.ColorAt(RgbEffect.Christmas, (phase + j / 8.0) % 1);
-                    Assert.Equal(expected, (frame[led * 3], frame[led * 3 + 1], frame[led * 3 + 2]));
+                    Assert.Equal(want, (frame[led * 3], frame[led * 3 + 1], frame[led * 3 + 2]));
                 }
             }
         }
 
-        // one ring shows all four colours at once
-        var still = RainbowEffect.FanFrame([8], 0.05, 100, RgbEffect.Christmas, seed: 123);
-        foreach (var hue in RainbowEffect.ChristmasPalette)
-        {
-            Assert.Contains(Enumerable.Range(0, 8), j => Math.Max(Math.Abs(still[j * 3] - hue.R), Math.Max(Math.Abs(still[j * 3 + 1] - hue.G), Math.Abs(still[j * 3 + 2] - hue.B))) <= 80);
-        }
+        // a hard cut: just before and just after a step every fan changes colour, nothing in between
+        var before = RainbowEffect.FanFrame([8], 0.2499, 100, RgbEffect.Christmas);
+        var after = RainbowEffect.FanFrame([8], 0.2501, 100, RgbEffect.Christmas);
+        Assert.Equal(p[0], (before[0], before[1], before[2]));
+        Assert.Equal(p[1], (after[0], after[1], after[2]));
+
+        // brightness scales it, and a fan with no LEDs takes no colour slot
+        var half = RainbowEffect.FanFrame([4], 0.1, 50, RgbEffect.Christmas);
+        Assert.Equal((byte)90, half[0]);
+        var skip = RainbowEffect.FanFrame([2, 0, 2], 0.1, 100, RgbEffect.Christmas);
+        Assert.Equal(p[1], (skip[6], skip[7], skip[8]));
     }
 
     [Fact]
