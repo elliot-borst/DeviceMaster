@@ -131,6 +131,100 @@ public sealed class ServersPageDataTests : IDisposable
         Assert.Equal(0.0, IntegratedGpu.ParseBusyPercent("0"));
     }
 
+    // ---- GPU memory (#230) ----
+
+    private void Vram(int card, long? usedBytes, long? totalBytes)
+    {
+        var dir = Path.Combine(_sys, "class", "drm", $"card{card}", "device");
+        Directory.CreateDirectory(dir);
+        if (usedBytes is { } used)
+        {
+            File.WriteAllText(Path.Combine(dir, "mem_info_vram_used"), used + "\n");
+        }
+
+        if (totalBytes is { } total)
+        {
+            File.WriteAllText(Path.Combine(dir, "mem_info_vram_total"), total + "\n");
+        }
+    }
+
+    private const long Gib = 1024L * 1024 * 1024;
+
+    [Fact]
+    public void Vram_ParsesAmdgpuBytesAsGb()
+    {
+        Assert.Equal((4.0, 16.0), IntegratedGpu.ParseVram((4 * Gib) + "\n", (16 * Gib) + "\n"));
+        Assert.Null(IntegratedGpu.ParseVram("garbage", "17163091968"));
+        Assert.Null(IntegratedGpu.ParseVram("-1", "17163091968"));
+        Assert.Null(IntegratedGpu.ParseVram("", ""));
+        Assert.Null(IntegratedGpu.ParseVram((20 * Gib).ToString(), (16 * Gib).ToString())); // used above the total
+    }
+
+    [Fact]
+    public void Vram_AnApuCarveOutIsUnknown()
+    {
+        Assert.Null(IntegratedGpu.ParseVram((300L * 1024 * 1024).ToString(), (512L * 1024 * 1024).ToString()));
+        Assert.Equal((1.0, 2.0), IntegratedGpu.ParseVram(Gib.ToString(), (2 * Gib).ToString())); // a 2 GB card counts
+    }
+
+    [Fact]
+    public void Vram_FromFakeSysfsPicksTheCardWithTheMostMemory()
+    {
+        Assert.Null(IntegratedGpu.Vram(_sys));
+        Assert.Null(IntegratedGpu.Vram(Path.Combine(_sys, "missing")));
+        Vram(0, null, null);                     // an Intel card: no VRAM files
+        Vram(1, 200L * 1024 * 1024, 512L * 1024 * 1024); // an APU's carve-out
+        Assert.Null(IntegratedGpu.Vram(_sys));
+
+        Vram(2, 3 * Gib, 8 * Gib);
+        Vram(3, 6 * Gib, 24 * Gib);
+        Vram(4, Gib, null);                      // half-written: skipped
+        Assert.Equal((6.0, 24.0), IntegratedGpu.Vram(_sys));
+    }
+
+    [Fact]
+    public void Vram_NvidiaSmiMibRowFeedsTheSameRule()
+    {
+        var reading = NvidiaSmi.ParseLine("NVIDIA GeForce RTX 4090, 52, 1, 245.10, 2048, 24564")!;
+        var (used, total) = SensorValidity.DedicatedVram(reading.MemoryUsedMb / 1024.0, reading.MemoryTotalMb / 1024.0);
+        Assert.Equal(2.0, used);
+        Assert.Equal(23.98828125, total);
+    }
+
+    [Fact]
+    public void DedicatedVram_CleansTheFigures()
+    {
+        Assert.Equal((8.0, 24.0), SensorValidity.DedicatedVram(8, 24));
+        Assert.Equal((null, null), SensorValidity.DedicatedVram(0.1, 0.5));   // integrated carve-out
+        Assert.Equal((null, null), SensorValidity.DedicatedVram(1, double.NaN));
+        Assert.Equal((null, 24.0), SensorValidity.DedicatedVram(30, 24));     // used above the total
+        Assert.Equal((null, 24.0), SensorValidity.DedicatedVram(-1, 24));
+        Assert.Equal((3.0, null), SensorValidity.DedicatedVram(3, null));     // total not reported: used kept
+        Assert.Equal((null, null), SensorValidity.DedicatedVram(null, null));
+    }
+
+    [Fact]
+    public void Summary_CarriesVramAndOlderAgentsReadAsNull()
+    {
+        var snapshot = new MachineSnapshot { Name = "A", Online = true, Status = new ControlStatus { VramUsedGb = 7.5, VramTotalGb = 24 } };
+        var json = JsonSerializer.Serialize(snapshot.Summarize(DateTime.UtcNow), AgentApi.Json);
+        Assert.Contains("\"VramUsedGb\":7.5", json);
+        Assert.Contains("\"VramTotalGb\":24", json);
+        var back = JsonSerializer.Deserialize<MachineSummary>(json, AgentApi.Json)!;
+        Assert.Equal(7.5, back.VramUsedGb);
+        Assert.Equal(24, back.VramTotalGb);
+
+        // an older agent's status without the fields: null in the summary
+        var oldStatus = JsonSerializer.Deserialize<ControlStatus>("""{"Running":true,"GpuLoadPercent":10}""", AgentApi.Json)!;
+        var summary = new MachineSnapshot { Name = "B", Online = true, Status = oldStatus }.Summarize(DateTime.UtcNow);
+        Assert.Null(summary.VramUsedGb);
+        Assert.Null(summary.VramTotalGb);
+        Assert.Contains("\"VramTotalGb\":null", JsonSerializer.Serialize(summary, AgentApi.Json));
+
+        // no status at all (never answered): null too
+        Assert.Null(new MachineSnapshot { Name = "C" }.Summarize(DateTime.UtcNow).VramUsedGb);
+    }
+
     // ---- the curve: an integrated GPU never newly triggers the failsafe ----
 
     [Fact]
