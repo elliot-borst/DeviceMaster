@@ -1,3 +1,4 @@
+using DeviceMaster.Core.Curves;
 using DeviceMaster.Core.Sensors;
 using LibreHardwareMonitor.Hardware;
 
@@ -101,7 +102,9 @@ public sealed class LhmSensorSource : ISensorSource
             }
         }
 
+        // an integrated GPU's small carve-out reads as unknown, not as VRAM (#230)
         var (vramUsedGb, vramTotalGb) = gpu is null ? (null, (double?)null) : FindVram(gpu);
+        (vramUsedGb, vramTotalGb) = SensorValidity.DedicatedVram(vramUsedGb, vramTotalGb);
 
         return new SystemStats(
             CpuName: cpu?.Name ?? "CPU",

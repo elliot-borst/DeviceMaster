@@ -147,6 +147,8 @@ public sealed record MachineSnapshot
         GpuLoadPercent = Status?.GpuLoadPercent,
         RamUsedGb = Status?.RamUsedGb,
         RamTotalGb = Status?.RamTotalGb,
+        VramUsedGb = Status?.VramUsedGb,
+        VramTotalGb = Status?.VramTotalGb,
         FanDutyPercent = Status?.TargetDutyPercent,
         Failsafe = Status?.FailsafeActive ?? false,
         WarningCount = Status?.Warnings.Count ?? 0,
@@ -188,6 +190,10 @@ public sealed record MachineSummary
     public double? GpuLoadPercent { get; init; }
     public double? RamUsedGb { get; init; }
     public double? RamTotalGb { get; init; }
+
+    /// <summary>GPU memory in use and the GPU's own memory, in GB (#230); null = no discrete GPU or not readable.</summary>
+    public double? VramUsedGb { get; init; }
+    public double? VramTotalGb { get; init; }
     public int? FanDutyPercent { get; init; }
     public bool Failsafe { get; init; }
     public int WarningCount { get; init; }

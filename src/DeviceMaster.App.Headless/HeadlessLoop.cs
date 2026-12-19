@@ -393,10 +393,13 @@ public sealed partial class HeadlessLoop : IDisposable
         // Display only — the curve's own GPU handling is in ReadGpuForCurve / ReadHottest.
         var gpuTemp = gpu?.TemperatureC;
         var gpuLoad = gpu?.UtilizationPercent;
+        var (vramUsed, vramTotal) = SensorValidity.DedicatedVram(MbToGb(gpu?.MemoryUsedMb), MbToGb(gpu?.MemoryTotalMb));
         if (gpu is null && !_gpuTempSeen)
         {
             gpuTemp = IntegratedGpuTemp(temps);
             gpuLoad = IntegratedGpu.BusyPercent();
+            var amd = IntegratedGpu.Vram(); // an AMD card's own memory (#230); an APU's carve-out stays unknown
+            (vramUsed, vramTotal) = (amd?.UsedGb, amd?.TotalGb);
         }
 
         _status = new ControlStatus
@@ -409,8 +412,8 @@ public sealed partial class HeadlessLoop : IDisposable
             GpuTemperatureC = gpuTemp,
             GpuLoadPercent = gpuLoad,
             GpuPowerW = gpu?.PowerW,
-            VramUsedGb = MbToGb(gpu?.MemoryUsedMb),
-            VramTotalGb = MbToGb(gpu?.MemoryTotalMb),
+            VramUsedGb = vramUsed,
+            VramTotalGb = vramTotal,
             CpuName = cpuStats.Name,
             CpuLoadPercent = cpuStats.LoadPercent,
             CpuPowerW = cpuStats.PowerW,
