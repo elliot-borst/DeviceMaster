@@ -23,19 +23,49 @@ public sealed class HubScreensPageTests : IDisposable
     }
 
     [Fact]
-    public void ThePageHasTheFleetAndPerMachineControls()
+    public void ThePageShowsEachScreenWithItsOwnControlsAndNoFleetSwitch()
     {
         var html = HubScreensPage.Html;
         Assert.Contains("href=\"/\"", html);                       // back to the dashboard
-        Assert.Contains("data-act=\"manage\"", html);              // Fleet / Each server
         Assert.Contains("data-act=\"mode\"", html);                // Dashboard / Off
         Assert.Contains("data-act=\"bri\"", html);                 // brightness
-        Assert.Contains("data-act=\"follow\"", html);              // a machine back to the fleet
-        Assert.Contains("data-act=\"own\"", html);                 // a machine's own setting
-        Assert.Contains("/api/fleet/settings/screens", html);
-        Assert.Contains("/screens`", html);                        // PUT /api/fleet/machines/{name}/screens
+        Assert.Contains("/screens`", html);                        // PUT /api/fleet/machines/{name}/screens (the fleet manages Screens)
+        Assert.Contains("/config.json`", html);                    // the machine's own settings (it doesn't)
         Assert.Contains("opWrite", html);                          // the operator-token write helper (#145)
         Assert.Contains("min-height:44px", html);                  // touch targets
+        Assert.Contains("border-radius:10px", html);               // rounded rectangles, not pills (#209)
+
+        // #213: no fleet default and no Fleet / Each server / Own switch
+        Assert.DoesNotContain("data-act=\"manage\"", html);
+        Assert.DoesNotContain("data-act=\"follow\"", html);
+        Assert.DoesNotContain("data-act=\"own\"", html);
+        Assert.DoesNotContain("Each server", html);
+        Assert.DoesNotContain("Fleet default", html);
+        Assert.DoesNotContain("/api/fleet/settings/screens", html);
+        Assert.DoesNotContain("border-radius:999px", html);
+    }
+
+    [Fact]
+    public void EachScreensPreviewIsLazyAndPausesWhileTheTabIsHidden()
+    {
+        var html = HubScreensPage.Html;
+        Assert.Contains("/turzx/frame${", html);                    // GET /api/fleet/machines/{name}/turzx/frame
+        Assert.Contains("PREVIEW_MS = 5000", html);                // about every 5 s
+        Assert.Contains("new IntersectionObserver", html);         // only cards on screen are fetched
+        Assert.Contains("document.hidden", html);                  // nothing while the tab is hidden
+        Assert.Contains("visibilitychange", html);                 // and straight away when it's back
+        Assert.Contains("aspect-ratio:4/1", html);                 // the panel's 1920×480 shape
+        Assert.Contains("\"screen off\"", html);                   // a dark screen's placeholder
+        Assert.Contains("?fresh=1", html);                         // after a change: past the hub's cache
+    }
+
+    [Fact]
+    public void AScreenWhoseCapabilitiesArentKnownYetIsStillListedAndADragIsNeverRedrawn()
+    {
+        var html = HubScreensPage.Html;
+        Assert.Contains("hasOverride(m.Name) || (m.TurzxScreen != null", html);
+        Assert.Contains("screen not reported yet", html);
+        Assert.Contains("if (editing) { renderLater = true; return; }", html);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -161,6 +162,8 @@ public sealed record MachineSnapshot
         OsSummary = Status?.OsUpdates?.Summary(nowUtc),
         OsCanInstall = Online && (Status?.OsUpdates?.OffersInstall(nowUtc) ?? false),
         Health = Health,
+        TurzxScreen = Profile?.TurzxScreen,
+        TurzxBrightness = Profile?.TurzxBrightness,
     };
 }
 
@@ -209,6 +212,10 @@ public sealed record MachineSummary
 
     /// <summary>Self-heal (#177): set while the agent is frozen (silent, its host up), with what is being done.</summary>
     public string? Health { get; init; }
+
+    /// <summary>The Turzx screen setting the machine runs now (#213: the Screens page's controls); null = not known yet.</summary>
+    public LcdMode? TurzxScreen { get; init; }
+    public int? TurzxBrightness { get; init; }
 }
 
 
@@ -498,6 +505,87 @@ public sealed class FleetHub : IDisposable
             return (502, JsonSerializer.Serialize(new { error = $"{machine} didn't answer ({ex.Message})" }));
         }
     }
+
+    /// <summary>How long the hub reuses one machine's Turzx preview (#213), so several viewers don't each reach the agent.</summary>
+    public const int TurzxFrameCacheMs = 3_000;
+
+    /// <summary>How often a viewer may skip the cache for one machine (<c>fresh</c>: just after changing its screen).</summary>
+    public const int TurzxFrameFreshMs = 1_000;
+
+    private readonly Dictionary<string, (long At, Lazy<Task<(int Status, string Type, byte[] Body)>> Answer)> _turzxFrames = [];
+
+    /// <summary>
+    /// A machine's Turzx preview (#213): its agent's <c>GET /api/v1/turzx/frame</c> (a JPEG, or a 404 saying
+    /// "off" or "none"). One answer per machine is shared for <see cref="TurzxFrameCacheMs"/>, including an
+    /// answer still on its way, so any number of open Screens pages make at most one agent request per machine
+    /// in that time. A machine that is offline or has no screen is answered at once, without asking it.
+    /// <paramref name="fresh"/>: the viewer just changed this screen, so skip a cached answer older than
+    /// <see cref="TurzxFrameFreshMs"/> (never more often than that, however many viewers ask).
+    /// </summary>
+    public Task<(int Status, string Type, byte[] Body)> TurzxFrameAsync(string machine, Func<long>? clock = null, bool fresh = false)
+    {
+        if (!Knows(machine))
+        {
+            return Task.FromResult(JsonAnswer(404, new { error = "unknown machine", state = "none" }));
+        }
+
+        var snapshot = Machine(machine);
+        if (snapshot is not { Online: true })
+        {
+            return Task.FromResult(JsonAnswer(404, new { error = "offline", state = "offline" }));
+        }
+
+        if (snapshot.Status?.Capabilities is { Turzx: false })
+        {
+            return Task.FromResult(JsonAnswer(404, new { error = "no Turzx screen", state = "none" }));
+        }
+
+        var now = (clock ?? (() => Environment.TickCount64))();
+        Lazy<Task<(int Status, string Type, byte[] Body)>> answer;
+        lock (_gate)
+        {
+            // the lock only picks or inserts the shared answer: the request itself starts outside it
+            if (_turzxFrames.TryGetValue(machine, out var cached) && now - cached.At < (fresh ? TurzxFrameFreshMs : TurzxFrameCacheMs))
+            {
+                answer = cached.Answer;
+            }
+            else
+            {
+                answer = new Lazy<Task<(int Status, string Type, byte[] Body)>>(() => FetchTurzxFrame(machine));
+                _turzxFrames[machine] = (now, answer);
+            }
+        }
+
+        return answer.Value;
+    }
+
+    private async Task<(int Status, string Type, byte[] Body)> FetchTurzxFrame(string machine)
+    {
+        var agent = _config.Agents.First(a => a.Name == machine);
+        try
+        {
+            var token = (await File.ReadAllTextAsync(agent.TokenFile, _cts.Token)).Trim();
+            using var request = new HttpRequestMessage(HttpMethod.Get, agent.Url.TrimEnd('/') + AgentApi.Prefix + "turzx/frame");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var response = await _http.SendAsync(request, _cts.Token);
+            var type = response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
+            var body = await response.Content.ReadAsByteArrayAsync(_cts.Token);
+            return response.StatusCode switch
+            {
+                HttpStatusCode.OK when type.StartsWith("image/jpeg", StringComparison.OrdinalIgnoreCase) => (200, "image/jpeg", body),
+                HttpStatusCode.NotFound when type.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) => (404, type, body),
+                HttpStatusCode.NotFound => JsonAnswer(404, new { error = "this machine's DeviceMaster has no screen preview yet", state = "none" }),
+                _ => JsonAnswer(502, new { error = $"{machine} answered {(int)response.StatusCode}", state = "none" }),
+            };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+        {
+            return JsonAnswer(502, new { error = $"{machine} didn't answer ({ex.Message})", state = "none" });
+        }
+    }
+
+    private static (int, string, byte[]) JsonAnswer(int status, object body) =>
+        (status, "application/json; charset=utf-8", JsonSerializer.SerializeToUtf8Bytes(body, AgentApi.Json));
 
     /// <summary>Poll (and push) right away instead of at the next tick — after a settings change.</summary>
     public void Nudge() => _wake.Set();

@@ -12,6 +12,7 @@ namespace DeviceMaster.Hub;
 /// <list type="bullet">
 /// <item><c>GET /api/fleet/machines</c> — one summary per machine (the Servers list)</item>
 /// <item><c>GET /api/fleet/machines/{name}</c> — that machine's summary and full status</item>
+/// <item><c>GET /api/fleet/machines/{name}/turzx/frame</c> — what its Turzx screen shows (#213), a JPEG</item>
 /// </list>
 /// </summary>
 public sealed class HubWebServer : IDisposable
@@ -302,6 +303,15 @@ public sealed class HubWebServer : IDisposable
         else if (path == "/api/fleet/displays")
         {
             Json(ctx, 200, new { displays = _hub.Displays, fleetBlackout = _hub.FleetBlackout });
+        }
+        else if (path.StartsWith("/api/fleet/machines/", StringComparison.Ordinal) && path.EndsWith(TurzxFrameSuffix, StringComparison.Ordinal)
+                 && path.Length > "/api/fleet/machines/".Length + TurzxFrameSuffix.Length)
+        {
+            // the Screens page's live preview (#213): read-only, through the hub's short per-machine cache.
+            // Answered off the listener thread: a frozen agent (#177) must never hold up every other request.
+            var name = Uri.UnescapeDataString(path["/api/fleet/machines/".Length..^TurzxFrameSuffix.Length]);
+            var fresh = ctx.Request.QueryString["fresh"] == "1";
+            _ = Task.Run(() => SendTurzxFrameAsync(ctx, name, fresh));
         }
         else if (path.StartsWith("/api/fleet/machines/", StringComparison.Ordinal)
                  && _hub.Machine(Uri.UnescapeDataString(path["/api/fleet/machines/".Length..])) is { } machine)
@@ -817,9 +827,35 @@ public sealed class HubWebServer : IDisposable
     private static void Json(HttpListenerContext ctx, int status, object body) =>
         Send(ctx, status, "application/json; charset=utf-8", JsonSerializer.Serialize(body, AgentApi.Json));
 
-    private static void Send(HttpListenerContext ctx, int status, string type, string body)
+    private const string TurzxFrameSuffix = "/turzx/frame";
+
+    private async Task SendTurzxFrameAsync(HttpListenerContext ctx, string name, bool fresh)
     {
-        var bytes = Encoding.UTF8.GetBytes(body);
+        try
+        {
+            var (status, type, body) = await _hub.TurzxFrameAsync(name, fresh: fresh).ConfigureAwait(false);
+            SendBytes(ctx, status, type, body);
+        }
+        catch (Exception ex)
+        {
+            _log($"hub web: turzx frame for {name} failed: {ex.Message}");
+            try
+            {
+                ctx.Response.StatusCode = 500;
+                ctx.Response.Close();
+            }
+            catch
+            {
+                // client gone
+            }
+        }
+    }
+
+    private static void Send(HttpListenerContext ctx, int status, string type, string body) =>
+        SendBytes(ctx, status, type, Encoding.UTF8.GetBytes(body));
+
+    private static void SendBytes(HttpListenerContext ctx, int status, string type, byte[] bytes)
+    {
         ctx.Response.StatusCode = status;
         ctx.Response.ContentType = type;
         ctx.Response.AddHeader("Cache-Control", "no-store");

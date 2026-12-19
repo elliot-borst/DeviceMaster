@@ -1843,6 +1843,8 @@ public sealed class MainWindow : Window
     {
         public ControlStatus Status => window._loop?.Status ?? new ControlStatus();
 
+        public TurzxPreview? TurzxPreview => window._loop?.TurzxPreview;
+
         public FleetProfile ReadProfile() => window.Dispatcher.Invoke(() => FleetProfile.From(window._controlSettings));
 
         public bool ApplyProfile(FleetProfile profile) => window.Dispatcher.Invoke(() => window.ApplyRemoteProfile(profile));

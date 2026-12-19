@@ -143,6 +143,26 @@ public static class ConfigPatcher
                         applied.Add($"blackout={s.BlackoutActive}");
                     }
                     break;
+                case "turzxScreen":
+                    // the Screens page's own-setting controls (#213). During blackout it sets what blackout
+                    // restores, as rgbOff does
+                    if (TryEnum(prop.Value, out var screen) && Enum.IsDefined(typeof(LcdMode), screen))
+                    {
+                        if (s.BlackoutActive)
+                        {
+                            s.BlackoutPrevTurzx = (LcdMode)screen;
+                        }
+                        else
+                        {
+                            s.TurzxScreen = (LcdMode)screen;
+                        }
+
+                        applied.Add($"turzxScreen={screen}");
+                    }
+                    break;
+                case "turzxBrightness":
+                    if (TryInt(prop.Value, 0, 100, out var tb)) { s.TurzxBrightness = tb; applied.Add($"turzxBrightness={tb}"); }
+                    break;
                 default:
                     // unknown fields are ignored, never fatal
                     break;
