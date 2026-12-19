@@ -134,6 +134,12 @@ public sealed class HubOperatorToken
     }
 
     /// <summary>
+    /// The <c>Authorization</c> header value that carries this token (#238: the Windows app's Fleet page adds it to its
+    /// requests to this PC's own hub while the shared hub address is down). A secret: never log it or put it in a URL.
+    /// </summary>
+    public string AuthorizationHeader() => "Bearer " + Encoding.UTF8.GetString(_token);
+
+    /// <summary>
     /// Loads the token from <paramref name="file"/> when it holds a long-enough one; otherwise generates
     /// a random token, writes it to <paramref name="file"/> (created atomically, owner-only on Unix) and
     /// returns that. A too-short or unreadable file is replaced. Never logs the token itself.

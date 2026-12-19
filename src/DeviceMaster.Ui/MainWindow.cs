@@ -295,7 +295,8 @@ public sealed class MainWindow : Window
             url => { _controlSettings.HubUrl = url; TrySaveSettings(); },
             () => _loop?.Status,
             () => _controlSettings.SeenFanIds.Count,
-            () => SelectPage("dashboard"));
+            () => SelectPage("dashboard"),
+            LocalFleetHubForPage);
 
         side.Children.Add(nav);
         sidebar.Child = side;
@@ -1964,6 +1965,8 @@ public sealed class MainWindow : Window
     // Lowest in the failover order, so it only takes over when every Linux hub is down.
     private FleetHub? _fleetHub;
     private HubFailover? _hubFailover;
+    private HubOperatorToken? _hubOperatorToken;
+    private const int LocalHubPort = 27080; // loopback only; tailscale serve can front it
     private DeviceMaster.Hub.HubWebServer? _hubWeb;
     private const string HubFirewallRule = "DeviceMaster fleet hub peers";
 
@@ -2018,7 +2021,8 @@ public sealed class MainWindow : Window
             // operator token (#145): a human's dashboard writes carry this (the Tailscale-User-Login header is forgeable)
             var operatorTokenPath = Resolve(config.OperatorTokenFile) ?? System.IO.Path.Combine(dir, "operator-token");
             var operatorToken = HubOperatorToken.LoadOrCreate(operatorTokenPath, LogLine);
-            _hubWeb = new DeviceMaster.Hub.HubWebServer(hub, 27080, LogLine, ["127.0.0.1"], _hubFailover, config.PeerPort, automations, operatorToken);
+            _hubWeb = new DeviceMaster.Hub.HubWebServer(hub, LocalHubPort, LogLine, ["127.0.0.1"], _hubFailover, config.PeerPort, automations, operatorToken);
+            _hubOperatorToken = operatorToken; // the Fleet page's fallback adds it to its requests to this hub (#238)
             hub.Start();
             _hubFailover.Start();
             _hubWeb.Start();
@@ -2045,7 +2049,36 @@ public sealed class MainWindow : Window
         _fleetHub?.Dispose();
         _hubWeb = null;
         _hubFailover = null;
+        _hubOperatorToken = null;
         _fleetHub = null;
+    }
+
+    /// <summary>
+    /// This PC's own hub for the Fleet page to fall back to while the shared hub address is down (#238), or null
+    /// when the app runs none. A standby hub serves the same dashboard and forwards every change to the active hub.
+    /// </summary>
+    private LocalFleetHub? LocalFleetHubForPage()
+    {
+        if (_hubWeb is not null && _hubFailover is { } failover && _hubOperatorToken is { } token)
+        {
+            return new LocalFleetHub(FleetEmbed.LocalHubUri(LocalHubPort), failover.Self, failover.IsActive, failover.ActivePeer?.Name,
+                token.AuthorizationHeader());
+        }
+
+#if DEBUG
+        // development sandbox (DEVICEMASTER_NO_CONTROL runs no hub): fall back to a hub already running on this PC,
+        // "<port>;<operator token file>". Read-only: the token file is never created or changed from here.
+        if (Environment.GetEnvironmentVariable("DEVICEMASTER_FLEET_LOCAL_HUB") is { Length: > 0 } spec
+            && spec.Split(';', 2) is [var portText, var tokenFile]
+            && int.TryParse(portText, out var port)
+            && System.IO.File.Exists(tokenFile)
+            && System.IO.File.ReadAllText(tokenFile).Trim() is { Length: >= HubOperatorToken.MinimumTokenLength } devToken)
+        {
+            return new LocalFleetHub(FleetEmbed.LocalHubUri(port), "dev override", false, null, "Bearer " + devToken);
+        }
+#endif
+
+        return null;
     }
 
     private const string AgentFirewallRule = "DeviceMaster fleet agent";

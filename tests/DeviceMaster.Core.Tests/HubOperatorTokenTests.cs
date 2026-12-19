@@ -48,6 +48,16 @@ public sealed class HubOperatorTokenTests : IDisposable
     }
 
     [Fact]
+    public void AuthorizationHeaderIsTheBearerTheHubAccepts()
+    {
+        var file = Path.Combine(_dir, "operator-token");
+        File.WriteAllText(file, OpToken + "\n");
+        var token = HubOperatorToken.LoadOrCreate(file);
+        Assert.Equal("Bearer " + OpToken, token.AuthorizationHeader()); // #238: the Fleet page's fallback sends this
+        Assert.True(token.Matches(token.AuthorizationHeader()));
+    }
+
+    [Fact]
     public async Task ForgedTailscaleHeaderCannotWriteWithoutTheToken()
     {
         var (web, store, port) = StartHub();

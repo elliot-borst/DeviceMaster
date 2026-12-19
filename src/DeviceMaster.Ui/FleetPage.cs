@@ -11,10 +11,23 @@ using Microsoft.Web.WebView2.Wpf;
 namespace DeviceMaster.Ui;
 
 /// <summary>
+/// This PC's own fleet hub, for the Fleet page's fallback while the shared hub address is down (#238): where it
+/// listens (loopback), its name and role, and the operator token header its dashboard writes need.
+/// </summary>
+public sealed record LocalFleetHub(Uri Start, string Self, bool SelfActive, string? ActiveHub, string Authorization)
+{
+    /// <summary>Never prints <see cref="Authorization"/> (a secret).</summary>
+    public override string ToString() => $"LocalFleetHub {{ Start = {Start}, Self = {Self} }}";
+}
+
+/// <summary>
 /// The app's home (#201): the hub's single-page fleet dashboard, the same page the phone and the wall
 /// display show, embedded with WebView2 so all three are identical. It goes to the hub through
 /// <c>tailscale serve</c>, so the hub knows the signed-in tailnet user (#170) and nothing here holds a token.
-/// While the hub can't be reached it shows an offline panel with this PC's own status and retries every 15 s.
+/// When the shared address doesn't answer (its hub host rebooting) and the app runs a hub of its own, the page shows
+/// that hub instead (#238): it serves the same dashboard, forwards changes to the active hub, and gets this PC's
+/// operator token added to its requests (that origin only). The shared address is checked every 15 s and the page
+/// goes back to it once it answers. With nothing reachable it shows an offline panel with this PC's own status.
 /// The view starts the first time the page is shown (the app usually starts hidden in the tray) and is
 /// suspended whenever the page or the window is hidden.
 /// </summary>
@@ -27,8 +40,11 @@ public sealed class FleetPage
     private readonly Func<ControlStatus?> _localStatus;
     private readonly Action _openLocalDashboard;
     private readonly Func<int> _expectedFans;
+    private readonly Func<LocalFleetHub?> _localHub;
 
     private readonly Grid _root = new() { Background = Theme.Bg };
+    private readonly Border _note = new() { Visibility = Visibility.Collapsed }; // "on this PC's hub" (#238)
+    private TextBlock _noteText = null!;
     private readonly Border _webHost = new() { Visibility = Visibility.Collapsed };
     private readonly Grid _panel = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -48,8 +64,17 @@ public sealed class FleetPage
     private int _probeIn, _probeMisses; // while the page is up: is the hub still answering?
     private readonly Queue<long> _crashes = new(); // recoveries in the last few minutes, against a crash loop
 
-    public FleetPage(Func<string> getHubUrl, Action<string> setHubUrl, Func<ControlStatus?> localStatus, Func<int> expectedFans, Action openLocalDashboard)
+    // #238: the shared address, which hub the view shows, and (on this PC's hub) its token for that origin only
+    private Uri? _shared;
+    private FleetSource _source = FleetSource.None;
+    private LocalFleetHub? _local;
+    private string? _filter; // the WebView2 request filter added for _local's origin
+    private int _sharedStreak; // while on this PC's hub: the shared address's answers in a row
+
+    public FleetPage(Func<string> getHubUrl, Action<string> setHubUrl, Func<ControlStatus?> localStatus, Func<int> expectedFans, Action openLocalDashboard,
+        Func<LocalFleetHub?> localHub)
     {
+        _localHub = localHub;
         _getHubUrl = getHubUrl;
         _setHubUrl = setHubUrl;
         _localStatus = localStatus;
@@ -61,8 +86,26 @@ public sealed class FleetPage
     {
         // full-bleed: the hub page brings its own padding, so undo the page host's margin
         _root.Margin = new Thickness(-26, -22, -26, -16);
+        _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        // its own row: the view is a native window and would paint over anything layered on it
+        _noteText = new TextBlock { FontSize = 12, Foreground = Theme.Dim, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        var notePanel = new DockPanel();
+        var glyph = new TextBlock { Text = "⇄", FontSize = 13, Foreground = Theme.Warn, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(glyph, Dock.Left);
+        notePanel.Children.Add(glyph);
+        notePanel.Children.Add(_noteText);
+        _note.Child = notePanel;
+        _note.Background = Theme.Card;
+        _note.BorderBrush = Theme.Line;
+        _note.BorderThickness = new Thickness(0, 0, 0, 1);
+        _note.Padding = new Thickness(16, 6, 16, 6);
+        _root.Children.Add(_note);
+        Grid.SetRow(_webHost, 1);
         _root.Children.Add(_webHost);
-        _root.Children.Add(BuildPanel());
+        var panel = BuildPanel();
+        Grid.SetRow(panel, 1);
+        _root.Children.Add(panel);
         _timer.Tick += (_, _) => Tick();
         _root.IsVisibleChanged += (_, e) => OnVisibleChanged((bool)e.NewValue);
         ShowPanel("Fleet", "Starting…", null);
@@ -145,7 +188,7 @@ public sealed class FleetPage
             if (--_probeIn <= 0 && !_busy)
             {
                 _probeIn = (int)FleetEmbed.RetryInterval.TotalSeconds;
-                _ = ProbeWhileOnlineAsync();
+                _ = _source == FleetSource.Local ? CheckWhileOnLocalAsync() : ProbeWhileOnlineAsync();
             }
 
             return;
@@ -172,7 +215,10 @@ public sealed class FleetPage
         }
     }
 
-    /// <summary>Two missed probes in a row while the page is up: the hub is gone, show the offline panel.</summary>
+    /// <summary>
+    /// Two missed probes in a row while the shared hub's page is up: the hub is gone, so show this PC's hub if it
+    /// answers (#238), else the offline panel.
+    /// </summary>
     private async Task ProbeWhileOnlineAsync()
     {
         if (_start is not { } start)
@@ -180,28 +226,215 @@ public sealed class FleetPage
             return;
         }
 
-        string? failure;
-        try
-        {
-            using var response = await Http.GetAsync(FleetEmbed.ProbeUri(start));
-            failure = response.IsSuccessStatusCode ? null : $"The hub answered {(int)response.StatusCode} {response.ReasonPhrase}.";
-        }
-        catch (Exception ex)
-        {
-            failure = $"Can't reach the hub ({ex.Message}).";
-        }
-
+        var failure = await ProbeAsync(start);
         if (failure is null)
         {
             _probeMisses = 0;
             return;
         }
 
-        if (++_probeMisses >= 2 && _online)
+        if (++_probeMisses >= 2 && _online && _source == FleetSource.Shared)
         {
-            // the retry probes it and navigates afresh (a reload) once it answers again
-            Offline("Fleet hub offline", failure, address: start.AbsoluteUri);
+            await FailOverAsync("Fleet hub offline", failure, start.AbsoluteUri);
         }
+    }
+
+    /// <summary>Null when the hub's fleet API answers, else why not.</summary>
+    private static async Task<string?> ProbeAsync(Uri start)
+    {
+        try
+        {
+            using var response = await Http.GetAsync(FleetEmbed.ProbeUri(start));
+            return response.IsSuccessStatusCode ? null : $"The hub answered {(int)response.StatusCode} {response.ReasonPhrase}.";
+        }
+        catch (Exception ex)
+        {
+            return $"Can't reach the hub ({ex.Message}).";
+        }
+    }
+
+    /// <summary>The shared hub stopped answering: this PC's hub if it answers, else the offline panel (the retry probes and reloads).</summary>
+    private async Task FailOverAsync(string title, string failure, string? address)
+    {
+        if (_busy)
+        {
+            Offline(title, failure, address);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            if (!await TryLocalAsync())
+            {
+                Offline(title, failure, address);
+            }
+        }
+        catch (Exception ex)
+        {
+            MainWindow.LogLine($"fleet page: {ex.Message}");
+            Offline(title, failure, address);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>Shows this PC's own hub when the app runs one and it answers (#238). False when there's none to show.</summary>
+    private async Task<bool> TryLocalAsync()
+    {
+        if (_localHub() is not { } local || !FleetEmbed.IsLoopbackHub(local.Start))
+        {
+            return false;
+        }
+
+        if (await ProbeAsync(local.Start) is { } why)
+        {
+            MainWindow.LogLine($"fleet page: this PC's hub didn't answer either — {why}");
+            return false;
+        }
+
+        MainWindow.LogLine($"fleet page: the shared hub address isn't answering — showing this PC's hub ({local.Start.AbsoluteUri})");
+        await ShowHubAsync(FleetSource.Local, local.Start, local);
+        return true;
+    }
+
+    /// <summary>
+    /// On this PC's hub: is the shared address back (two answers in a row ⇒ go back to it), and does this PC's hub
+    /// still answer (two misses ⇒ the offline panel, whose retry tries both again)?
+    /// </summary>
+    private async Task CheckWhileOnLocalAsync()
+    {
+        _busy = true;
+        try
+        {
+            var shared = _shared ?? (await ResolveSharedAsync()).Start;
+            _shared = shared;
+            var sharedAnswers = shared is not null && await ProbeAsync(shared) is null;
+            _sharedStreak = sharedAnswers ? _sharedStreak + 1 : 0;
+            if (_source != FleetSource.Local)
+            {
+                return; // something else moved the page meanwhile
+            }
+
+            if (shared is not null && FleetEmbed.SwitchBack(_sharedStreak))
+            {
+                MainWindow.LogLine($"fleet page: the shared hub address answers again — back to {shared.AbsoluteUri}");
+                await ShowHubAsync(FleetSource.Shared, shared, null);
+                return;
+            }
+
+            var local = _localHub();
+            var failure = local is null || _local is null || !FleetEmbed.SameOrigin(local.Start, _local.Start)
+                ? "This PC's hub stopped."
+                : await ProbeAsync(local.Start);
+            if (failure is null)
+            {
+                _probeMisses = 0;
+                _local = local; // its role can change (standby → active) while it is shown
+                UpdateNote();
+                return;
+            }
+
+            if (++_probeMisses >= 2 && _online)
+            {
+                Offline("Fleet hub offline", $"Neither the shared hub address nor this PC's hub answers ({failure})", address: shared?.AbsoluteUri);
+            }
+        }
+        catch (Exception ex)
+        {
+            MainWindow.LogLine($"fleet page: check failed — {ex.Message}");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>Points the view at a hub: which one, the token filter for this PC's hub, the note, then the page itself.</summary>
+    private async Task ShowHubAsync(FleetSource source, Uri start, LocalFleetHub? local)
+    {
+        await EnsureViewAsync();
+        SetSource(source, local);
+        _start = start; // before navigating: the allow-list follows the hub shown
+        _probeMisses = 0; // a fresh count for the hub now shown
+        _probeIn = (int)FleetEmbed.RetryInterval.TotalSeconds;
+        UpdateNote();
+        _web!.CoreWebView2.Navigate(start.AbsoluteUri);
+    }
+
+    /// <summary>
+    /// Records which hub the view shows and keeps the WebView2 request filter in step: present for this PC's
+    /// hub's origin only while that hub is shown, so the token handler doesn't even see other requests.
+    /// </summary>
+    private void SetSource(FleetSource source, LocalFleetHub? local)
+    {
+        _source = source;
+        _local = source == FleetSource.Local ? local : null;
+        _sharedStreak = 0;
+        if (_web?.CoreWebView2 is not { } core)
+        {
+            _filter = null;
+            return;
+        }
+
+        var wanted = _local is { } l ? FleetEmbed.RequestFilter(l.Start) : null;
+        if (_filter == wanted)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_filter is not null)
+            {
+                core.RemoveWebResourceRequestedFilter(_filter, CoreWebView2WebResourceContext.All);
+            }
+
+            if (wanted is not null)
+            {
+                core.AddWebResourceRequestedFilter(wanted, CoreWebView2WebResourceContext.All);
+            }
+
+            _filter = wanted;
+        }
+        catch (Exception ex)
+        {
+            MainWindow.LogLine($"fleet page: request filter — {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Adds this PC's operator token to the view's requests to this PC's hub, and to nothing else (#238): the hub's
+    /// dashboard writes need it, and the hub reads <c>Authorization: Bearer …</c>. Never logged, never in a URL.
+    /// </summary>
+    private void OnWebResourceRequested(CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        try
+        {
+            var local = _local;
+            var request = e.Request;
+            var origin = request.Headers.Contains("Origin") ? request.Headers.GetHeader("Origin") : null;
+            if (local is not null && FleetEmbed.AttachOperatorToken(local.Start, _source == FleetSource.Local, request.Uri, origin))
+            {
+                request.Headers.SetHeader("Authorization", local.Authorization);
+            }
+        }
+        catch (Exception ex)
+        {
+            MainWindow.LogLine($"fleet page: couldn't authorise a request to this PC's hub — {ex.GetType().Name}");
+        }
+    }
+
+    private void UpdateNote()
+    {
+        if (_local is { } local)
+        {
+            _noteText.Text = FleetEmbed.FallbackNote(local.Self, local.SelfActive, local.ActiveHub);
+        }
+
+        _note.Visibility = _online && _source == FleetSource.Local ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Finds the hub, checks it answers, then shows its page (creating the view the first time).</summary>
@@ -225,49 +458,31 @@ public sealed class FleetPage
                 return;
             }
 
-            var hub = _getHubUrl().Trim();
-            if (hub.Length == 0)
+            var showingLocal = _online && _source == FleetSource.Local;
+            var shared = await ResolveSharedAsync(progress: !showingLocal);
+            _shared = shared.Start;
+            var (title, failure, address) = (shared.Title, shared.Message, shared.Address);
+            if (shared.Start is { } start)
             {
-                ShowPanel("Fleet", "Looking for the fleet hub on your tailnet…", null);
-                var (found, suffix) = await DiscoverHubAsync();
-                if (found is null)
+                if (!showingLocal)
                 {
-                    Offline("Fleet hub not found", suffix is null
-                        ? "Tailscale isn't running here, so the fleet hub can't be found. Start Tailscale."
-                        : $"No fleet hub answered at {FleetEmbed.HubHostName}.{suffix}.",
-                        address: suffix is null ? null : $"{FleetEmbed.HubHostName}.{suffix}");
+                    ShowPanel("Fleet", "Connecting to the fleet hub…", start.AbsoluteUri);
+                }
+
+                if (await ProbeAsync(start) is not { } probeFailure)
+                {
+                    await ShowHubAsync(FleetSource.Shared, start, null);
                     return;
                 }
 
-                _setHubUrl(found); // remembered in the settings file (an address set there by hand wins)
-                hub = found;
+                (title, failure, address) = ("Fleet hub offline", probeFailure, start.AbsoluteUri);
             }
 
-            if (FleetEmbed.StartUri(hub) is not { } start)
+            // the shared address doesn't answer: this PC's own hub, if the app runs one (#238)
+            if (!await TryLocalAsync())
             {
-                Offline("Fleet hub address isn't usable", "The hub address in the settings file isn't an http(s) address.", address: hub);
-                return;
+                Offline(title, failure, address);
             }
-
-            _start = start;
-            ShowPanel("Fleet", "Connecting to the fleet hub…", start.AbsoluteUri);
-            try
-            {
-                using var response = await Http.GetAsync(FleetEmbed.ProbeUri(start));
-                if (!response.IsSuccessStatusCode)
-                {
-                    Offline("Fleet hub offline", $"The hub answered {(int)response.StatusCode} {response.ReasonPhrase}.", address: start.AbsoluteUri);
-                    return;
-                }
-            }
-            catch (Exception ex)
-            {
-                Offline("Fleet hub offline", $"Can't reach the hub ({ex.Message}).", address: start.AbsoluteUri);
-                return;
-            }
-
-            await EnsureViewAsync();
-            _web!.CoreWebView2.Navigate(start.AbsoluteUri);
         }
         catch (Exception ex)
         {
@@ -278,6 +493,38 @@ public sealed class FleetPage
         {
             _busy = false;
         }
+    }
+
+    /// <summary>
+    /// The shared hub address: from the settings file, else found on the tailnet (and remembered there).
+    /// Start is null when there is none to try, with the offline panel's title, message and address saying why.
+    /// </summary>
+    private async Task<(Uri? Start, string Title, string Message, string? Address)> ResolveSharedAsync(bool progress = false)
+    {
+        var hub = _getHubUrl().Trim();
+        if (hub.Length == 0)
+        {
+            if (progress)
+            {
+                ShowPanel("Fleet", "Looking for the fleet hub on your tailnet…", null);
+            }
+
+            var (found, suffix) = await DiscoverHubAsync();
+            if (found is null)
+            {
+                return (null, "Fleet hub not found", suffix is null
+                    ? "Tailscale isn't running here, so the fleet hub can't be found. Start Tailscale."
+                    : $"No fleet hub answered at {FleetEmbed.HubHostName}.{suffix}.",
+                    suffix is null ? null : $"{FleetEmbed.HubHostName}.{suffix}");
+            }
+
+            _setHubUrl(found); // remembered in the settings file (an address set there by hand wins)
+            hub = found;
+        }
+
+        return FleetEmbed.StartUri(hub) is { } start
+            ? (start, "", "", start.AbsoluteUri)
+            : (null, "Fleet hub address isn't usable", "The hub address in the settings file isn't an http(s) address.", hub);
     }
 
     private static bool RuntimeAvailable(out string why)
@@ -369,6 +616,9 @@ public sealed class FleetPage
             }
         };
         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny; // camera, location, …
+        core.WebResourceRequested += (_, e) => OnWebResourceRequested(e); // filtered to this PC's hub only while it is shown
+        _filter = null;
+        SetSource(_source, _local); // a rebuilt view gets the filter back if this PC's hub is shown
         core.NavigationCompleted += (_, e) => OnNavigationCompleted(e);
         core.ProcessFailed += (_, e) => OnProcessFailed(e);
     }
@@ -400,9 +650,14 @@ public sealed class FleetPage
             return;
         }
 
-        Offline("Fleet hub offline",
-            e.HttpStatusCode > 0 ? $"The hub answered {e.HttpStatusCode}." : $"The hub page didn't load ({e.WebErrorStatus}).",
-            address: _start?.AbsoluteUri);
+        var failure = e.HttpStatusCode > 0 ? $"The hub answered {e.HttpStatusCode}." : $"The hub page didn't load ({e.WebErrorStatus}).";
+        if (_source == FleetSource.Shared)
+        {
+            _ = FailOverAsync("Fleet hub offline", failure, _start?.AbsoluteUri); // this PC's hub, if it answers (#238)
+            return;
+        }
+
+        Offline("Fleet hub offline", failure, address: _start?.AbsoluteUri);
     }
 
     /// <summary>WebView2 crashed: reload the page, or rebuild the view when the browser process itself died.</summary>
@@ -466,6 +721,7 @@ public sealed class FleetPage
 
         var web = _web;
         _web = null;
+        _filter = null; // went with the view
         _webHost.Child = null;
         try
         {
@@ -586,12 +842,14 @@ public sealed class FleetPage
         _offline = false;
         _panel.Visibility = Visibility.Collapsed;
         _webHost.Visibility = Visibility.Visible;
+        UpdateNote();
     }
 
     private void ShowPanel(string title, string message, string? address)
     {
         _online = false;
         _offline = false;
+        _note.Visibility = Visibility.Collapsed;
         _webHost.Visibility = Visibility.Collapsed; // the view is a native window: it would cover the panel
         _panel.Visibility = Visibility.Visible;
         _title.Text = title;
@@ -606,6 +864,7 @@ public sealed class FleetPage
     private void Offline(string title, string message, string? address = null, bool runtimeMissing = false)
     {
         ShowPanel(title, message, address);
+        SetSource(FleetSource.None, null); // no hub shown: the token filter goes too
         _offline = true;
         _message.Foreground = Theme.Warn;
         _downloadButton.Visibility = runtimeMissing ? Visibility.Visible : Visibility.Collapsed;

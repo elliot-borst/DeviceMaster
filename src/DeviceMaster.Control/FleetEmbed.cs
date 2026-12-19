@@ -13,6 +13,19 @@ public enum EmbedNavigation
     Block,
 }
 
+/// <summary>Which hub the Fleet page shows (#238).</summary>
+public enum FleetSource
+{
+    /// <summary>Nothing answers: the offline panel with this PC's own status.</summary>
+    None,
+
+    /// <summary>The shared hub address (the tailnet name, served by whichever hub host answers it).</summary>
+    Shared,
+
+    /// <summary>This PC's own hub on loopback, while the shared address doesn't answer.</summary>
+    Local,
+}
+
 /// <summary>
 /// The decisions behind the Windows app's Fleet page (#201), which embeds the hub's single-page
 /// fleet dashboard (the same page the phone and wall display show) in a WebView2. Pure, so tested:
@@ -88,6 +101,67 @@ public static class FleetEmbed
         string.Equals(a.Scheme, b.Scheme, StringComparison.OrdinalIgnoreCase)
         && string.Equals(a.IdnHost, b.IdnHost, StringComparison.OrdinalIgnoreCase)
         && a.Port == b.Port;
+
+    // ---------- fallback to this PC's own hub (#238) ----------
+
+    /// <summary>While on this PC's hub, the shared address must answer this many checks in a row before the page goes back to it.</summary>
+    public const int SwitchBackAfter = 2;
+
+    /// <summary>The page this PC's own hub serves on loopback (the Windows app binds it to 127.0.0.1 only).</summary>
+    public static Uri LocalHubUri(int port) => new($"http://127.0.0.1:{port}/");
+
+    /// <summary>
+    /// Which hub to show: the shared address whenever it answers; otherwise this PC's own hub when the app runs one
+    /// and it answers (a standby hub serves the same dashboard and forwards every change to the active hub);
+    /// otherwise nothing, so the offline panel.
+    /// </summary>
+    public static FleetSource Pick(bool sharedAnswers, bool localAnswers) =>
+        sharedAnswers ? FleetSource.Shared : localAnswers ? FleetSource.Local : FleetSource.None;
+
+    /// <summary>
+    /// While the page shows this PC's hub: go back to the shared address once it has answered
+    /// <see cref="SwitchBackAfter"/> checks in a row, so a hub coming back up mid-reboot doesn't flap the page.
+    /// </summary>
+    public static bool SwitchBack(int sharedAnswersInARow) => sharedAnswersInARow >= SwitchBackAfter;
+
+    /// <summary>Whether an address is a plain-http hub on this PC's loopback, the only kind the operator token is sent to.</summary>
+    public static bool IsLoopbackHub(Uri hub) =>
+        hub.IsAbsoluteUri && hub.Scheme == Uri.UriSchemeHttp && hub.IsLoopback && hub.UserInfo.Length == 0;
+
+    /// <summary>The WebView2 request filter for the local hub's origin, e.g. <c>http://127.0.0.1:27080/*</c>.</summary>
+    public static string RequestFilter(Uri localHub) => $"{localHub.Scheme}://{localHub.Authority}/*";
+
+    /// <summary>
+    /// Whether a request the view makes gets this PC's operator token (<c>Authorization: Bearer …</c>) added.
+    /// Only while the page shows this PC's hub, only for requests to that hub's exact origin (scheme, loopback
+    /// host and port), and never for a cross-origin request (an <c>Origin</c> header naming anywhere else, or
+    /// the opaque <c>null</c> origin), so no other page can borrow the token for a write.
+    /// </summary>
+    public static bool AttachOperatorToken(Uri? localHub, bool showingLocal, string? requestUri, string? originHeader)
+    {
+        if (!showingLocal || localHub is null || !IsLoopbackHub(localHub)
+            || string.IsNullOrWhiteSpace(requestUri) || !Uri.TryCreate(requestUri, UriKind.Absolute, out var target)
+            || target.UserInfo.Length > 0 || !SameOrigin(localHub, target))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(originHeader))
+        {
+            return true; // navigations and same-origin GETs carry no Origin
+        }
+
+        return Uri.TryCreate(originHeader.Trim(), UriKind.Absolute, out var origin) && SameOrigin(localHub, origin);
+    }
+
+    /// <summary>The small note over the page while it shows this PC's hub: which hub, and where changes go.</summary>
+    public static string FallbackNote(string self, bool selfActive, string? activeHub) =>
+        $"The shared hub address isn't answering, so this is this PC's hub, {self}"
+        + (selfActive
+            ? " (the active hub now)."
+            : activeHub is { Length: > 0 } active
+                ? $". Changes go to the active hub, {active}."
+                : ". No hub is active yet, so changes may fail until failover settles.");
 
     /// <summary>
     /// WebView2's profile folder: %LOCALAPPDATA%\DeviceMaster\webview2. WebView2's default is a folder beside
