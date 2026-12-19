@@ -115,7 +115,10 @@ const canWrite = name => { const m = byName(name); return !!m && m.Online && (!m
 const describe = v => v.TurzxScreen === "Off" ? "Off" : v.TurzxScreen === "Metrics" ? `Dashboard · ${v.TurzxBrightness ?? 100}%`
   : v.TurzxScreen === "Unmanaged" || v.TurzxScreen == null ? "left alone" : `${v.TurzxScreen} · ${v.TurzxBrightness ?? 100}%`;
 const hashName = () => { try { return location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : null; } catch { return null; } };
-const hasScreen = m => !!(m.Capabilities && m.Capabilities.Turzx);
+// a screen it reports, or, while its capabilities aren't known yet (offline since the hub started), a screen setting it has
+const hasOverride = name => { const o = (st().Overrides || {})[name]; return !!o && KEYS.some(k => o[k] != null); };
+const hasScreen = m => m.Capabilities ? !!m.Capabilities.Turzx
+  : hasOverride(m.Name) || (m.TurzxScreen != null && m.TurzxScreen !== "Unmanaged");
 // operator token for writes (#145): kept per browser session; asked for once when the hub says it's needed
 async function opWrite(url, opts){
   opts = opts || {};
@@ -138,7 +141,7 @@ async function send(name, v){
         body: JSON.stringify({ turzxScreen: MODE_NUM[v.TurzxScreen] ?? 4, turzxBrightness: v.TurzxBrightness ?? 100 }) });
   if (!r.ok) { delete pending[name]; const e = await r.json().catch(() => ({})); alert(e.error || `Not saved (${r.status})`); }
   await refresh();
-  setTimeout(() => loadPreview(name), 2500); // show the change once the screen has drawn it
+  setTimeout(() => loadPreview(name, true), 2500); // show the change once the screen has drawn it, past the hub's cache
 }
 // ---- cards: built once per set of machines, then updated in place so the pictures never flicker ----
 const cards = new Map();
@@ -160,7 +163,8 @@ function update(){
     el.querySelector(".dot").className = "dot " + (m.Online ? "ok" : "bad");
     const line = el.querySelector(".top small");
     line.className = m.PushError ? "warn" : "";
-    line.textContent = m.PushError ? `Last push failed: ${m.PushError}` : m.Online ? describe(v) : "offline";
+    line.textContent = m.PushError ? `Last push failed: ${m.PushError}` : !m.Online ? "offline"
+      : !m.Capabilities ? "screen not reported yet" : describe(v);
     line.title = line.textContent;
     el.querySelectorAll("button[data-act=mode]").forEach(b => { b.className = v.TurzxScreen === b.dataset.v ? "on" : ""; b.disabled = !ok; });
     const range = el.querySelector("input[type=range]"), b = v.TurzxBrightness ?? 100;
@@ -169,7 +173,10 @@ function update(){
     el.classList.toggle("hl", hashName() === name);
   }
 }
+let renderLater = false;
 function render(){
+  if (editing) { renderLater = true; return; } // a slider is being dragged: rebuild once it's let go
+  renderLater = false;
   const list = machines.filter(hasScreen), key = list.map(m => m.Name).join("\n");
   document.getElementById("sub").textContent = `${list.length} screen${list.length === 1 ? "" : "s"}`;
   if (key !== shownKey) {
@@ -195,12 +202,12 @@ function placeholder(el, text){
   const img = el.querySelector("img"), ph = el.querySelector(".ph");
   img.hidden = true; ph.hidden = false; ph.textContent = text;
 }
-async function loadPreview(name){
+async function loadPreview(name, fresh){
   const el = cards.get(name);
   if (!el || loading.has(name) || document.hidden) return;
   loading.add(name);
   try {
-    const r = await fetch(`/api/fleet/machines/${encodeURIComponent(name)}/turzx/frame`, { cache:"no-store" });
+    const r = await fetch(`/api/fleet/machines/${encodeURIComponent(name)}/turzx/frame${fresh ? "?fresh=1" : ""}`, { cache:"no-store" });
     el._loaded = true;
     if (r.ok && (r.headers.get("Content-Type") || "").startsWith("image/")) {
       const url = URL.createObjectURL(await r.blob()), img = el.querySelector("img");
@@ -229,11 +236,12 @@ document.addEventListener("input", e => { if (e.target.dataset && e.target.datas
 document.addEventListener("change", e => {
   if (!e.target.dataset || e.target.dataset.act !== "bri") return;
   editing = false;
+  if (renderLater) render();
   const name = nameOf(e.target);
   if (name != null) send(name, Object.assign(valuesFor(name), { TurzxBrightness: +e.target.value }));
 });
 document.addEventListener("pointerdown", e => { if (e.target.type === "range") editing = true; });
-document.addEventListener("pointerup", () => setTimeout(() => editing = false, 400));
+document.addEventListener("pointerup", () => setTimeout(() => { editing = false; if (renderLater) render(); }, 400));
 window.addEventListener("hashchange", () => { scrolled = false; render(); });
 async function refresh(){
   try {

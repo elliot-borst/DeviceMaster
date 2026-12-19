@@ -98,6 +98,11 @@ public sealed class TurzxPreview
                 return (_kind == Kind.Off ? TurzxPreviewState.Off : TurzxPreviewState.None, null);
             }
 
+            if (_kind == Kind.Landscape && IsJpeg(_frame!))
+            {
+                return (TurzxPreviewState.Frame, _frame); // already a JPEG: the newest frame costs nothing to serve
+            }
+
             var now = _now();
             if (_encoded is not null && (_encodedVersion == _version || now - _encodedAt < CacheMs))
             {

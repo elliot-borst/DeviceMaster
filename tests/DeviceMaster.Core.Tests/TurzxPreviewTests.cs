@@ -106,8 +106,7 @@ public sealed class TurzxPreviewTests : IDisposable
 
         var landscape = StubJpeg();
         preview.Landscape(landscape);
-        now += TurzxPreview.CacheMs;
-        Assert.Same(landscape, preview.Read().Jpeg); // no re-encode for what is already a JPEG
+        Assert.Same(landscape, preview.Read().Jpeg); // already a JPEG: served at once, never an older encoding
     }
 
     [Fact]
@@ -228,6 +227,62 @@ public sealed class TurzxPreviewTests : IDisposable
     }
 
     [Fact]
+    public async Task AFreshRequestSkipsTheCacheAtMostOnceASecond()
+    {
+        var host = new ScreenHost(turzx: true);
+        host.TurzxPreview.Landscape(StubJpeg());
+        var agentUrl = StartAgent(host, out var hits);
+        using var hub = new FleetHub(new HubConfig { Agents = [new HubAgent { Name = "A", Url = agentUrl, TokenFile = TokenFile(Token) }] });
+        await hub.PollOnce();
+
+        long now = 10_000;
+        await hub.TurzxFrameAsync("A", () => now);
+        now += 500;
+        await hub.TurzxFrameAsync("A", () => now, fresh: true); // within a second: still the shared answer
+        Assert.Equal(1, hits.Count);
+
+        now += FleetHub.TurzxFrameFreshMs;
+        host.TurzxPreview.Off();
+        var off = await hub.TurzxFrameAsync("A", () => now, fresh: true); // the change just made, not the cache
+        Assert.Equal(2, hits.Count);
+        Assert.Equal("off", State(System.Text.Encoding.UTF8.GetString(off.Body)));
+    }
+
+    [Fact]
+    public async Task AHangingAgentNeverHoldsUpTheRestOfTheHub()
+    {
+        // the agent answers its status (so it shows online) but never answers the frame request (#177: frozen)
+        var hung = new List<HttpListenerContext>();
+        var agentUrl = StartAgent(new ScreenHost(turzx: true), out _, ctx =>
+        {
+            lock (hung)
+            {
+                hung.Add(ctx); // held open, never answered
+            }
+        });
+        var (web, hub, port) = StartHub(new HubAgent { Name = "Frozen", Url = agentUrl, TokenFile = TokenFile(Token) });
+        using (web)
+        using (hub)
+        {
+            await hub.PollOnce();
+            Assert.True(hub.Machine("Frozen")!.Online);
+            using var client = new HttpClient();
+            var frame = client.GetAsync($"http://127.0.0.1:{port}/api/fleet/machines/Frozen/turzx/frame");
+            await Task.Delay(300); // the frame request is now waiting on the agent
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            using var machines = await client.GetAsync($"http://127.0.0.1:{port}/api/fleet/machines");
+            watch.Stop();
+            Assert.Equal(HttpStatusCode.OK, machines.StatusCode);
+            Assert.False(frame.IsCompleted);
+            Assert.True(watch.ElapsedMilliseconds < 1_000, $"the machine list took {watch.ElapsedMilliseconds} ms");
+
+            using var answer = await frame; // the hub's 3 s agent timeout: a 502, not a hang
+            Assert.Equal(HttpStatusCode.BadGateway, answer.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task AMachineWithoutAScreenOrOfflineIsNeverAsked()
     {
         var agentUrl = StartAgent(new ScreenHost(turzx: false), out var hits);
@@ -280,7 +335,7 @@ public sealed class TurzxPreviewTests : IDisposable
     }
 
     /// <summary>An agent API on a free port; <paramref name="hits"/> counts its frame requests.</summary>
-    private string StartAgent(IAgentHost host, out Counter hits)
+    private string StartAgent(IAgentHost host, out Counter hits, Action<HttpListenerContext>? onFrame = null)
     {
         var counter = hits = new Counter();
         var url = $"http://localhost:{FreePort()}";
@@ -299,6 +354,11 @@ public sealed class TurzxPreviewTests : IDisposable
                     if (ctx.Request.Url!.AbsolutePath.EndsWith("/turzx/frame", StringComparison.Ordinal))
                     {
                         counter.Add();
+                        if (onFrame is not null)
+                        {
+                            onFrame(ctx);
+                            continue;
+                        }
                     }
 
                     if (!api.TryHandle(ctx))

@@ -640,6 +640,7 @@ public sealed partial class HeadlessLoop
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {
+                TurzxPreview.Clear(); // a failed panel's last picture is not what it shows now
                 if (screen is not null || usb is not null)
                 {
                     _log($"headless: Turzx screen error ({ex.Message}) — reopening in {TurzxRetryMs / 1000} s");

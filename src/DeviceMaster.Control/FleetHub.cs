@@ -509,15 +509,20 @@ public sealed class FleetHub : IDisposable
     /// <summary>How long the hub reuses one machine's Turzx preview (#213), so several viewers don't each reach the agent.</summary>
     public const int TurzxFrameCacheMs = 3_000;
 
-    private readonly Dictionary<string, (long At, Task<(int Status, string Type, byte[] Body)> Answer)> _turzxFrames = [];
+    /// <summary>How often a viewer may skip the cache for one machine (<c>fresh</c>: just after changing its screen).</summary>
+    public const int TurzxFrameFreshMs = 1_000;
+
+    private readonly Dictionary<string, (long At, Lazy<Task<(int Status, string Type, byte[] Body)>> Answer)> _turzxFrames = [];
 
     /// <summary>
     /// A machine's Turzx preview (#213): its agent's <c>GET /api/v1/turzx/frame</c> (a JPEG, or a 404 saying
     /// "off" or "none"). One answer per machine is shared for <see cref="TurzxFrameCacheMs"/>, including an
     /// answer still on its way, so any number of open Screens pages make at most one agent request per machine
     /// in that time. A machine that is offline or has no screen is answered at once, without asking it.
+    /// <paramref name="fresh"/>: the viewer just changed this screen, so skip a cached answer older than
+    /// <see cref="TurzxFrameFreshMs"/> (never more often than that, however many viewers ask).
     /// </summary>
-    public Task<(int Status, string Type, byte[] Body)> TurzxFrameAsync(string machine, Func<long>? clock = null)
+    public Task<(int Status, string Type, byte[] Body)> TurzxFrameAsync(string machine, Func<long>? clock = null, bool fresh = false)
     {
         if (!Knows(machine))
         {
@@ -536,17 +541,22 @@ public sealed class FleetHub : IDisposable
         }
 
         var now = (clock ?? (() => Environment.TickCount64))();
+        Lazy<Task<(int Status, string Type, byte[] Body)>> answer;
         lock (_gate)
         {
-            if (_turzxFrames.TryGetValue(machine, out var cached) && now - cached.At < TurzxFrameCacheMs)
+            // the lock only picks or inserts the shared answer: the request itself starts outside it
+            if (_turzxFrames.TryGetValue(machine, out var cached) && now - cached.At < (fresh ? TurzxFrameFreshMs : TurzxFrameCacheMs))
             {
-                return cached.Answer;
+                answer = cached.Answer;
             }
-
-            var answer = FetchTurzxFrame(machine);
-            _turzxFrames[machine] = (now, answer);
-            return answer;
+            else
+            {
+                answer = new Lazy<Task<(int Status, string Type, byte[] Body)>>(() => FetchTurzxFrame(machine));
+                _turzxFrames[machine] = (now, answer);
+            }
         }
+
+        return answer.Value;
     }
 
     private async Task<(int Status, string Type, byte[] Body)> FetchTurzxFrame(string machine)

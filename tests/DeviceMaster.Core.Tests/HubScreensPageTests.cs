@@ -49,13 +49,23 @@ public sealed class HubScreensPageTests : IDisposable
     public void EachScreensPreviewIsLazyAndPausesWhileTheTabIsHidden()
     {
         var html = HubScreensPage.Html;
-        Assert.Contains("/turzx/frame`", html);                    // GET /api/fleet/machines/{name}/turzx/frame
+        Assert.Contains("/turzx/frame${", html);                    // GET /api/fleet/machines/{name}/turzx/frame
         Assert.Contains("PREVIEW_MS = 5000", html);                // about every 5 s
         Assert.Contains("new IntersectionObserver", html);         // only cards on screen are fetched
         Assert.Contains("document.hidden", html);                  // nothing while the tab is hidden
         Assert.Contains("visibilitychange", html);                 // and straight away when it's back
         Assert.Contains("aspect-ratio:4/1", html);                 // the panel's 1920×480 shape
         Assert.Contains("\"screen off\"", html);                   // a dark screen's placeholder
+        Assert.Contains("?fresh=1", html);                         // after a change: past the hub's cache
+    }
+
+    [Fact]
+    public void AScreenWhoseCapabilitiesArentKnownYetIsStillListedAndADragIsNeverRedrawn()
+    {
+        var html = HubScreensPage.Html;
+        Assert.Contains("hasOverride(m.Name) || (m.TurzxScreen != null", html);
+        Assert.Contains("screen not reported yet", html);
+        Assert.Contains("if (editing) { renderLater = true; return; }", html);
     }
 
     [Fact]

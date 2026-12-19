@@ -1905,6 +1905,7 @@ public sealed class ControlLoop : IDisposable
                     _turzxUsbReplugAfter = Environment.TickCount64 + 60_000;
                     _turzxSilentPushes = 0;
                     _turzxStatusText = "Recovering (screen stopped responding)";
+                    TurzxPreview.Clear(); // a wedged panel's last picture is not what it shows now
                     try { _turzx?.Dispose(); } catch { /* wedged; discarding anyway */ }
                     _turzx = null;
                     _turzxShownKey = null;
@@ -1934,6 +1935,7 @@ public sealed class ControlLoop : IDisposable
                     ? "Waiting for the screen to respond…"
                     : $"Found on {_turzx?.ComPort ?? "the port"} but not answering the Turing protocol — likely a newer 8.8\" revision.";
                 _log?.Invoke($"Turzx: HELLO not answered (#{_turzxHelloFailures}) — retrying in {backoffMs / 1000}s: {ex.Message}");
+                TurzxPreview.Clear();
                 _turzx?.Dispose();
                 _turzx = null;
                 _turzxShownKey = null;
@@ -1944,6 +1946,7 @@ public sealed class ControlLoop : IDisposable
             {
                 _turzxStatusText = $"Error: {ex.Message}";
                 _log?.Invoke($"Turzx screen write failed: {ex.Message} — reopening");
+                TurzxPreview.Clear();
                 _turzx?.Dispose();
                 _turzx = null;
                 _turzxShownKey = null;
@@ -2047,6 +2050,7 @@ public sealed class ControlLoop : IDisposable
         {
             _turzxStatusText = $"Error: {ex.Message}";
             _log?.Invoke($"Turzx V1.x screen: {ex.Message} — reopening in 5 s");
+            TurzxPreview.Clear();
             CloseTurzxUsb();
             _turzxRetryAt = Environment.TickCount64 + 5_000;
         }

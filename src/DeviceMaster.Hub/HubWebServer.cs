@@ -307,10 +307,11 @@ public sealed class HubWebServer : IDisposable
         else if (path.StartsWith("/api/fleet/machines/", StringComparison.Ordinal) && path.EndsWith(TurzxFrameSuffix, StringComparison.Ordinal)
                  && path.Length > "/api/fleet/machines/".Length + TurzxFrameSuffix.Length)
         {
-            // the Screens page's live preview (#213): read-only, through the hub's short per-machine cache
+            // the Screens page's live preview (#213): read-only, through the hub's short per-machine cache.
+            // Answered off the listener thread: a frozen agent (#177) must never hold up every other request.
             var name = Uri.UnescapeDataString(path["/api/fleet/machines/".Length..^TurzxFrameSuffix.Length]);
-            var (status, type, body) = _hub.TurzxFrameAsync(name).GetAwaiter().GetResult();
-            SendBytes(ctx, status, type, body);
+            var fresh = ctx.Request.QueryString["fresh"] == "1";
+            _ = Task.Run(() => SendTurzxFrameAsync(ctx, name, fresh));
         }
         else if (path.StartsWith("/api/fleet/machines/", StringComparison.Ordinal)
                  && _hub.Machine(Uri.UnescapeDataString(path["/api/fleet/machines/".Length..])) is { } machine)
@@ -827,6 +828,28 @@ public sealed class HubWebServer : IDisposable
         Send(ctx, status, "application/json; charset=utf-8", JsonSerializer.Serialize(body, AgentApi.Json));
 
     private const string TurzxFrameSuffix = "/turzx/frame";
+
+    private async Task SendTurzxFrameAsync(HttpListenerContext ctx, string name, bool fresh)
+    {
+        try
+        {
+            var (status, type, body) = await _hub.TurzxFrameAsync(name, fresh: fresh).ConfigureAwait(false);
+            SendBytes(ctx, status, type, body);
+        }
+        catch (Exception ex)
+        {
+            _log($"hub web: turzx frame for {name} failed: {ex.Message}");
+            try
+            {
+                ctx.Response.StatusCode = 500;
+                ctx.Response.Close();
+            }
+            catch
+            {
+                // client gone
+            }
+        }
+    }
 
     private static void Send(HttpListenerContext ctx, int status, string type, string body) =>
         SendBytes(ctx, status, type, Encoding.UTF8.GetBytes(body));
