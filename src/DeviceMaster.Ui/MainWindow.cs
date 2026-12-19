@@ -188,9 +188,9 @@ public sealed class MainWindow : Window
     // ---------- layout: left sidebar navigation + visibility-switched pages ----------
 
     private readonly Dictionary<string, UIElement> _pages = [];
-    private ServersPage _serversPage = null!;
+    private FleetPage _fleetPage = null!;
     private readonly Dictionary<string, Border> _navButtons = [];
-    private string _activePage = "dashboard";
+    private string _activePage = "fleet"; // home: the whole fleet (#201)
 
     private UIElement BuildLayout()
     {
@@ -265,33 +265,37 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(bottom, Dock.Bottom);
         side.Children.Add(bottom);
 
-        // ---- nav ----
-        var navItems = new List<(string Key, string Glyph, string Label)>
-        {
-            ("dashboard", "⌂", "Dashboard"),
-            ("cooling", "❄", "Cooling"),
-            ("lighting", "◈", "Lighting"),
-            ("turzx", "▤", "Turzx"),
-            ("buttonart", "⛶", "Button Art"),
-        };
-
-        navItems.Add(("devices", "⚙", "Devices"));
-
+        // ---- nav: the fleet first (the hub's own dashboard, #201), then this PC's own hardware ----
         var nav = new StackPanel();
-        foreach (var (key, glyph, label) in navItems)
+        AddNav("fleet", "⇄", "Fleet");
+        nav.Children.Add(new TextBlock
+        {
+            Text = "THIS PC",
+            FontSize = 10.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Theme.Faint,
+            Margin = new Thickness(12, 14, 0, 4),
+        });
+        AddNav("dashboard", "⌂", "Dashboard");
+        AddNav("cooling", "❄", "Cooling");
+        AddNav("lighting", "◈", "Lighting");
+        AddNav("turzx", "▤", "Turzx");
+        AddNav("buttonart", "⛶", "Button Art");
+        AddNav("devices", "⚙", "Devices");
+
+        void AddNav(string key, string glyph, string label)
         {
             var button = NavButton(key, glyph, label);
             _navButtons[key] = button;
             nav.Children.Add(button);
         }
 
-        // fleet (#33): every DeviceMaster machine, straight under the page buttons
-        _serversPage = new ServersPage(
+        _fleetPage = new FleetPage(
             () => _controlSettings.HubUrl,
             url => { _controlSettings.HubUrl = url; TrySaveSettings(); },
-            () => SelectPage("servers"),
-            Dispatcher);
-        nav.Children.Add(_serversPage.SidebarList);
+            () => _loop?.Status,
+            () => _controlSettings.SeenFanIds.Count,
+            () => SelectPage("dashboard"));
 
         side.Children.Add(nav);
         sidebar.Child = side;
@@ -300,6 +304,7 @@ public sealed class MainWindow : Window
 
         // ---- pages (visibility-switched so live updates keep flowing) ----
         var host = new Grid { Margin = new Thickness(26, 22, 26, 16) };
+        _pages["fleet"] = _fleetPage.Build(); // fills the page itself: the hub page never scrolls
         _pages["dashboard"] = WrapPage(BuildDashboardPage());
         _pages["cooling"] = FitPage(BuildCoolingPage());
         _pages["lighting"] = WrapPage(BuildLightingPage());
@@ -307,7 +312,6 @@ public sealed class MainWindow : Window
         _pages["buttonart"] = WrapPage(_buttonArtPage.Build());
 
         _pages["devices"] = WrapPage(BuildDevicesPage());
-        _pages["servers"] = WrapPage(_serversPage.Build());
         foreach (var (key, page) in _pages)
         {
             page.Visibility = key == _activePage ? Visibility.Visible : Visibility.Collapsed;

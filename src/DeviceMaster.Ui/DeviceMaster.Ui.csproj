@@ -36,6 +36,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- the Fleet page embeds the hub's fleet dashboard (#201). The Evergreen runtime comes with
+         Windows 11; the package brings the managed wrappers (bundled into the single-file exe) and
+         WebView2Loader.dll, a native DLL that publish puts beside DeviceMaster.exe and the installer ships. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\DeviceMaster.Core\DeviceMaster.Core.csproj" />
     <ProjectReference Include="..\DeviceMaster.Control\DeviceMaster.Control.csproj" />
     <ProjectReference Include="..\DeviceMaster.Hub\DeviceMaster.Hub.csproj" />

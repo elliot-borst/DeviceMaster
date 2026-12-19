@@ -294,7 +294,7 @@ public sealed class ControlSettings : IJsonOnDeserialized
         return true;
     }
 
-    /// <summary>Fleet hub address for the Servers page (#33), e.g. https://devicemaster.&lt;tailnet&gt;.ts.net. Machine-only.</summary>
+    /// <summary>Fleet hub address the Fleet page embeds (#33, #201), e.g. https://devicemaster.&lt;tailnet&gt;.ts.net. Machine-only.</summary>
     public string HubUrl { get; set; } = "";
 
     /// <summary>Every fan device id ever seen — the expected set behind the "N/N fans" roll-up.</summary>
