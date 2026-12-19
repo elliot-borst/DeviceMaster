@@ -58,7 +58,55 @@ public class HubDashboardPageTests
         Assert.Contains("${storage(m)}", Page);
         Assert.Contains("(m.Storage || []).filter(d => d.TotalBytes > 0).sort((a, b) => b.TotalBytes - a.TotalBytes).slice(0, 3)", Page);
         Assert.Contains("<span class=\"dn\">${esc(d.Name)}</span>", Page);
-        Assert.Contains("grid-template-areas:\"hd\" \"sub\" \"mx\" \"st\"", Page);
+        Assert.Contains("grid-template-areas:\"hd\" \"mx\" \"st\"", Page); // #231: a thin row under the numbers
+    }
+
+    [Fact]
+    public void UptimeAndOsSitOnTheNameLine()
+    {
+        // #231: no line of their own under the name; small print beside it, in the header
+        Assert.Contains("<span class=\"nm\">${esc(m.Name)}</span>${meta(m)}${badge}<span class=\"tl\">", Page);
+        Assert.Contains("return two(\"up \" + up(m.UptimeSeconds), m.Platform ? esc(m.Platform) : \"\");", Page);
+        Assert.DoesNotContain("<div class=\"sub\">${statusLine(m)}</div>", Page);
+        Assert.DoesNotContain("\"sub\" \"mx\"", Page);
+    }
+
+    [Fact]
+    public void TheNumbersFillTheTileWithLoadRamAndVram()
+    {
+        // #231: CPU, RAM, GPU, VRAM and fans across the tile, each a big number, then its percentage beside a bar
+        Assert.Contains("${numbers(m)}", Page);
+        Assert.Contains("grid-template-areas:\"cpu ram gpu vram fan\"", Page);
+        Assert.Contains("metric(\"cpu\", \"CPU\", tempV(m.CpuTemperatureC), live ? m.CpuLoadPercent : null", Page);
+        Assert.Contains("metric(\"gpu\", \"GPU\", tempV(m.GpuTemperatureC), live ? m.GpuLoadPercent : null", Page);
+        Assert.Contains("metric(\"ram\", \"RAM\", gbV(m.RamUsedGb), live ? share(m.RamUsedGb, m.RamTotalGb) : null", Page);
+        Assert.Contains("metric(\"vram\", \"VRAM\", gbV(m.VramUsedGb), live ? share(m.VramUsedGb, m.VramTotalGb) : null", Page);
+        Assert.Contains("`<b class=\"${c}\">${p}<small>%</small></b>`", Page); // the load is a bold number, not grey small print
+        Assert.DoesNotContain("pctLoad(m.CpuLoadPercent) : \"&nbsp;\"", Page);
+    }
+
+    [Fact]
+    public void AMissingVramOrGpuShowsADashNeverNaN()
+    {
+        // #231: VRAM is optional (older agents, no GPU): a dash and no bar, never "NaN" or "undefined"
+        Assert.Contains("const gbV = v => v == null || !isFinite(v) ? \"—\" : gbN(v) + \"<small>GB</small>\";", Page);
+        Assert.Contains("const share = (used, total) => used != null && total > 0 ? used * 100 / total : null;", Page);
+        Assert.Contains("const p = pct == null || !isFinite(pct) ? null :", Page);
+        Assert.Contains("${p == null ? \"\" : `<span class=\"bar\">", Page);
+        // a machine without a GPU has one wide GPU cell and no VRAM at all
+        Assert.Contains("gpuless = live && m.GpuTemperatureC == null && m.GpuLoadPercent == null", Page);
+        Assert.Contains("(gpuless ? metric(\"gpu\", \"GPU\", `<span class=\"faint\">—</span>`, null, { note: \"no GPU\" })", Page);
+        Assert.Contains(".mx.nogpu { grid-template-areas:\"cpu ram gpu gpu fan\"; }", Page);
+    }
+
+    [Fact]
+    public void TileLayoutsSuitWideTiles()
+    {
+        // #231: the numbers run across a tile, so the grid aims for wide tiles; a taller tile stacks RAM and VRAM
+        // under CPU, GPU and fans, and a narrow one keeps CPU, GPU and fans
+        Assert.Contains("Math.abs(Math.log((w / h) / 2))", Page);
+        Assert.Contains("grid-template-areas:\"cpu cpu gpu gpu fan fan\" \"ram ram ram vram vram vram\"", Page);
+        Assert.Contains("grid-template-areas:\"cpu gpu fan\"", Page);
     }
 
     [Fact]
