@@ -4,8 +4,8 @@ namespace DeviceMaster.Hub;
 /// The fleet dashboard (#200): ONE single-page view of every server for the phone, the wall display
 /// (<c>/display</c>, kiosk look) and the Windows app. The main view never scrolls: one top row (a fleet status
 /// dot, the fleet lighting dropdown with Blackout in it, Cooling / Lighting / Screens buttons) and one tile per
-/// machine (its numbers, update buttons beside the power button, its own disks, #227), laid out from the
-/// viewport and the number of machines. Everything else is a click away on hash routes of the same page:
+/// machine (its name line with uptime and OS, update buttons beside the power button; CPU, RAM, GPU, VRAM and fans
+/// across it; its own disks, #227, #231), laid out from the viewport and the number of machines. Everything else is a click away on hash routes of the same page:
 /// <c>#m/{name}</c> (a machine's drill-down), <c>#cooling</c>, <c>#lighting</c> and <c>#status</c> (self-heal,
 /// OS updates, wall displays, audit); the Screens button opens the fleet Screens page (<c>/screens</c>, #202).
 /// Every value from machine data goes through <c>esc</c> (#153).
@@ -88,21 +88,60 @@ body.kiosk .when { display:flex; }
 .tile:hover { border-color:var(--line2); }
 .tile.bad { border-color:#5b1d20; box-shadow:0 0 0 1px #5b1d20 inset; } .tile.frozen { border-color:#4c3a7a; }
 .tile.off .mx, .tile.frozen .mx, .tile.off .st, .tile.frozen .st { opacity:.4; }
-.in { height:100%; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) auto; grid-template-areas:"hd" "sub" "mx" "st";
-  row-gap:clamp(2px,1.5cqh,12px); column-gap:4cqw; padding:clamp(8px,3.5cqmin,26px); }
-/* the header (#227): status dot, name, then the update buttons beside the power button */
-.hd { grid-area:hd; display:flex; align-items:center; gap:clamp(6px,2cqmin,14px); min-width:0; }
-.nm { font-size:clamp(16px,6.5cqmin,44px); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
+/* #231: the name line on top, the numbers filling the middle, the disks a thin row at the bottom */
+.in { height:100%; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; grid-template-areas:"hd" "mx" "st";
+  row-gap:clamp(4px,2.5cqh,16px); padding:clamp(8px,min(3cqw,6cqh),24px); }
+/* the name line: status dot, name, uptime and OS in small print, then the update buttons beside the power button (#227) */
+.hd { grid-area:hd; display:flex; align-items:center; gap:clamp(6px,1.8cqw,14px); min-width:0; }
+.nm { font-size:clamp(16px,min(5.6cqw,15cqh),38px); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
+.meta { display:flex; flex-direction:column; justify-content:center; min-width:0; flex:0 20 auto; font-size:clamp(10px,min(2.9cqw,8cqh),17px); line-height:1.2; color:var(--faint); }
+.meta > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.meta .bad { color:#fca5a5; font-weight:600; }
+@container tile (min-width:600px) { .meta { flex-direction:row; gap:.45em; } .meta > span + span::before { content:"·"; margin-right:.45em; } }
 .tl { margin-left:auto; display:flex; align-items:center; gap:6px; flex:none; }
 .tl .chip { font-size:clamp(12px,3.4cqmin,18px); background:var(--inset); padding:0 .75em; flex:none; }
 .chip.ok { color:var(--good); border-color:#1f5a46; font-weight:800; }
-/* each machine's own disks (#227): a line per disk, used / total and a thin bar */
-.st { grid-area:st; display:flex; gap:clamp(8px,3cqw,24px); min-width:0; align-self:end; }
-.dk { flex:1 1 0; min-width:0; max-width:22em; }
-.dl { display:flex; gap:.5em; font-size:clamp(10px,3.6cqmin,20px); color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; }
+/* the numbers (#231): one row of CPU, RAM, GPU, VRAM, fans across the tile; each a label, a big number, then
+   a percentage beside its bar (load, memory in use, fan duty). A machine without a GPU has one wide GPU cell. */
+.mx { grid-area:mx; align-self:center; align-self:safe center; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); grid-template-areas:"cpu ram gpu vram fan";
+  gap:clamp(6px,2.5cqh,24px) clamp(6px,2.4cqw,32px); --mv:clamp(18px,min(8cqw,19cqh),120px); --mp:clamp(13px,min(4cqw,11cqh),56px); --mk:clamp(10px,min(2.6cqw,7.5cqh),20px); }
+.mx.nogpu { grid-template-areas:"cpu ram gpu gpu fan"; }
+.c-cpu { grid-area:cpu; } .c-ram { grid-area:ram; } .c-gpu { grid-area:gpu; } .c-vram { grid-area:vram; } .c-fan { grid-area:fan; }
+.mc { min-width:0; }
+.mk { font-size:var(--mk); font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mv { font-size:var(--mv); font-weight:700; line-height:1.08; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.mv small { font-size:.42em; font-weight:600; color:var(--dim); margin-left:.1em; }
+.mv .warn { color:var(--warn); } .mv .bad { color:var(--bad); } .mv .faint { color:var(--faint); }
+.mp { display:flex; align-items:center; gap:.35em; min-height:1.2em; font-size:var(--mp); font-weight:700; line-height:1.2; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.mp b { flex:none; } .mp b small { font-size:.7em; margin-left:.05em; } .mp b.warn { color:var(--warn); } .mp b.bad { color:#fca5a5; }
+.mp .bar { flex:1 1 auto; min-width:10px; height:clamp(4px,.32em,12px); margin:0; border:0; background:var(--line); }
+.mp .none { font-size:.8em; font-weight:600; color:var(--faint); }
+/* a taller tile (a 2 × 2 grid on a wide screen): CPU, GPU and fans on one row, RAM and VRAM under them */
+@container tile (max-aspect-ratio: 11/5) and (min-height:240px) {
+  .mx { grid-template-columns:repeat(6,minmax(0,1fr)); grid-template-areas:"cpu cpu gpu gpu fan fan" "ram ram ram vram vram vram";
+    --mv:clamp(18px,min(9cqw,15cqh),150px); --mp:clamp(13px,min(4.4cqw,7cqh),64px); --mk:clamp(10px,min(2.3cqw,4.2cqh),22px); }
+  .mx.nogpu { grid-template-areas:"cpu cpu gpu gpu fan fan" "ram ram ram ram ram ram"; }
+}
+/* a short tile (a small phone): smaller buttons and numbers so everything still fits */
+@container tile (max-height:140px) {
+  .in { padding:6px clamp(8px,3cqw,12px); row-gap:3px; }
+  .pwr { width:38px; height:38px; } .tl .chip { min-height:38px; min-width:38px; }
+  .mx { row-gap:3px; --mv:clamp(16px,min(8cqw,17cqh),40px); --mp:clamp(12px,min(4cqw,10cqh),20px); }
+  .mp { line-height:1.1; }
+}
+/* a narrow tile (many machines on a phone): CPU, GPU and fans only */
+@container tile (max-width:330px) {
+  .mx, .mx.nogpu { grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-areas:"cpu gpu fan"; --mv:clamp(16px,min(12cqw,19cqh),60px); --mp:clamp(12px,min(6cqw,11cqh),30px); }
+  .c-ram, .c-vram, .meta, .badge { display:none; } /* the dot still shows a warning */
+}
+/* each machine's own disks (#227): a thin row at the bottom, used / total over a thin bar */
+.st { grid-area:st; display:flex; gap:clamp(8px,3cqw,28px); min-width:0; }
+.dk { flex:1 1 0; min-width:0; }
+.dl { display:flex; gap:.5em; font-size:clamp(10px,min(2.4cqw,6.5cqh),16px); line-height:1.25; color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; }
 .dl .dn { color:var(--faint); overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .dl .ds { margin-left:auto; flex:none; } .dl .ds.warn { color:var(--warn); } .dl .ds.bad { color:#fca5a5; }
-.st .bar { height:clamp(3px,1.2cqmin,8px); margin-top:3px; border:0; background:var(--line); }
+.st .bar { height:clamp(3px,1cqmin,6px); margin-top:2px; border:0; background:var(--line); }
+@container tile (max-height:100px) { .st { display:none; } } /* a sliver of a tile keeps the numbers */
 .dot { width:clamp(10px,3cqmin,18px); height:clamp(10px,3cqmin,18px); border-radius:50%; background:var(--faint); flex:none; }
 .dot.ok { background:var(--good); box-shadow:0 0 10px var(--good); } .dot.warn { background:var(--warn); } .dot.bad { background:var(--bad); box-shadow:0 0 10px var(--bad); }
 .dot.frozen { background:var(--frozen); }
@@ -112,27 +151,14 @@ body.kiosk .when { display:flex; }
   font-size:20px; display:inline-flex; align-items:center; justify-content:center; padding:0; }
 .pwr.go { color:var(--good); border-color:#1f5a46; } .pwr.dim { opacity:.3; cursor:default; }
 .pwr.busy { width:auto; padding:0 .8em; border-radius:10px; font-size:13px; cursor:default; }
-.sub { grid-area:sub; font-size:clamp(11px,3.8cqmin,20px); color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sub { font-size:clamp(11px,3.8cqmin,20px); color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .sub .bad { color:#fca5a5; font-weight:600; }
-.mx { grid-area:mx; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(4px,2cqmin,16px); align-self:center; }
 .k { font-size:clamp(10px,3.6cqmin,20px); font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); }
 .v { font-size:clamp(20px,min(20cqmin,15cqw),120px); font-weight:700; line-height:1.05; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .v small { font-size:.45em; color:var(--dim); } .v.warn { color:var(--warn); } .v.bad { color:var(--bad); }
 .l { font-size:clamp(10px,3.8cqmin,22px); color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
 .chip.warn { color:var(--warn); border-color:#5c4a14; } .chip.dim { color:var(--faint); cursor:default; }
-/* a short, wide tile (a phone row): name across the top, status and buttons left, numbers right */
-@container tile (min-aspect-ratio: 2/1) and (max-height: 320px) {
-  .in { grid-template-columns:minmax(0,.95fr) minmax(0,1.2fr); grid-template-rows:auto minmax(0,1fr) auto; grid-template-areas:"hd hd" "sub mx" "st mx"; }
-  .nm { font-size:clamp(16px,13cqh,36px); }
-  .sub { font-size:clamp(11px,8cqh,18px); }
-  .v { font-size:clamp(18px,min(22cqh,7.6cqw),72px); } .k, .l { font-size:clamp(10px,min(8cqh,3.4cqw),16px); }
-  .tl .chip { font-size:clamp(12px,8cqh,16px); }
-  .st { flex-direction:column; gap:clamp(2px,2cqh,8px); } .dl { font-size:clamp(10px,min(7.5cqh,3.2cqw),15px); }
-}
-@container tile (max-height:125px) { .sub { display:none; } }
-@container tile (max-height:200px) and (max-aspect-ratio: 2/1) { .sub, .l { display:none; } .v { font-size:clamp(18px,min(17cqh,12cqw),40px); } }
-@container tile (max-height:125px) and (min-aspect-ratio: 2/1) { .in { grid-template-rows:auto minmax(0,1fr); grid-template-areas:"hd hd" "st mx"; } }
-@container tile (max-width:480px) { .tl .t { display:none; } .tl .chip { padding:0 .6em; } }
+@container tile (max-width:640px) { .tl .t { display:none; } .tl .chip { padding:0 .6em; } }
 /* ---- the pages behind the buttons: these may scroll ---- */
 #page { padding:max(var(--pad), env(safe-area-inset-top)) max(var(--pad), env(safe-area-inset-right)) 40px max(var(--pad), env(safe-area-inset-left)); max-width:1400px; margin:0 auto; font-size:14px; }
 .phead { display:flex; align-items:center; gap:14px; margin-bottom:14px; flex-wrap:wrap; }
@@ -410,11 +436,14 @@ function stateOf(m){ return m.Health ? "frozen" : !m.Online ? "off" : m.Failsafe
 function major(m){ const v = m.Version ? parseInt(m.Version.split("+")[0].split(".")[0], 10) : NaN; return isNaN(v) ? null : v; }
 function dmVersion(m){ const v = major(m); return v == null ? "" : "v" + v; } // as "v157" (#181)
 function newestVersion(){ const v = machines.map(major).filter(x => x != null); return v.length ? Math.max(...v) : null; }
-function statusLine(m){
-  if (m.Health) return `<span class="bad">Frozen · ${esc(m.Health)}</span>`; // self-heal (#177)
-  if (!m.Online) return "offline" + (m.SecondsSinceSeen == null ? " · never seen" : " · seen " + ago(m.SecondsSinceSeen));
-  if (m.Failsafe) return `<span class="bad">Failsafe: fans at 100 %</span>`;
-  return "up " + up(m.UptimeSeconds) + (m.Platform ? " · " + esc(m.Platform) : "");
+/* the small print on the name line (#231): uptime and OS (or why it's not running normally), two short lines beside
+   the name on a phone, one line on a wide tile */
+function meta(m){
+  const two = (a, b) => `<span class="meta"><span>${a}</span>${b ? `<span>${b}</span>` : ""}</span>`;
+  if (m.Health) return two(`<b class="bad">Frozen</b>`, esc(m.Health)); // self-heal (#177)
+  if (!m.Online) return two("offline", m.SecondsSinceSeen == null ? "never seen" : "seen " + ago(m.SecondsSinceSeen));
+  if (m.Failsafe) return two(`<b class="bad">fans at 100 %</b>`, "up " + up(m.UptimeSeconds));
+  return two("up " + up(m.UptimeSeconds), m.Platform ? esc(m.Platform) : "");
 }
 function powerBtn(m){
   if (busy[m.Name]) return `<span class="pwr busy" onclick="event.stopPropagation()">${esc(busy[m.Name])}</span>`;
@@ -461,20 +490,42 @@ function storage(m){
     return `<div class="dk" title="${esc(d.Name)}: ${bytes(d.UsedBytes)} of ${bytes(d.TotalBytes)} used (${p.toFixed(0)}%)"><div class="dl"><span class="dn">${esc(d.Name)}</span>`
       + `<span class="ds ${c}">${sizes(d.UsedBytes, d.TotalBytes)}</span></div><div class="bar"><i class="${c}" style="width:${Math.min(100, p).toFixed(1)}%"></i></div></div>`; }).join("") + `</div>`;
 }
-function temp(v){ return `<div class="v${v >= 85 ? " bad" : v >= 75 ? " warn" : ""}">${deg(v)}</div>`; }
+/* one number of a tile (#231): a label, the big value, then a percentage beside its bar. pct null = no bar;
+   o.warnAt colours a filling memory; o.barOnly leaves the percentage off (the fans' big number is already one) */
+function metric(area, label, big, pct, o){
+  o = o || {};
+  const p = pct == null || !isFinite(pct) ? null : Math.max(0, Math.min(100, Math.round(+pct)));
+  const c = o.warnAt && p != null ? (p >= 95 ? "bad" : p >= o.warnAt ? "warn" : "") : "";
+  const txt = p == null ? (o.note ? `<span class="none">${esc(o.note)}</span>` : "") : o.barOnly ? "" : `<b class="${c}">${p}<small>%</small></b>`;
+  return `<div class="mc c-${area}"${o.tip ? ` title="${esc(o.tip)}"` : ""}><div class="mk">${esc(label)}</div><div class="mv">${big}</div>`
+    + `<div class="mp">${txt}${p == null ? "" : `<span class="bar"><i class="${c}" style="width:${p}%"></i></span>`}</div></div>`;
+}
+const tempV = v => v == null ? "—" : `<span class="${v >= 85 ? "bad" : v >= 75 ? "warn" : ""}">${Math.round(v)}°</span>`;
+const gbN = v => v >= 10 ? Math.round(v).toFixed(0) : (+v).toFixed(1);
+const gbV = v => v == null || !isFinite(v) ? "—" : gbN(v) + "<small>GB</small>";
+const share = (used, total) => used != null && total > 0 ? used * 100 / total : null;
+const memTip = (what, used, total) => used == null ? `${what}: no report` : `${what}: ${gbN(used)}${total > 0 ? " of " + gbN(total) : ""} GB in use`;
+function numbers(m){
+  const live = !!m.Online, gpuless = live && m.GpuTemperatureC == null && m.GpuLoadPercent == null;
+  const load = (what, t, l) => `${what}: ${deg(t)}${live && l != null ? " · " + Math.round(l) + "% load" : ""}`;
+  return `<div class="mx${gpuless ? " nogpu" : ""}">`
+    + metric("cpu", "CPU", tempV(m.CpuTemperatureC), live ? m.CpuLoadPercent : null, { tip: load("CPU", m.CpuTemperatureC, m.CpuLoadPercent) })
+    + metric("ram", "RAM", gbV(m.RamUsedGb), live ? share(m.RamUsedGb, m.RamTotalGb) : null, { warnAt: 85, tip: memTip("RAM", m.RamUsedGb, m.RamTotalGb) })
+    + (gpuless ? metric("gpu", "GPU", `<span class="faint">—</span>`, null, { note: "no GPU" })
+      : metric("gpu", "GPU", tempV(m.GpuTemperatureC), live ? m.GpuLoadPercent : null, { tip: load("GPU", m.GpuTemperatureC, m.GpuLoadPercent) })
+        + metric("vram", "VRAM", gbV(m.VramUsedGb), live ? share(m.VramUsedGb, m.VramTotalGb) : null, { warnAt: 85, tip: memTip("VRAM", m.VramUsedGb, m.VramTotalGb) }))
+    + metric("fan", "Fans", m.FanDutyPercent == null ? "—" : Math.round(m.FanDutyPercent) + "<small>%</small>", live ? m.FanDutyPercent : null,
+        { barOnly: true, tip: m.FanDutyPercent == null ? "Fans" : `Fans at ${Math.round(m.FanDutyPercent)} %` })
+    + `</div>`;
+}
 function tile(m, newest){
-  const s = stateOf(m), gpuless = m.Online && m.GpuTemperatureC == null && m.GpuLoadPercent == null;
+  const s = stateOf(m);
   const badge = m.Online && m.Failsafe ? `<span class="badge bad">Failsafe</span>`
     : m.Online && m.WarningCount ? `<span class="badge warn" title="${m.WarningCount} warning${m.WarningCount > 1 ? "s" : ""}">⚠ ${m.WarningCount}</span>` : "";
   return `<div class="tile ${s}" role="button" tabindex="0" title="${esc(m.Name)}: open" ${on(`go("m", ${J(m.Name)})`)}
     onkeydown="${esc(`if (event.target === this && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); go("m", ${J(m.Name)}); }`)}"><div class="in">
-    <div class="hd"><span class="dot ${s}"></span><span class="nm">${esc(m.Name)}</span>${badge}<span class="tl">${updBtns(m, newest)}${powerBtn(m)}</span></div>
-    <div class="sub">${statusLine(m)}</div>
-    <div class="mx">
-      <div><div class="k">CPU</div>${temp(m.CpuTemperatureC)}<div class="l">${m.Online ? pctLoad(m.CpuLoadPercent) : "&nbsp;"}</div></div>
-      <div><div class="k">GPU</div>${gpuless ? `<div class="v">—</div><div class="l">no GPU</div>` : temp(m.GpuTemperatureC) + `<div class="l">${m.Online ? pctLoad(m.GpuLoadPercent) : "&nbsp;"}</div>`}</div>
-      <div><div class="k">Fans</div><div class="v">${m.FanDutyPercent == null ? "—" : +m.FanDutyPercent + "<small>%</small>"}</div><div class="l">&nbsp;</div></div>
-    </div>
+    <div class="hd"><span class="dot ${s}"></span><span class="nm">${esc(m.Name)}</span>${meta(m)}${badge}<span class="tl">${updBtns(m, newest)}${powerBtn(m)}</span></div>
+    ${numbers(m)}
     ${storage(m)}
   </div></div>`;
 }
@@ -502,7 +553,7 @@ function layout(){
     for (let c = 1; c <= n; c++) {
       const r = Math.ceil(n / c); if (c > 1 && (c - 1) * r >= n) continue;
       const w = (W - gap * (c - 1)) / c, h = (Hh - gap * (r - 1)) / r;
-      const score = Math.abs(Math.log((w / h) / 1.25)) + 0.35 * (c * r - n);
+      const score = Math.abs(Math.log((w / h) / 2)) + 0.35 * (c * r - n); // a tile's numbers run across it (#231): wide tiles
       if (score < best) { best = score; cols = c; }
     }
   }
@@ -702,7 +753,7 @@ function machinePage(name){
         <div class="stat"><div class="k">GPU</div><div class="v">${deg(m.GpuTemperatureC)}</div><div class="l">${pctLoad(m.GpuLoadPercent)}</div></div>
         <div class="stat"><div class="k">Fans</div><div class="v">${m.FanDutyPercent == null ? "—" : +m.FanDutyPercent + "%"}</div><div class="l">${m.FanCount ? +m.FanCount + " under control" : "&nbsp;"}</div></div></div>
       ${banners}
-      <div class="note">Fans follow ${esc(m.Source || "—")}${m.SourceTemperatureC != null ? ` at ${(+m.SourceTemperatureC).toFixed(1)} °C` : ""}${m.Mode ? " · " + esc(m.Mode) : ""}${m.RamTotalGb ? ` · RAM ${(+m.RamUsedGb).toFixed(1)} / ${(+m.RamTotalGb).toFixed(0)} GB` : ""}</div>
+      <div class="note">Fans follow ${esc(m.Source || "—")}${m.SourceTemperatureC != null ? ` at ${(+m.SourceTemperatureC).toFixed(1)} °C` : ""}${m.Mode ? " · " + esc(m.Mode) : ""}${m.RamTotalGb ? ` · RAM ${(+m.RamUsedGb).toFixed(1)} / ${(+m.RamTotalGb).toFixed(0)} GB` : ""}${m.VramTotalGb ? ` · VRAM ${(+m.VramUsedGb).toFixed(1)} / ${(+m.VramTotalGb).toFixed(0)} GB` : ""}</div>
       ${caps(m.Capabilities)}</div>`;
   if (settings && settings.writable) html += perMachine([machineSectionCard("cooling", m, "Cooling"), machineLightingCard(m, "Lighting")], "Fleet settings for this server");
   if (d && d.Warnings && d.Warnings.length) html += `<div class="card"><b>Warnings</b><ul class="warn">${d.Warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>`;
