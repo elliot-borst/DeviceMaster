@@ -294,6 +294,7 @@ public sealed class MainWindow : Window
             () => _controlSettings.HubUrl,
             url => { _controlSettings.HubUrl = url; TrySaveSettings(); },
             () => _loop?.Status,
+            () => _controlSettings.SeenFanIds.Count,
             () => SelectPage("dashboard"));
 
         side.Children.Add(nav);

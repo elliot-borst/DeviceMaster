@@ -26,6 +26,7 @@ public sealed class FleetPage
     private readonly Action<string> _setHubUrl;
     private readonly Func<ControlStatus?> _localStatus;
     private readonly Action _openLocalDashboard;
+    private readonly Func<int> _expectedFans;
 
     private readonly Grid _root = new() { Background = Theme.Bg };
     private readonly Border _webHost = new() { Visibility = Visibility.Collapsed };
@@ -44,14 +45,16 @@ public sealed class FleetPage
     private Uri? _start;
     private bool _started, _busy, _online, _offline;
     private int _retryIn;
+    private int _probeIn, _probeMisses; // while the page is up: is the hub still answering?
     private readonly Queue<long> _crashes = new(); // recoveries in the last few minutes, against a crash loop
 
-    public FleetPage(Func<string> getHubUrl, Action<string> setHubUrl, Func<ControlStatus?> localStatus, Action openLocalDashboard)
+    public FleetPage(Func<string> getHubUrl, Action<string> setHubUrl, Func<ControlStatus?> localStatus, Func<int> expectedFans, Action openLocalDashboard)
     {
         _getHubUrl = getHubUrl;
         _setHubUrl = setHubUrl;
         _localStatus = localStatus;
         _openLocalDashboard = openLocalDashboard;
+        _expectedFans = expectedFans;
     }
 
     public FrameworkElement Build()
@@ -136,6 +139,18 @@ public sealed class FleetPage
 
     private void Tick()
     {
+        if (_online)
+        {
+            // the page's own fetches fail quietly, so check the hub ourselves every RetryInterval
+            if (--_probeIn <= 0 && !_busy)
+            {
+                _probeIn = (int)FleetEmbed.RetryInterval.TotalSeconds;
+                _ = ProbeWhileOnlineAsync();
+            }
+
+            return;
+        }
+
         if (!_offline)
         {
             return;
@@ -154,6 +169,38 @@ public sealed class FleetPage
         else
         {
             _countdown.Text = $"Trying again in {_retryIn} s";
+        }
+    }
+
+    /// <summary>Two missed probes in a row while the page is up: the hub is gone, show the offline panel.</summary>
+    private async Task ProbeWhileOnlineAsync()
+    {
+        if (_start is not { } start)
+        {
+            return;
+        }
+
+        string? failure;
+        try
+        {
+            using var response = await Http.GetAsync(FleetEmbed.ProbeUri(start));
+            failure = response.IsSuccessStatusCode ? null : $"The hub answered {(int)response.StatusCode} {response.ReasonPhrase}.";
+        }
+        catch (Exception ex)
+        {
+            failure = $"Can't reach the hub ({ex.Message}).";
+        }
+
+        if (failure is null)
+        {
+            _probeMisses = 0;
+            return;
+        }
+
+        if (++_probeMisses >= 2 && _online)
+        {
+            // the retry probes it and navigates afresh (a reload) once it answers again
+            Offline("Fleet hub offline", failure, address: start.AbsoluteUri);
         }
     }
 
@@ -328,14 +375,22 @@ public sealed class FleetPage
 
     private void OnNavigationCompleted(CoreWebView2NavigationCompletedEventArgs e)
     {
-        if (e.IsSuccess || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
+        if (e.IsSuccess)
         {
-            if (e.IsSuccess)
+            ShowWeb();
+            return;
+        }
+
+        if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
+        {
+            if (!_online)
             {
-                ShowWeb();
+                // the first load was cancelled by our own allow-list (a redirect off the hub's address):
+                // nothing to show, so go offline and let the retry try again
+                Offline("Fleet page didn't load", "The hub sent the page somewhere outside its own address.", address: _start?.AbsoluteUri);
             }
 
-            return; // a cancel is our own (a link sent to the browser): the page stays as it was
+            return; // a cancel while the page is up is our own (a link sent to the browser): it stays as it was
         }
 
         // the hub's own 4xx pages stay visible; no answer at all, or 5xx from tailscale serve, is offline
@@ -521,6 +576,12 @@ public sealed class FleetPage
 
     private void ShowWeb()
     {
+        if (!_online)
+        {
+            _probeIn = (int)FleetEmbed.RetryInterval.TotalSeconds;
+            _probeMisses = 0;
+        }
+
         _online = true;
         _offline = false;
         _panel.Visibility = Visibility.Collapsed;
@@ -628,8 +689,10 @@ public sealed class FleetPage
         _gpu.Text = running ? Deg(status!.GpuTemperatureC) : "—";
         _gpuSub.Text = running ? Load(status!.GpuLoadPercent) : "";
         _fans.Text = running ? $"{status!.TargetDutyPercent}%" : "—";
-        var fanCount = running ? status!.Devices.Count : 0;
-        _fansSub.Text = running ? (fanCount > 0 ? $"{fanCount} fan device{(fanCount == 1 ? "" : "s")}" : "no fans") : "";
+        // the Cooling page's roll-up: fan devices reporting now, of every one ever seen here
+        var reporting = running ? status!.Devices.Select(d => d.Id ?? d.Name).Distinct().Count() : 0;
+        var expected = Math.Max(reporting, _expectedFans());
+        _fansSub.Text = running ? (expected > 0 ? $"{reporting}/{expected} fan devices reporting" : "no fans") : "";
 
         (_localState.Text, _localState.Foreground) = status switch
         {
