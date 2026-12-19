@@ -516,3 +516,11 @@ format; relative `TokenFile`/`PeerTokenFile` paths resolve against that folder; 
 `fleet-state.json` beside it). The page listens on `127.0.0.1:27080` (put `tailscale serve` in front
 for a tailnet address), the peer API on `PeerPort`, and the app adds a firewall rule allowing that
 port from Tailscale addresses only. Give it the highest priority number: it is the last resort.
+
+The app's **Fleet page** normally shows the shared hub address. When that doesn't answer (its hub host is
+rebooting) and the app runs a hub, the page switches to this PC's hub on `127.0.0.1:27080` with a one-line note
+saying so (#238). As a standby that hub serves the same dashboard and forwards every change to the active hub, so
+lighting, power and updates keep working; the app adds this PC's operator token (`Authorization: Bearer …`) to the
+page's requests to that loopback origin only, so there is no token prompt. It checks the shared address every
+15 s and goes back to it after two answers in a row. With no hub here, or nothing answering, the page shows the
+offline panel as before.
