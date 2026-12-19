@@ -92,16 +92,16 @@ public sealed partial class HeadlessLoop
 
         var (r, g, b) = RgbTarget(cfg);
         var rainbow = cfg.Control.RainbowActive;
-        var gta6 = cfg.Control.Gta6Active;
+        var custom = cfg.Control.CustomEffectActive;
 
         var key = rainbow ? $"rainbow:{cfg.Control.RgbSpeed}"
-            : gta6 ? $"{cfg.Control.RgbEffect}:{cfg.Control.RgbSpeed}:{cfg.Control.RgbBrightness}"
+            : custom ? $"{cfg.Control.RgbEffect}:{cfg.Control.RgbSpeed}:{cfg.Control.RgbBrightness}"
             : $"{r},{g},{b}";
-        if ((_appliedRamRgb != key || gta6) && Environment.TickCount64 >= _ramRgbRetryAt)
+        if ((_appliedRamRgb != key || custom) && Environment.TickCount64 >= _ramRgbRetryAt)
         {
             try
             {
-                // GTA 6: direct-mode frames, one per tick, each stick a little further along (#111)
+                // GTA 6, Christmas: direct-mode frames, one per tick, each stick a little further along (#111, #214)
                 var phase = DeviceMaster.Core.Lighting.RainbowEffect.PhaseAt(Environment.TickCount64, cfg.Control.RgbSpeed);
                 for (var k = 0; k < _ramRgb.Count; k++)
                 {
@@ -110,7 +110,7 @@ public sealed partial class HeadlessLoop
                     {
                         ram.ApplyRainbow(cfg.Control.RgbSpeed, persist: false);
                     }
-                    else if (gta6)
+                    else if (custom)
                     {
                         ram.ApplyDirectFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(
                             ram.LedCount, phase + 0.06 * k, cfg.Control.RgbBrightness, cfg.Control.RgbEffect), enter: _appliedRamRgb != key);
@@ -126,7 +126,7 @@ public sealed partial class HeadlessLoop
                     _log($"RGB applied on {_ramRgb.Count} RAM ENE controller(s): {key}");
                 }
 
-                if (gta6)
+                if (custom)
                 {
                     _ramPersistedKey = key; // moving colours are never saved to the chips' flash
                 }

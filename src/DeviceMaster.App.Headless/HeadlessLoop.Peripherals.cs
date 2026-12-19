@@ -244,7 +244,7 @@ public sealed partial class HeadlessLoop
         }
 
         var (r, g, b) = RgbTarget(cfg);
-        var rainbow = cfg.Control.AnimatedActive && !cfg.Control.RgbOff; // Rainbow or GTA 6 (#109)
+        var rainbow = cfg.Control.AnimatedActive && !cfg.Control.RgbOff; // Rainbow, GTA 6 or Christmas (#109, #214)
         var key = rainbow ? $"{cfg.Control.RgbEffect}:{cfg.Control.RgbSpeed}:{cfg.Control.RgbBrightness}" : $"{r},{g},{b}";
         if (!rainbow && key == _appliedMsi && Environment.TickCount64 < _msiRefreshDue)
         {
@@ -329,10 +329,10 @@ public sealed partial class HeadlessLoop
 
         var (r, g, b) = RgbTarget(cfg);
         var rainbow = cfg.Control.RainbowActive;
-        var gta6 = cfg.Control.Gta6Active;
-        if (gta6)
+        var custom = cfg.Control.CustomEffectActive;
+        if (custom)
         {
-            // no custom effects in the controller: walk the GTA 6 palette, one colour per tick (#109)
+            // no custom effects in the controller: walk the effect's palette, one colour per tick (#109, #214)
             (r, g, b) = DeviceMaster.Core.Lighting.RainbowEffect.Now(cfg.Control.RgbEffect, cfg.Control.RgbSpeed, cfg.Control.RgbBrightness);
         }
 
@@ -344,7 +344,7 @@ public sealed partial class HeadlessLoop
 
         try
         {
-            var logIt = !gta6 || !_auraWalking; // the palette walk changes colour every tick: log it once
+            var logIt = !custom || !_auraWalking; // the palette walk changes colour every tick: log it once
             if (rainbow)
             {
                 _aura.ApplyRainbow();
@@ -355,11 +355,11 @@ public sealed partial class HeadlessLoop
             }
 
             _appliedAura = key;
-            _auraWalking = gta6;
+            _auraWalking = custom;
             _auraSummary = _aura.Describe();
             if (logIt)
             {
-                _log($"RGB applied on Aura ({_aura.Zones.Count} zones): {(gta6 ? "GTA 6 palette walk" : key)}");
+                _log($"RGB applied on Aura ({_aura.Zones.Count} zones): {(custom ? $"{DeviceMaster.Core.Lighting.RainbowEffect.DisplayName(cfg.Control.RgbEffect)} palette walk" : key)}");
             }
 
             if (_aura.LastZoneErrors.Count > 0)

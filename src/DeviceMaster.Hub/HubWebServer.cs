@@ -820,7 +820,8 @@ public sealed class HubWebServer : IDisposable
         FleetSection.Screens => $"Turzx {p.TurzxScreen} {p.TurzxBrightness}%",
         _ => p.Blackout ? "blackout" : !p.RgbEnabled ? "not managed" : p.RgbOff ? "lights out"
             : p.RgbEffect == DeviceMaster.Core.Lighting.RgbEffect.Rainbow ? $"rainbow speed {p.RgbSpeed}, {p.RgbBrightness}%"
-            : p.RgbEffect == DeviceMaster.Core.Lighting.RgbEffect.Gta6 ? $"GTA 6 speed {p.RgbSpeed}, {p.RgbBrightness}%"
+            : DeviceMaster.Core.Lighting.RainbowEffect.IsCustom(p.RgbEffect)
+                ? $"{DeviceMaster.Core.Lighting.RainbowEffect.DisplayName(p.RgbEffect)} speed {p.RgbSpeed}, {p.RgbBrightness}%"
             : $"#{p.RgbR:X2}{p.RgbG:X2}{p.RgbB:X2}, {p.RgbBrightness}%",
     };
 

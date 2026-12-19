@@ -48,6 +48,15 @@ body.v-dash { height:100vh; height:100dvh; overflow:hidden; user-select:none; -w
   font-weight:600; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:.4em; }
 .navb { color:var(--text); }
 .chip.on { background:var(--grad); color:#fff; border-color:transparent; }
+/* the effect dropdown (#214): a native <select> (the iPhone's own picker), shaped like the chips */
+select.effsel { appearance:none; -webkit-appearance:none; font:inherit; font-weight:600; cursor:pointer; padding-right:2.1em;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a0a6b3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--card); }
+select.effsel.on { background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--grad); color:#fff; }
+select.effsel:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
+select.effsel option { background:var(--card); color:var(--text); }
+.seg select.effsel { min-height:44px; border-radius:10px; border:1px solid var(--line2); color:var(--text); padding-left:16px; font-size:13px;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a0a6b3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--inset); }
+.seg select.effsel.on { background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--grad); border-color:transparent; color:#fff; }
 .when { display:none; align-items:baseline; gap:.6em; white-space:nowrap; }
 body.kiosk .when { display:flex; }
 .clock { font-size:1.9em; font-weight:700; font-variant-numeric:tabular-nums; } .clock small { font-size:.5em; color:var(--dim); margin-left:.2em; }
@@ -222,7 +231,7 @@ function parse(h){
 let view = parse(location.hash);
 function go(kind, name){ location.hash = kind === "dash" ? "" : kind === "m" ? "m/" + encodeURIComponent(name) : kind; }
 function show(){ document.body.className = (view.kind === "dash" ? "v-dash" : "v-page") + (kiosk ? " kiosk" : ""); window.scrollTo(0, 0); render(); }
-window.addEventListener("hashchange", () => { view = parse(location.hash); detail = null; editing = false; show(); refresh(); });
+window.addEventListener("hashchange", () => { view = parse(location.hash); detail = null; editing = false; fxBusy = false; show(); refresh(); });
 // the wall display drifts back to the dashboard when nobody has touched it for two minutes
 let lastTouch = Date.now();
 ["pointerdown","keydown"].forEach(e => document.addEventListener(e, () => lastTouch = Date.now(), true));
@@ -309,11 +318,19 @@ function osUpdate(name){
 
 /* ---------------- quick fleet lighting (top bar) ---------------- */
 const SWATCHES = /*PALETTE*/[]; // filled from Core ColorPalette when served: one colour list everywhere
+const EFFECTS = /*EFFECTS*/[]; // [name, label] for every RgbEffect, filled from Core when served (#214)
+/* the effect dropdown: every effect, with a placeholder while the lights are out (or not the fleet's) */
+function effectSelect(cls, value, onchange){
+  const known = EFFECTS.some(([n]) => n === value);
+  return `<select class="${cls}${known && value !== "Static" ? " on" : ""}" aria-label="Effect" title="Effect" onchange="${esc(onchange)}"
+      onfocus="fxBusy = true" onblur="fxBusy = false">${known ? "" : `<option value="" selected disabled hidden>Effect</option>`}${
+    EFFECTS.map(([n, label]) => `<option value="${esc(n)}"${n === value ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
+}
 const hex2 = n => (n ?? 0).toString(16).padStart(2, "0");
 const hexOf = L => hex2(L.RgbR) + hex2(L.RgbG) + hex2(L.RgbB);
 const fleetManaged = () => !!(settings && settings.state && (settings.state.Managed || []).includes("Lighting"));
 function fleetLight(){ return settings && settings.state ? settings.state.Profile : null; }
-let swOpen = false, briBusy = false;
+let swOpen = false, briBusy = false, fxBusy = false;
 function setLights(patch){
   if (fleetManaged()) return sendFleetLights(patch);
   swOpen = false; lightsBar();
@@ -334,16 +351,15 @@ function blackoutOn(){ const L = fleetLight() || {}; return fleetManaged() && !!
 function toggleBlackout(){ setLights({Blackout: !blackoutOn()}); } // lights and screens dark (#138), and back
 function lightsBar(){
   if (!settings || !settings.writable) { $("lights").innerHTML = ""; return; } // a read-only hub can't change lighting
-  if (briBusy) return; // don't rebuild the bar under a finger on the brightness slider
+  if (briBusy || fxBusy) return; // don't rebuild the bar under a finger on the brightness slider or an open effect list
   const L = fleetLight() || {}, live = fleetManaged() && !L.RgbOff && !L.Blackout;
   const cur = live && L.RgbEffect === "Static" ? hexOf(L) : "";
-  const rainbow = live && L.RgbEffect === "Rainbow", gta6 = live && L.RgbEffect === "Gta6", blackout = blackoutOn(), bri = L.RgbBrightness ?? 100;
+  const blackout = blackoutOn(), bri = L.RgbBrightness ?? 100;
   const sw = SWATCHES.map(([h, n, ink]) => `<button class="sw${h === cur ? " on" : ""}" title="${esc(n)}" aria-label="${esc(n)}" style="background:#${esc(h)};color:#${esc(ink)}"
       ${on(`setLights({RgbEffect:"Static",RgbOff:false,Blackout:false,RgbR:${parseInt(h.slice(0,2),16)},RgbG:${parseInt(h.slice(2,4),16)},RgbB:${parseInt(h.slice(4,6),16)}})`)}>${h === cur ? "✓" : ""}</button>`).join("");
   $("lights").innerHTML = `<span class="swinline">${sw}</span>
     <span class="swwrap"><button class="chip colourbtn${cur ? " on" : ""}" onclick="event.stopPropagation(); swOpen = !swOpen; lightsBar()"><i style="background:#${esc(hexOf(L))}"></i>Colour</button>${swOpen ? `<div class="swpop">${sw}</div>` : ""}</span>
-    <button class="chip${rainbow ? " on" : ""}" ${on(`setLights({RgbEffect:"Rainbow",RgbOff:false,Blackout:false})`)}>Rainbow</button>
-    <button class="chip${gta6 ? " on" : ""}" ${on(`setLights({RgbEffect:"Gta6",RgbOff:false,Blackout:false})`)}>GTA 6</button>
+    ${effectSelect("chip effsel", live ? L.RgbEffect : "", `fxBusy = false; if (this.value) setLights({RgbEffect:this.value,RgbOff:false,Blackout:false})`)}
     <button class="chip${blackout ? " on" : ""}" aria-pressed="${blackout}" onclick="toggleBlackout()">Blackout</button>
     <span class="bri" title="Brightness">☀<input type="range" min="0" max="100" step="5" value="${+bri}"
       onpointerdown="briBusy = true" onpointerup="briBusy = false" onpointercancel="briBusy = false" onblur="briBusy = false"
@@ -478,7 +494,7 @@ function ownLight(name){
 }
 function lightFor(name){ const f = fleetLight() || {}, o = ownLight(name) || {}; const r = {}; LIGHT_KEYS.forEach(k => r[k] = o[k] ?? f[k]); return r; }
 function syncBadge(m){ return m.InSync === true ? `<span class="sbadge sync">in sync</span>` : m.InSync === false ? `<span class="sbadge differs">differs from fleet</span>` : ""; }
-function mode(L){ return L.Blackout ? "blackout" : L.RgbOff ? "off" : L.RgbEffect === "Rainbow" ? "rainbow" : L.RgbEffect === "Gta6" ? "gta6" : "colour"; }
+function mode(L){ return L.Blackout ? "blackout" : L.RgbOff ? "off" : !L.RgbEffect || L.RgbEffect === "Static" ? "colour" : "effect"; }
 function sendLight(scope, L){
   return scope == null ? put("/api/fleet/settings/lighting", { ...L, RgbEnabled:true, managed:true })
                        : put(`/api/fleet/machines/${encodeURIComponent(scope)}/lighting`, { ...L, RgbEnabled:true });
@@ -487,17 +503,16 @@ function lightControls(scope, L){
   const id = uid(scope), md = mode(L), cur = hexOf(L);
   const set = patch => on(`sendLight(${J(scope)}, Object.assign(${J(L)}, ${patch}))`);
   return `<div class="ctl"><label>Effect</label><div class="seg">
-      <button class="${md==="colour"?"on":""}" ${set(`{RgbEffect:"Static",RgbOff:false,Blackout:false}`)}>Colour</button>
-      <button class="${md==="rainbow"?"on":""}" ${set(`{RgbEffect:"Rainbow",RgbOff:false,Blackout:false}`)}>Rainbow</button>
-      <button class="${md==="gta6"?"on":""}" ${set(`{RgbEffect:"Gta6",RgbOff:false,Blackout:false}`)}>GTA 6</button>
+      ${effectSelect("effsel", md === "off" || md === "blackout" ? "" : (L.RgbEffect || "Static"),
+        `fxBusy = false; if (this.value) sendLight(${J(scope)}, Object.assign(${J(L)}, {RgbEffect:this.value,RgbOff:false,Blackout:false}))`)}
       <button class="${md==="off"?"on":""}" ${set(`{RgbOff:true,Blackout:false}`)}>Lights out</button>
       <button class="${md==="blackout"?"on":""}" ${set(`{Blackout:true}`)}>Blackout</button></div></div>
     ${md === "colour" ? `<div class="ctl"><label>Colour</label>${SWATCHES.map(([h,n,ink]) => `<button class="sw${h===cur?" on":""}" title="${esc(n)}" style="background:#${esc(h)};color:#${esc(ink)}"
         ${set(`{RgbR:${parseInt(h.slice(0,2),16)},RgbG:${parseInt(h.slice(2,4),16)},RgbB:${parseInt(h.slice(4,6),16)},RgbEffect:"Static",RgbOff:false,Blackout:false}`)}>${h===cur?"✓":""}</button>`).join("")}
         </div>` : ""}
-    ${md === "rainbow" ? `<div class="ctl"><label>Speed</label><input type="range" min="1" max="5" step="1" value="${+(L.RgbSpeed ?? 3)}"
+    ${md === "effect" ? `<div class="ctl"><label>Speed</label><input type="range" min="1" max="5" step="1" value="${+(L.RgbSpeed ?? 3)}"
         oninput="${esc(`document.getElementById(${J(id + "-spd")}).textContent = ${J(SPEEDS)}[this.value]`)}" onchange="${esc(`sendLight(${J(scope)}, Object.assign(${J(L)}, {RgbSpeed:+this.value}))`)}"><span class="val" id="${id}-spd">${SPEEDS[L.RgbSpeed ?? 3] || ""}</span></div>` : ""}
-    ${md === "colour" || md === "rainbow" ? `<div class="ctl"><label>Brightness</label><input type="range" min="0" max="100" value="${+(L.RgbBrightness ?? 100)}"
+    ${md === "colour" || md === "effect" ? `<div class="ctl"><label>Brightness</label><input type="range" min="0" max="100" value="${+(L.RgbBrightness ?? 100)}"
         oninput="${esc(`document.getElementById(${J(id + "-bri")}).textContent = this.value + "%"`)}" onchange="${esc(`sendLight(${J(scope)}, Object.assign(${J(L)}, {RgbBrightness:+this.value}))`)}"><span class="val" id="${id}-bri">${+(L.RgbBrightness ?? 100)}%</span></div>` : ""}`;
 }
 function fleetLightingCard(){
@@ -671,7 +686,7 @@ function machinePage(name){
 /* ---------------- render + refresh ---------------- */
 function render(){
   if (view.kind === "dash") { renderDash(); return; }
-  if (editing) return; // never redraw under a slider being dragged or a number being typed
+  if (editing || fxBusy) return; // never redraw under a slider being dragged, a number being typed or an open effect list
   const pages = { cooling: coolingPage, lighting: lightingPage, status: statusPage };
   $("page").innerHTML = view.kind === "m" ? machinePage(view.name) : pages[view.kind]();
   document.title = (view.kind === "m" ? view.name : view.kind[0].toUpperCase() + view.kind.slice(1)) + " · DeviceMaster";

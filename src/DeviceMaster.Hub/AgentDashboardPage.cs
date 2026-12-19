@@ -82,6 +82,11 @@ h1 .sub { font-size:12.5px; font-weight:400; color:var(--faint); margin-left:12p
 .chip { background:var(--card2); border:1px solid var(--line2); color:var(--text); border-radius:10px; padding:6px 14px; font:12.5px "Segoe UI",sans-serif; cursor:pointer; }
 .chip.on { background:var(--grad); color:var(--ink); border-color:transparent; font-weight:600; }
 .chip:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
+/* the effect dropdown (#214): a native <select>, a rounded rectangle like the chips */
+select.effsel { appearance:none; -webkit-appearance:none; border-radius:10px; min-height:36px; min-width:150px; padding:6px 2.2em 6px 14px; font:600 12.5px "Segoe UI",sans-serif; cursor:pointer;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a0a6b3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .8em center/.75em, var(--card2); }
+select.effsel:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
+select.effsel option { background:var(--card2); color:var(--text); }
 .readout { font-size:13px; font-weight:600; color:var(--accent2); margin-left:6px; }
 /* gradient slider, like the desktop DmSlider */
 input.gslider { -webkit-appearance:none; appearance:none; flex:1; max-width:460px; height:10px; border-radius:5px; border:1px solid var(--line);
@@ -139,9 +144,10 @@ input[type=color] { padding:3px 5px; width:52px; height:36px; cursor:pointer; }
 .swatch.sel { box-shadow:0 0 0 3px var(--bg), 0 0 0 5px var(--text); transform:scale(1.12); } /* selected: a tick + a white ring, visible on every colour */
 .preview { width:52px; height:34px; border-radius:9px; background:#8000ff; border:1px solid var(--line2); }
 .preview.rainbow { background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00) 0/200% 100%; animation:rb var(--rbs,7s) linear infinite; }
+.preview.christmas { background:linear-gradient(90deg,#c80004,#ff7800,#00a018,#c80004,#ffaa50,#00a018,#c80004) 0/200% 100%; animation:rb var(--rbs,7s) linear infinite; }
 .preview.gta6 { background:linear-gradient(90deg,#ff2800,#ff0046,#ff0078,#ff00be,#7800ff,#2800ff,#0019ff,#2800ff,#7800ff,#ff00be,#ff0078,#ff0046,#ff2800) 0/200% 100%; animation:rb var(--rbs,7s) linear infinite; }
 @keyframes rb { to { background-position:200% 0; } }
-@media (prefers-reduced-motion: reduce){ .preview.rainbow, .preview.gta6 { animation:none; } }
+@media (prefers-reduced-motion: reduce){ .preview.rainbow, .preview.gta6, .preview.christmas { animation:none; } }
 /* table */
 table { width:100%; border-collapse:collapse; font-size:13px; }
 th { text-align:left; color:var(--dim); font-weight:500; font-size:11.5px; text-transform:uppercase; letter-spacing:.4px; padding:7px 10px; border-bottom:1px solid var(--line); }
@@ -222,13 +228,13 @@ td.dim { color:var(--dim); }
 
   <!-- ============ LIGHTING ============ -->
   <section class="page" id="page-lighting">
-    <h1>Lighting<span class="sub">one colour or rainbow across every LED</span></h1>
+    <h1>Lighting<span class="sub">one colour or an effect across every LED</span></h1>
     <div class="card">
       <div class="cardhead"><div class="tile">◈</div><div><div class="cardtitle">Lighting</div><div class="cardsub">applies to every LED this machine drives</div></div></div>
       <div class="row"><label>Enabled</label>
         <span class="toggle"><input type="checkbox" id="rgbOn"><span class="tk"></span></span>
         <span class="val" id="rgbOnEcho"></span></div>
-      <div class="row"><label>Effect</label><div class="chips" id="effectChips"></div></div>
+      <div class="row"><label for="effectSel">Effect</label><select class="effsel" id="effectSel" aria-label="Effect"></select></div>
       <div class="row" id="colourRow"><label>Colour</label>
         <input type="hidden" id="rgbColor" value="#000000"><!-- palette only: no free colour picker (ColorPalette) -->
         <div class="swatches" id="swatches"></div></div>
@@ -237,7 +243,7 @@ td.dim { color:var(--dim); }
       <div class="row"><label for="rgbBright">Brightness</label>
         <input type="range" id="rgbBright" min="0" max="100" step="5"><span class="val" id="rgbBrightVal">—</span></div>
       <div class="row"><label>Preview</label><div class="preview" id="rgbPreview"></div><span class="val mono" id="rgbHex"></span></div>
-      <div class="note">Rainbow and GTA 6 run on every lighting device this machine drives (the same effects and speeds as the Windows app).</div>
+      <div class="note">Every effect runs on every lighting device this machine drives (the same effects and speeds as the Windows app).</div>
     </div>
     <div class="card">
       <div class="cardhead"><div class="tile">▣</div><div><div class="cardtitle">GPU RGB (ENE)</div><div class="cardsub">4090 Strix</div></div></div>
@@ -284,7 +290,8 @@ function toast(msg, err=false){
 /* ---- config load / apply ---- */
 /* config.json stores enums by name ("Curve"); the controls work in numbers */
 /* CurveSource numbers start at 1 (0 was the removed coolant source) */
-const ENUMS = { RgbEffect:["Static","Rainbow","Gta6"], Mode:["Off",null,"Curve"], Source:[null,"Cpu","Gpu","Hottest"] };
+const EFFECTS = /*EFFECTS*/[]; // [name, label] for every RgbEffect in enum order, filled from Core when served (#214)
+const ENUMS = { RgbEffect:EFFECTS.map(e => e[0]), Mode:["Off",null,"Curve"], Source:[null,"Cpu","Gpu","Hottest"] };
 function normalize(c){
   for (const [k, names] of Object.entries(ENUMS)) if (typeof c.Control[k] === "string") c.Control[k] = Math.max(0, names.indexOf(c.Control[k]));
   return c;
@@ -388,22 +395,25 @@ SWATCHES.forEach(([hex,name,ink]) => {
     apply({rgbEffect: 0, rgbR: parseInt(hex.slice(0,2),16), rgbG: parseInt(hex.slice(2,4),16), rgbB: parseInt(hex.slice(4,6),16)}); };
   $("swatches").appendChild(d);
 });
-/* ---- effect: Static (colour + swatches), Rainbow or GTA 6 (speed) — same as the Windows Lighting card ---- */
+/* ---- effect: Static (colour + swatches) or a moving effect (speed), picked from a dropdown — same as the Windows Lighting card ---- */
 const SPEED_NAMES = ["", "Slowest", "Slow", "Medium", "Fast", "Fastest"];
 const CYCLE_SECONDS = [0, 20, 12, 7, 4, 2]; // RainbowEffect.CycleSeconds
 function renderEffect(){
   if (!cfg) return;
-  const c = cfg.Control, rainbow = c.RgbEffect === 1 || c.RgbEffect === 2; // any moving effect
-  chips($("effectChips"), ["Static","Rainbow","GTA 6"], c.RgbEffect || 0, i => apply({rgbEffect: i}));
+  const c = cfg.Control, rainbow = (c.RgbEffect || 0) > 0, sel = $("effectSel"); // any moving effect
+  if (!sel.options.length) {
+    EFFECTS.forEach(([, label], i) => sel.add(new Option(label, i)));
+    sel.onchange = () => apply({rgbEffect: +sel.value});
+  }
+  if (document.activeElement !== sel) sel.value = c.RgbEffect || 0; // never under an open list
   $("speedRow").style.display = rainbow ? "" : "none";
   $("colourRow").style.opacity = rainbow ? .45 : 1;
   $("rgbSpeedVal").textContent = SPEED_NAMES[c.RgbSpeed || 3];
-  $("rgbPreview").classList.toggle("rainbow", c.RgbEffect === 1 && !c.RgbOff);
-  $("rgbPreview").classList.toggle("gta6", c.RgbEffect === 2 && !c.RgbOff);
+  EFFECTS.forEach(([name], i) => i && $("rgbPreview").classList.toggle(name.toLowerCase(), c.RgbEffect === i && !c.RgbOff));
   $("rgbPreview").style.setProperty("--rbs", CYCLE_SECONDS[c.RgbSpeed || 3] + "s");
 }
 function updateRgbPreview(){
-  if (cfg && cfg.Control.RgbEffect >= 1 && !cfg.Control.RgbOff) { $("rgbPreview").style.background = ""; $("rgbHex").textContent = cfg.Control.RgbEffect === 2 ? "GTA 6" : "RAINBOW"; return; }
+  if (cfg && cfg.Control.RgbEffect >= 1 && !cfg.Control.RgbOff) { $("rgbPreview").style.background = ""; $("rgbHex").textContent = (EFFECTS[cfg.Control.RgbEffect] || ["", "EFFECT"])[1].toUpperCase(); return; }
   const v = $("rgbColor").value, b = $("rgbBright").value/100;
   const r = Math.round(parseInt(v.slice(1,3),16)*b), g = Math.round(parseInt(v.slice(3,5),16)*b), bl = Math.round(parseInt(v.slice(5,7),16)*b);
   $("rgbPreview").style.background = `rgb(${r},${g},${bl})`;

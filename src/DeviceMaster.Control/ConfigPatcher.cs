@@ -117,9 +117,10 @@ public static class ConfigPatcher
                     if (TryInt(prop.Value, 0, 100, out var rb)) { s.RgbBrightness = rb; applied.Add($"rgbBrightness={rb}"); }
                     break;
                 case "rgbEffect":
-                    if (TryEnum(prop.Value, out var effect) && Enum.IsDefined(typeof(RgbEffect), effect))
+                    // by number (the agent page) or name ("Christmas"); an unknown effect is refused
+                    if (RgbEffectJsonConverter.TryParse(prop.Value, out var effect))
                     {
-                        s.RgbEffect = (RgbEffect)effect;
+                        s.RgbEffect = effect;
                         if (s.RgbEffect != RgbEffect.Static)
                         {
                             s.RgbOff = false; // "lights out" and an effect are opposites

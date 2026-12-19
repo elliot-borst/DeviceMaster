@@ -769,7 +769,7 @@ public sealed partial class HeadlessLoop : IDisposable
     private void ApplyHubRgb(HeadlessConfig cfg, List<string> warnings)
     {
         var (r, g, b) = RgbTarget(cfg);
-        var animated = cfg.Control.AnimatedActive; // Rainbow or GTA 6 (#109)
+        var animated = cfg.Control.AnimatedActive; // Rainbow, GTA 6 or Christmas (#109, #214)
         var key = animated ? $"{cfg.Control.RgbEffect}:{cfg.Control.RgbSpeed}:{cfg.Control.RgbBrightness}" : $"{r},{g},{b}";
 
         foreach (var hub in _hubs.ToList())
@@ -922,15 +922,15 @@ public sealed partial class HeadlessLoop : IDisposable
         }
 
         var (r, g, b) = RgbTarget(cfg);
-        var gta6 = cfg.Control.Gta6Active;
-        var key = gta6 ? $"{cfg.Control.RgbEffect}:{cfg.Control.RgbSpeed}:{cfg.Control.RgbBrightness}" : $"{r},{g},{b}";
-        if ((_appliedGpuRgb != key || gta6) && Environment.TickCount64 >= _gpuRgbRetryAt)
+        var custom = cfg.Control.CustomEffectActive;
+        var key = custom ? $"{cfg.Control.RgbEffect}:{cfg.Control.RgbSpeed}:{cfg.Control.RgbBrightness}" : $"{r},{g},{b}";
+        if ((_appliedGpuRgb != key || custom) && Environment.TickCount64 >= _gpuRgbRetryAt)
         {
             try
             {
-                if (gta6)
+                if (custom)
                 {
-                    // the chip only knows its own rainbow: GTA 6 frames go out in direct mode, one per tick (#111)
+                    // the chip only knows its own rainbow: GTA 6 / Christmas frames go out in direct mode, one per tick (#111, #214)
                     var phase = DeviceMaster.Core.Lighting.RainbowEffect.PhaseAt(Environment.TickCount64, cfg.Control.RgbSpeed);
                     _gpuRgb.ApplyDirectFrame(DeviceMaster.Core.Lighting.RainbowEffect.Frame(
                         _gpuRgb.LedCount, phase, cfg.Control.RgbBrightness, cfg.Control.RgbEffect), enter: _appliedGpuRgb != key);
@@ -943,7 +943,7 @@ public sealed partial class HeadlessLoop : IDisposable
 
                 if (_appliedGpuRgb != key)
                 {
-                    _log($"RGB applied on GPU ENE ({_gpuRgb.LedCount} LEDs){(gta6 ? ": GTA 6 frames in direct mode" : "")}");
+                    _log($"RGB applied on GPU ENE ({_gpuRgb.LedCount} LEDs){(custom ? $": {DeviceMaster.Core.Lighting.RainbowEffect.DisplayName(cfg.Control.RgbEffect)} frames in direct mode" : "")}");
                 }
 
                 _appliedGpuRgb = key;

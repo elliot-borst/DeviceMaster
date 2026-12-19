@@ -40,6 +40,7 @@ public static class ColorPalette
     /// <summary>Placeholder the web pages carry where the palette goes; servers replace it when serving.</summary>
     public const string Placeholder = "/*PALETTE*/[]";
 
-    /// <summary>A page with its palette placeholder filled in.</summary>
-    public static string Inject(string html) => html.Replace(Placeholder, JsArray());
+    /// <summary>A page with its palette and effect-list placeholders filled in (one list of each everywhere).</summary>
+    public static string Inject(string html) =>
+        html.Replace(Placeholder, JsArray()).Replace(RainbowEffect.EffectsPlaceholder, RainbowEffect.EffectsJsArray());
 }
