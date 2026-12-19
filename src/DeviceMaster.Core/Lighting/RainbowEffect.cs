@@ -9,7 +9,7 @@ public enum RgbEffect
     /// <summary>GTA 6: the GTA VI logo's stripes, sunset orange through pinks and purples to blue, flowing along the chain (#109).</summary>
     Gta6,
 
-    /// <summary>Christmas: deep red, gold, green and warm white flowing along the chain, with gentle warm-white sparkles (#214).</summary>
+    /// <summary>Christmas: red, green, blue and orange bulbs flowing along the chain, each twinkling brighter in its own colour (#214, #218).</summary>
     Christmas,
 }
 
@@ -53,24 +53,24 @@ public static class RainbowEffect
     ];
 
     /// <summary>
-    /// The Christmas bands in the order they flow round the loop (#214): deep red, gold, green, deep
-    /// red, warm white, green, then back to the first red. Each band holds its colour and only
-    /// crossfades into the next at its end, so the chain reads as festive bands rather than a muddy
-    /// blend. Like the GTA 6 stripes, the second channel of red and gold stays low (LEDs make a mid
-    /// value look brighter than it is) and blue stays near zero, so nothing reads cold or pastel.
+    /// The Christmas bands in the order they flow round the loop, like a string of coloured bulbs:
+    /// red, green, blue, orange, then back to red (#214, #218). Only these four colours: no white and
+    /// no yellow or gold. Each band holds its colour, and between bands the light dips through dark
+    /// instead of blending, because a red-to-green blend passes through yellow. Every band peaks at
+    /// the same level (<see cref="ChristmasPeak"/>), which leaves room for a twinkle to brighten it.
+    /// Orange keeps its green channel low: LEDs make a mid value look much brighter than it is, so a
+    /// higher one reads yellow.
     /// </summary>
     public static readonly (byte R, byte G, byte B)[] ChristmasPalette =
     [
-        (200, 0, 4),    // deep red
-        (255, 120, 0),  // gold (LEDs show a mid green much brighter than a screen: this reads gold, not orange)
-        (0, 160, 24),   // evergreen
-        (200, 0, 4),    // deep red
-        (255, 170, 80), // warm white (clearly paler than the gold on an LED)
-        (0, 160, 24),   // evergreen
+        (180, 0, 0),  // red
+        (0, 180, 10), // green
+        (0, 20, 180), // blue
+        (180, 34, 0), // orange
     ];
 
-    /// <summary>The warm white an LED brightens toward while it sparkles over the Christmas bands.</summary>
-    public static readonly (byte R, byte G, byte B) ChristmasSparkle = (255, 210, 140);
+    /// <summary>The brightest channel of every Christmas band; a twinkle lifts it toward 255.</summary>
+    public const byte ChristmasPeak = 180;
 
     /// <summary>Share of each Christmas band spent crossfading into the next one.</summary>
     private const double ChristmasFade = 0.25;
@@ -81,7 +81,7 @@ public static class RainbowEffect
     /// <summary>Chance that an LED sparkles in one window: a few LEDs at a time, never the whole chain.</summary>
     public const double SparkleDensity = 0.08;
 
-    /// <summary>How far toward <see cref="ChristmasSparkle"/> an LED goes at the peak of its sparkle.</summary>
+    /// <summary>How far toward full brightness, in its own colour, an LED goes at the peak of its sparkle.</summary>
     public const double SparkleMix = 0.8;
 
     /// <summary>
@@ -207,9 +207,11 @@ public static class RainbowEffect
             return band;
         }
 
-        var w = ChristmasSparkle;
-        byte Mix(byte from, byte to) => (byte)Math.Round(from + (to - from) * s);
-        return (Mix(band.R, w.R), Mix(band.G, w.G), Mix(band.B, w.B));
+        // brighten in its own colour (never toward white): at a full sparkle the band's peak reaches
+        // 255; a band dimmed in a dip between colours brightens in proportion and stays dim
+        var boost = 1 + (255.0 / ChristmasPeak - 1) * (s / SparkleMix);
+        byte Lift(byte v) => (byte)Math.Min(255, Math.Round(v * boost));
+        return (Lift(band.R), Lift(band.G), Lift(band.B));
     }
 
     /// <summary>
@@ -246,9 +248,12 @@ public static class RainbowEffect
 
         var b = ChristmasPalette[(index + 1) % n];
         var t = (f - (1 - ChristmasFade)) / ChristmasFade;
-        t = t * t * (3 - 2 * t); // smoothstep: eases into and out of the crossfade
-        byte Mix(byte from, byte to) => (byte)Math.Round(from + (to - from) * t);
-        return (Mix(a.R, b.R), Mix(a.G, b.G), Mix(a.B, b.B));
+        // dip through dark instead of blending, so two colours never mix (red + green would read
+        // yellow): the band fades out over the first half, the next fades in over the second
+        var (c, level) = t < 0.5 ? (a, 1 - 2 * t) : (b, 2 * t - 1);
+        level = level * level * (3 - 2 * level); // smoothstep: eases in and out
+        byte Dim(byte v) => (byte)Math.Round(v * level);
+        return (Dim(c.R), Dim(c.G), Dim(c.B));
     }
 
     /// <summary>

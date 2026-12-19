@@ -31,25 +31,34 @@ public class ChristmasEffectTests
     }
 
     [Fact]
-    public void EveryColourStaysInsideTheFestivePalette()
+    public void EveryLedShowsRedGreenBlueOrOrangeNeverWhiteOrYellow()
     {
-        // every colour is a blend of two neighbouring bands, maybe brightened toward the warm-white
-        // sparkle: each channel stays inside the palette's range, and blue never leads (nothing cold or purple)
-        var all = RainbowEffect.ChristmasPalette.Append(RainbowEffect.ChristmasSparkle).ToArray();
-        var (minR, maxR) = (all.Min(c => c.R), all.Max(c => c.R));
-        var (minG, maxG) = (all.Min(c => c.G), all.Max(c => c.G));
-        var (minB, maxB) = (all.Min(c => c.B), all.Max(c => c.B));
+        // each LED is one palette colour, dimmed in a dip or brightened by a twinkle, never a blend of
+        // two: so no white, no yellow or gold, and no mixed hues anywhere in the loop (#218)
+        var hues = RainbowEffect.ChristmasPalette;
         for (var k = 0; k < 240; k++)
         {
             var frame = RainbowEffect.Frame(97, k / 240.0, 100, RgbEffect.Christmas);
             for (var i = 0; i < frame.Length; i += 3)
             {
                 var (r, g, b) = (frame[i], frame[i + 1], frame[i + 2]);
-                Assert.InRange(r, minR, maxR);
-                Assert.InRange(g, minG, maxG);
-                Assert.InRange(b, minB, maxB);
-                Assert.True(b < Math.Max(r, g), $"bluish {r},{g},{b} at frame {k}, LED {i / 3}");
+                var max = Math.Max(r, Math.Max(g, b));
+                if (max < 8)
+                {
+                    continue; // dark, in a dip between two bulbs
+                }
+
+                Assert.True(hues.Any(h => SameHue(h, (r, g, b))), $"{r},{g},{b} is not red, green, blue or orange (frame {k}, LED {i / 3})");
+                Assert.True(Math.Min(r, Math.Min(g, b)) <= max / 8, $"whitish {r},{g},{b} at frame {k}, LED {i / 3}");
+                Assert.False(r > 40 && g > r / 3, $"yellowish {r},{g},{b} at frame {k}, LED {i / 3}");
             }
+        }
+
+        // a colour is a scaled palette colour: each channel within rounding of the hue's ratio
+        static bool SameHue((byte R, byte G, byte B) h, (byte R, byte G, byte B) c)
+        {
+            var k = (double)Math.Max(c.R, Math.Max(c.G, c.B)) / RainbowEffect.ChristmasPeak;
+            return Math.Abs(h.R * k - c.R) <= 2 && Math.Abs(h.G * k - c.G) <= 2 && Math.Abs(h.B * k - c.B) <= 2;
         }
     }
 
@@ -57,16 +66,42 @@ public class ChristmasEffectTests
     public void TheBandsHoldTheirPaletteColours()
     {
         var p = RainbowEffect.ChristmasPalette;
-        Assert.Equal(6, p.Length);
+        Assert.Equal(4, p.Length);
         for (var k = 0; k < p.Length; k++)
         {
             Assert.Equal(p[k], RainbowEffect.ColorAt(RgbEffect.Christmas, (k + 0.3) / p.Length)); // mid-band: the colour itself
+            Assert.Equal(RainbowEffect.ChristmasPeak, Math.Max(p[k].R, Math.Max(p[k].G, p[k].B)));
         }
 
-        Assert.Contains(((byte)200, (byte)0, (byte)4), p);    // deep red
-        Assert.Contains(((byte)0, (byte)160, (byte)24), p);   // green
-        Assert.Contains(((byte)255, (byte)120, (byte)0), p);  // gold
-        Assert.Contains(((byte)255, (byte)170, (byte)80), p); // warm white
+        Assert.Equal(((byte)180, (byte)0, (byte)0), p[0]);   // red
+        Assert.Equal(((byte)0, (byte)180, (byte)10), p[1]);  // green
+        Assert.Equal(((byte)0, (byte)20, (byte)180), p[2]);  // blue
+        Assert.Equal(((byte)180, (byte)34, (byte)0), p[3]);  // orange
+    }
+
+    [Fact]
+    public void ATwinkleBrightensTheBulbInItsOwnColour()
+    {
+        // find a moment an LED sparkles fully over the red band: it shows a brighter red, not white
+        for (var led = 0; led < 200; led++)
+        {
+            for (var k = 0; k < 600; k++)
+            {
+                var phase = k / 600.0;
+                if (RainbowEffect.Sparkle(led, phase) < RainbowEffect.SparkleMix * 0.99)
+                {
+                    continue;
+                }
+
+                var c = RainbowEffect.ChristmasAt(0.1, led, phase); // 0.1: inside the red band
+                Assert.InRange(c.R, (byte)250, (byte)255); // from 180 up to (nearly) full
+                Assert.Equal(0, c.G);
+                Assert.Equal(0, c.B);
+                return;
+            }
+        }
+
+        Assert.Fail("no LED reached a full sparkle");
     }
 
     [Fact]

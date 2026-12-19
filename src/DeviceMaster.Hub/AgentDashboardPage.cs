@@ -144,7 +144,7 @@ input[type=color] { padding:3px 5px; width:52px; height:36px; cursor:pointer; }
 .swatch.sel { box-shadow:0 0 0 3px var(--bg), 0 0 0 5px var(--text); transform:scale(1.12); } /* selected: a tick + a white ring, visible on every colour */
 .preview { width:52px; height:34px; border-radius:9px; background:#8000ff; border:1px solid var(--line2); }
 .preview.rainbow { background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00) 0/200% 100%; animation:rb var(--rbs,7s) linear infinite; }
-.preview.christmas { background:linear-gradient(90deg,#c80004,#ff7800,#00a018,#c80004,#ffaa50,#00a018,#c80004) 0/200% 100%; animation:rb var(--rbs,7s) linear infinite; }
+.preview.christmas { background:linear-gradient(90deg,#d40000 0 9%,#00c80c 16% 34%,#0a28e6 41% 59%,#ff4000 66% 84%,#d40000 91%) 0/200% 100%; animation:rb var(--rbs,7s) linear infinite; }
 .preview.gta6 { background:linear-gradient(90deg,#ff2800,#ff0046,#ff0078,#ff00be,#7800ff,#2800ff,#0019ff,#2800ff,#7800ff,#ff00be,#ff0078,#ff0046,#ff2800) 0/200% 100%; animation:rb var(--rbs,7s) linear infinite; }
 @keyframes rb { to { background-position:200% 0; } }
 @media (prefers-reduced-motion: reduce){ .preview.rainbow, .preview.gta6, .preview.christmas { animation:none; } }
