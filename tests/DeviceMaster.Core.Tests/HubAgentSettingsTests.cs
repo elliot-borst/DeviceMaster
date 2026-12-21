@@ -175,7 +175,7 @@ public sealed class HubAgentSettingsTests : IDisposable
     public void ScriptNonceIsOnThePagesScriptAndInItsPolicy()
     {
         var html = HubWebServer.WithScriptNonce(AgentDashboardPage.Html, "abc123");
-        var csp = HubWebServer.MachinePageCsp("abc123");
+        var csp = HubWebServer.PageCsp("abc123");
 
         Assert.DoesNotContain("<script>", html);
         Assert.Contains("<script nonce=\"abc123\">", html);
@@ -277,6 +277,27 @@ public sealed class HubAgentSettingsTests : IDisposable
         var nonce = Regex.Match(csp, "'nonce-([^']+)'").Groups[1].Value;
         Assert.NotEmpty(nonce);
         Assert.Contains($"<script nonce=\"{nonce}\">", await page.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/display")]
+    [InlineData("/screens")]
+    public async Task EveryHubPageRunsOnlyItsOwnScript(string path)
+    {
+        // #243: the Servers dashboard, the wall display and Screens get the same nonce-only policy as the machine page
+        var port = StartHubWithEvilAgent();
+        using var client = new HttpClient();
+
+        using var page = await client.GetAsync($"http://127.0.0.1:{port}{path}");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        var csp = Assert.Single(page.Headers.GetValues("Content-Security-Policy"));
+        var nonce = Regex.Match(csp, "'nonce-([^']+)'").Groups[1].Value;
+        Assert.NotEmpty(nonce);
+        Assert.Contains("frame-ancestors 'none'", csp);
+        var html = await page.Content.ReadAsStringAsync();
+        Assert.Contains($"<script nonce=\"{nonce}\">", html);
+        Assert.DoesNotContain("<script>", html);
     }
 
     private static int FreePort()
