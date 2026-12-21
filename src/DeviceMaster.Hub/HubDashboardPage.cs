@@ -221,12 +221,12 @@ h2 { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:upper
 <section id="dash">
   <header class="top">
     <span class="title">DeviceMaster</span>
-    <button class="status" id="fleetStatus" onclick="go('status')" title="Fleet status: self-heal, OS updates, wall displays, recent changes" aria-label="Fleet status"><span class="dot" id="fleetDot"></span><span id="fleetText"></span></button>
+    <button class="status" id="fleetStatus" title="Fleet status: self-heal, OS updates, wall displays, recent changes" aria-label="Fleet status"><span class="dot" id="fleetDot"></span><span id="fleetText"></span></button>
     <div class="lights" id="lights"></div>
     <nav class="nav">
-      <button class="navb" onclick="go('cooling')">Cooling</button>
-      <button class="navb" onclick="go('lighting')">Lighting</button>
-      <button class="navb" onclick="location.href = '/screens' + kioskQ">Screens</button>
+      <button class="navb" id="navCooling">Cooling</button>
+      <button class="navb" id="navLighting">Lighting</button>
+      <button class="navb" id="navScreens">Screens</button>
     </nav>
     <span class="when"><span class="date" id="date"></span><span class="clock" id="clock"></span></span>
   </header>
@@ -234,14 +234,36 @@ h2 { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:upper
 </section>
 <section id="page"></section>
 <div class="stale" id="stale">hub not answering</div>
-<div class="modal" id="modal" onclick="if (event.target === this) closeModal()"><div class="box"><h3 id="mTitle"></h3><p id="mText"></p><div class="btns" id="mBtns"></div></div></div>
+<div class="modal" id="modal"><div class="box"><h3 id="mTitle"></h3><p id="mText"></p><div class="btns" id="mBtns"></div></div></div>
 <div class="toast" id="toast"></div>
 <script>
 const $ = id => document.getElementById(id);
-// #153: everything from machine data is escaped; an inline handler's JS is escaped as a whole, so a name can't break out of it
+// #153: everything from machine data is escaped
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
-const on = js => `onclick="${esc(js)}"`;
-const J = v => JSON.stringify(v);
+/* #243: no inline handlers; the page's Content-Security-Policy runs only this script. Markup names its action with
+   data-on-<event>="<key>", the key maps to a function here, and one listener per event type runs it the way an inline
+   handler ran: `this` is the element, and stopPropagation() stops the walk to outer elements (and keeps the click
+   from the document's own listeners below). Values are copied when the markup is built, as the JSON in the old
+   handlers was, so a later click never sees a value that changed since. */
+const ACTS = new Map(); let actSeq = 0;
+const EVENTS = ["click", "change", "input", "keydown", "pointerdown", "pointerup", "pointercancel", "focusin", "focusout"];
+const onEv = (ev, fn) => { const k = (++actSeq).toString(36); ACTS.set(k, fn); return `data-on-${ev}="${k}"`; };
+const on = fn => onEv("click", fn);
+const copy = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+EVENTS.forEach(ev => document.documentElement.addEventListener(ev, e => {
+  const sel = `[data-on-${ev}]`;
+  for (let el = e.target.closest ? e.target.closest(sel) : null; el; el = el.parentElement ? el.parentElement.closest(sel) : null) {
+    const fn = ACTS.get(el.getAttribute(`data-on-${ev}`));
+    if (fn) fn.call(el, e);
+    if (e.cancelBubble) break;
+  }
+}));
+// re-rendered markup leaves its actions behind: keep only those still on the page
+setInterval(() => {
+  const live = new Set();
+  EVENTS.forEach(ev => document.querySelectorAll(`[data-on-${ev}]`).forEach(el => live.add(el.getAttribute(`data-on-${ev}`))));
+  for (const k of ACTS.keys()) if (!live.has(k)) ACTS.delete(k);
+}, 30000);
 const deg = v => v == null ? "—" : Math.round(v) + "°";
 const pctLoad = v => v == null ? "load —" : Math.round(v) + "% load";
 const ago = s => s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s/60)} min ago` : `${Math.round(s/3600)} h ago`;
@@ -273,6 +295,12 @@ if (kiosk) setInterval(() => { if (view.kind !== "dash" && Date.now() - lastTouc
 
 /* ---------------- shared: modal, toast, writes ---------------- */
 function closeModal(){ $("modal").style.display = "none"; }
+// the page's fixed buttons (#243: wired here, not inline)
+$("modal").addEventListener("click", function(e){ if (e.target === this) closeModal(); });
+$("fleetStatus").addEventListener("click", () => go("status"));
+$("navCooling").addEventListener("click", () => go("cooling"));
+$("navLighting").addEventListener("click", () => go("lighting"));
+$("navScreens").addEventListener("click", () => location.href = "/screens" + kioskQ);
 function modal(title, text, buttons){ // buttons: [label, class, fn]; built as DOM so no machine text is ever parsed as HTML
   $("mTitle").textContent = title; $("mText").textContent = text;
   const box = $("mBtns"); box.textContent = "";
@@ -371,10 +399,10 @@ function fxPick(sel, apply, now){
 document.addEventListener("keyup", e => { if (e.key === "Escape") { fxEnd(); if (swOpen) { swOpen = false; lightsBar(); } } });
 document.addEventListener("pointerdown", e => { if (fxSel && e.target !== fxSel) fxEnd(); }, true);
 function effectSelect(cls, value, apply, extra){ // extra: more [name, label] options after the effects (the top bar's Blackout)
-  const all = EFFECTS.concat(extra || []), known = all.some(([n]) => n === value), fn = `v => { ${apply} }`;
+  const all = EFFECTS.concat(extra || []), known = all.some(([n]) => n === value); // apply: v => …, the chosen effect's name
   return `<select class="${cls}${known && value !== "Static" ? " on" : ""}" aria-label="Effect" title="Effect"
-      onpointerdown="fxStart(this, true)" onfocus="fxStart(this, false)" onblur="fxEnd()" onchange="${esc(`fxPick(this, ${fn})`)}"
-      onkeydown="${esc(`if (event.key === "Enter") fxPick(this, ${fn}, true); else fxPointer = false;`)}">${known ? "" : `<option value="" selected disabled hidden>Effect</option>`}${
+      ${onEv("pointerdown", function(){ fxStart(this, true); })} ${onEv("focusin", function(){ fxStart(this, false); })} ${onEv("focusout", () => fxEnd())}
+      ${onEv("change", function(){ fxPick(this, apply); })} ${onEv("keydown", function(e){ if (e.key === "Enter") fxPick(this, apply, true); else fxPointer = false; })}>${known ? "" : `<option value="" selected disabled hidden>Effect</option>`}${
     all.map(([n, label]) => `<option value="${esc(n)}"${n === value ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
 }
 const hex2 = n => (n ?? 0).toString(16).padStart(2, "0");
@@ -418,15 +446,15 @@ function lightsBar(){
   const colour = live && L.RgbEffect === "Static", cur = colour ? hexOf(L) : "";
   const blackout = blackoutOn(), bri = L.RgbBrightness ?? 100;
   const sw = SWATCHES.map(([h, n, ink]) => `<button class="sw${h === cur ? " on" : ""}" title="${esc(n)}" aria-label="${esc(n)}" style="background:#${esc(h)};color:#${esc(ink)}"
-      ${on(`pickColour(${J(h)})`)}>${h === cur ? "✓" : ""}</button>`).join("");
+      ${on(() => pickColour(h))}>${h === cur ? "✓" : ""}</button>`).join("");
   // the swatches show only while the lights are on Colour, and only when asked for: tap the colour chip
   const chip = colour || swOpen ? `<span class="swwrap"><button class="chip colourbtn" title="Colour" aria-label="Colour" aria-expanded="${swOpen}"
-      onclick="event.stopPropagation(); swOpen = !swOpen; lightsBar()"><i style="background:#${esc(hexOf(L))}"></i></button>${swOpen ? `<div class="swpop">${sw}</div>` : ""}</span>` : "";
-  $("lights").innerHTML = effectSelect("chip effsel", blackout ? BLACKOUT : live ? L.RgbEffect : "", `pickTopEffect(v)`, [[BLACKOUT, "Blackout"]])
+      ${on(e => { e.stopPropagation(); swOpen = !swOpen; lightsBar(); })}><i style="background:#${esc(hexOf(L))}"></i></button>${swOpen ? `<div class="swpop">${sw}</div>` : ""}</span>` : "";
+  $("lights").innerHTML = effectSelect("chip effsel", blackout ? BLACKOUT : live ? L.RgbEffect : "", v => pickTopEffect(v), [[BLACKOUT, "Blackout"]])
     + chip + `<span class="bri" title="Brightness">☀<input type="range" min="0" max="100" step="5" value="${+bri}"
-      onpointerdown="briBusy = true" onpointerup="briBusy = false" onpointercancel="briBusy = false" onblur="briBusy = false"
-      oninput="this.nextElementSibling.textContent = this.value + '%'"
-      onchange="briBusy = false; setLights({RgbBrightness:+this.value})"><b>${+bri}%</b></span>`;
+      ${onEv("pointerdown", () => briBusy = true)} ${onEv("pointerup", () => briBusy = false)} ${onEv("pointercancel", () => briBusy = false)} ${onEv("focusout", () => briBusy = false)}
+      ${onEv("input", function(){ this.nextElementSibling.textContent = this.value + "%"; })}
+      ${onEv("change", function(){ briBusy = false; setLights({RgbBrightness:+this.value}); })}><b>${+bri}%</b></span>`;
 }
 // a tap anywhere outside the top bar's lighting closes the swatches
 document.addEventListener("click", e => { const t = e.target; if (swOpen && t.isConnected && !(t.closest && t.closest("#lights"))) { swOpen = false; lightsBar(); } });
@@ -446,9 +474,9 @@ function meta(m){
   return two("up " + up(m.UptimeSeconds), m.Platform ? esc(m.Platform) : "");
 }
 function powerBtn(m){
-  if (busy[m.Name]) return `<span class="pwr busy" onclick="event.stopPropagation()">${esc(busy[m.Name])}</span>`;
-  if (m.Online) return `<button class="pwr" title="Power: restart or shut down" aria-label="Power" ${on(`event.stopPropagation(); powerMenu(${J(m.Name)})`)}>⏻</button>`;
-  if (m.CanWake) return `<button class="pwr go" title="Power on (Wake-on-LAN)" aria-label="Power on" ${on(`event.stopPropagation(); askPower(${J(m.Name)}, "on")`)}>⏻</button>`;
+  if (busy[m.Name]) return `<span class="pwr busy" ${on(e => e.stopPropagation())}>${esc(busy[m.Name])}</span>`;
+  if (m.Online) return `<button class="pwr" title="Power: restart or shut down" aria-label="Power" ${on(e => { e.stopPropagation(); powerMenu(m.Name); })}>⏻</button>`;
+  if (m.CanWake) return `<button class="pwr go" title="Power on (Wake-on-LAN)" aria-label="Power on" ${on(e => { e.stopPropagation(); askPower(m.Name, "on"); })}>⏻</button>`;
   return `<span class="pwr dim" title="Can't be woken from here">⏻</span>`;
 }
 /* the update buttons beside the power button (#227): one tick while DeviceMaster is the fleet's newest and the
@@ -462,17 +490,17 @@ function updBtns(m, newest){
     if (v == null && !osKnown) return "";
     const what = "Up to date: " + [v != null ? `DeviceMaster v${v}` : "", osKnown ? "OS" : ""].filter(Boolean).join(", ");
     const more = what + (osKnown ? " (" + m.OsSummary + ")" : ""); // escaped where it's used
-    return `<button class="chip ok" title="${esc(more)}" aria-label="${esc(what)}" ${on(`event.stopPropagation(); toast(${J(m.Name + " · " + more)})`)}>✓</button>`;
+    return `<button class="chip ok" title="${esc(more)}" aria-label="${esc(what)}" ${on(e => { e.stopPropagation(); toast(m.Name + " · " + more); })}>✓</button>`;
   }
   let html = "";
   if (dmBusy) html += `<span class="chip dim">Updating…</span>`;
   else if (dmBehind) html += `<button class="chip warn" title="DeviceMaster v${v}; v${newest} runs elsewhere in the fleet. Tap to update." aria-label="Update DeviceMaster to v${newest}"
-    ${on(`event.stopPropagation(); updateNow(${J(m.Name)})`)}>⇪ v${newest}</button>`;
+    ${on(e => { e.stopPropagation(); updateNow(m.Name); })}>⇪ v${newest}</button>`;
   if (osBusy) html += `<span class="chip dim">Starting…</span>`;
   else if (osUpd) {
     const label = `⇪ OS<span class="t"> · ${esc(first)}</span>`;
     html += m.OsCanInstall
-      ? `<button class="chip warn" title="OS: ${esc(m.OsSummary)}. Tap to install." aria-label="Install OS updates" ${on(`event.stopPropagation(); osUpdate(${J(m.Name)})`)}>${label}</button>`
+      ? `<button class="chip warn" title="OS: ${esc(m.OsSummary)}. Tap to install." aria-label="Install OS updates" ${on(e => { e.stopPropagation(); osUpdate(m.Name); })}>${label}</button>`
       : `<span class="chip warn" title="OS: ${esc(m.OsSummary)}">${label}</span>`;
   }
   return html;
@@ -522,8 +550,8 @@ function tile(m, newest){
   const s = stateOf(m);
   const badge = m.Online && m.Failsafe ? `<span class="badge bad">Failsafe</span>`
     : m.Online && m.WarningCount ? `<span class="badge warn" title="${m.WarningCount} warning${m.WarningCount > 1 ? "s" : ""}">⚠ ${m.WarningCount}</span>` : "";
-  return `<div class="tile ${s}" role="button" tabindex="0" title="${esc(m.Name)}: open" ${on(`go("m", ${J(m.Name)})`)}
-    onkeydown="${esc(`if (event.target === this && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); go("m", ${J(m.Name)}); }`)}"><div class="in">
+  return `<div class="tile ${s}" role="button" tabindex="0" title="${esc(m.Name)}: open" ${on(() => go("m", m.Name))}
+    ${onEv("keydown", function(e){ if (e.target === this && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go("m", m.Name); } })}><div class="in">
     <div class="hd"><span class="dot ${s}"></span><span class="nm">${esc(m.Name)}</span>${meta(m)}${badge}<span class="tl">${updBtns(m, newest)}${powerBtn(m)}</span></div>
     ${numbers(m)}
     ${storage(m)}
@@ -585,35 +613,35 @@ function sendLight(scope, L){
                        : put(`/api/fleet/machines/${encodeURIComponent(scope)}/lighting`, { ...L, RgbEnabled:true });
 }
 function lightControls(scope, L){
-  const id = uid(scope), md = mode(L), cur = hexOf(L);
-  const set = patch => on(`sendLight(${J(scope)}, Object.assign(${J(L)}, ${patch}))`);
+  const id = uid(scope), md = mode(L), cur = hexOf(L), Ls = copy(L);
+  const set = patch => on(() => sendLight(scope, Object.assign(copy(Ls), patch)));
   return `<div class="ctl"><label>Effect</label><div class="seg">
       ${effectSelect("effsel", md === "off" || md === "blackout" ? "" : (L.RgbEffect || "Static"),
-        `sendLight(${J(scope)}, Object.assign(${J(L)}, {RgbEffect:v,RgbOff:false,Blackout:false}))`)}
-      <button class="${md==="off"?"on":""}" ${set(`{RgbOff:true,Blackout:false}`)}>Lights out</button>
-      <button class="${md==="blackout"?"on":""}" ${set(`{Blackout:true}`)}>Blackout</button></div></div>
+        v => sendLight(scope, Object.assign(copy(Ls), {RgbEffect:v,RgbOff:false,Blackout:false})))}
+      <button class="${md==="off"?"on":""}" ${set({RgbOff:true,Blackout:false})}>Lights out</button>
+      <button class="${md==="blackout"?"on":""}" ${set({Blackout:true})}>Blackout</button></div></div>
     ${md === "colour" ? `<div class="ctl"><label>Colour</label>${SWATCHES.map(([h,n,ink]) => `<button class="sw${h===cur?" on":""}" title="${esc(n)}" style="background:#${esc(h)};color:#${esc(ink)}"
-        ${set(`{RgbR:${parseInt(h.slice(0,2),16)},RgbG:${parseInt(h.slice(2,4),16)},RgbB:${parseInt(h.slice(4,6),16)},RgbEffect:"Static",RgbOff:false,Blackout:false}`)}>${h===cur?"✓":""}</button>`).join("")}
+        ${set({RgbR:parseInt(h.slice(0,2),16),RgbG:parseInt(h.slice(2,4),16),RgbB:parseInt(h.slice(4,6),16),RgbEffect:"Static",RgbOff:false,Blackout:false})}>${h===cur?"✓":""}</button>`).join("")}
         </div>` : ""}
     ${md === "effect" ? `<div class="ctl"><label>Speed</label><input type="range" min="1" max="5" step="1" value="${+(L.RgbSpeed ?? 3)}"
-        oninput="${esc(`document.getElementById(${J(id + "-spd")}).textContent = ${J(SPEEDS)}[this.value]`)}" onchange="${esc(`sendLight(${J(scope)}, Object.assign(${J(L)}, {RgbSpeed:+this.value}))`)}"><span class="val" id="${id}-spd">${SPEEDS[L.RgbSpeed ?? 3] || ""}</span></div>` : ""}
+        ${onEv("input", function(){ document.getElementById(id + "-spd").textContent = SPEEDS[this.value]; })} ${onEv("change", function(){ sendLight(scope, Object.assign(copy(Ls), {RgbSpeed:+this.value})); })}><span class="val" id="${id}-spd">${SPEEDS[L.RgbSpeed ?? 3] || ""}</span></div>` : ""}
     ${md === "colour" || md === "effect" ? `<div class="ctl"><label>Brightness</label><input type="range" min="0" max="100" value="${+(L.RgbBrightness ?? 100)}"
-        oninput="${esc(`document.getElementById(${J(id + "-bri")}).textContent = this.value + "%"`)}" onchange="${esc(`sendLight(${J(scope)}, Object.assign(${J(L)}, {RgbBrightness:+this.value}))`)}"><span class="val" id="${id}-bri">${+(L.RgbBrightness ?? 100)}%</span></div>` : ""}`;
+        ${onEv("input", function(){ document.getElementById(id + "-bri").textContent = this.value + "%"; })} ${onEv("change", function(){ sendLight(scope, Object.assign(copy(Ls), {RgbBrightness:+this.value})); })}><span class="val" id="${id}-bri">${+(L.RgbBrightness ?? 100)}%</span></div>` : ""}`;
 }
 function fleetLightingCard(){
-  const on_ = fleetManaged(), L = fleetLight() || {};
+  const on_ = fleetManaged(), L = fleetLight() || {}, Ls = copy(L);
   return `<div class="card light"><div class="row"><span class="cname">All servers</span>
-      <span class="cmeta"><div class="seg"><button class="${on_?"on":""}" ${on(`sendLight(null, ${J(L)})`)}>Fleet</button>
-      <button class="${on_?"":"on"}" ${on(`put("/api/fleet/settings/lighting", Object.assign(${J(L)}, {managed:false}))`)}>Each server</button></div></span></div>
+      <span class="cmeta"><div class="seg"><button class="${on_?"on":""}" ${on(() => sendLight(null, copy(Ls)))}>Fleet</button>
+      <button class="${on_?"":"on"}" ${on(() => put("/api/fleet/settings/lighting", Object.assign(copy(Ls), {managed:false})))}>Each server</button></div></span></div>
     ${on_ ? lightControls(null, L) : `<div class="note">Each server keeps its own lighting. Pick Fleet to set every server at once.</div>`}</div>`;
 }
 function machineLightingCard(m, heading){
   if (!m.Capabilities || !m.Capabilities.Lighting) return "";
   if (!fleetManaged()) return `<div class="card light"><span class="cname">${heading}</span><div class="note">The fleet doesn't manage lighting; this server keeps its own (set it on the server, or switch the fleet lighting to Fleet).</div></div>`;
-  const own = ownLight(m.Name), S = J(m.Name);
+  const own = ownLight(m.Name), name = m.Name, mine = copy(lightFor(m.Name));
   return `<div class="card light"><div class="row"><span class="cname">${heading}</span>
-      <span class="cmeta"><div class="seg"><button class="${own?"":"on"}" ${on(`put("/api/fleet/machines/" + encodeURIComponent(${S}) + "/lighting", {follow:true})`)}>Follow fleet</button>
-      <button class="${own?"on":""}" ${on(`sendLight(${S}, ${J(lightFor(m.Name))})`)}>Own</button></div></span></div>
+      <span class="cmeta"><div class="seg"><button class="${own?"":"on"}" ${on(() => put("/api/fleet/machines/" + encodeURIComponent(name) + "/lighting", {follow:true}))}>Follow fleet</button>
+      <button class="${own?"on":""}" ${on(() => sendLight(name, copy(mine)))}>Own</button></div></span></div>
     ${own ? lightControls(m.Name, lightFor(m.Name)) : `<div class="note">Uses the fleet lighting.</div>`}
     ${m.PushError ? `<div class="note" style="color:var(--warn)">Last push failed: ${esc(m.PushError)}</div>` : ""}</div>`;
 }
@@ -632,7 +660,8 @@ function sendSection(s, scope, v){
 function coolingControls(scope, v){
   // the fans always follow the curve (#116): both points at one duty = a constant speed
   const id = uid(scope), pts = (v.CurvePoints || []).length >= 2 ? v.CurvePoints : [{TemperatureC:20,DutyPercent:0},{TemperatureC:80,DutyPercent:100}];
-  const apply = `const g = k => +document.getElementById(${J(id)} + "-" + k).value; sendSection("cooling", ${J(scope)}, Object.assign(${J(v)}, {Mode:"Curve"}, {CurvePoints:[{TemperatureC:g("t0"),DutyPercent:g("d0")},{TemperatureC:g("t1"),DutyPercent:g("d1")}]}))`;
+  const vs = copy(v), apply = () => { const g = k => +document.getElementById(id + "-" + k).value;
+    sendSection("cooling", scope, Object.assign(copy(vs), {Mode:"Curve"}, {CurvePoints:[{TemperatureC:g("t0"),DutyPercent:g("d0")},{TemperatureC:g("t1"),DutyPercent:g("d1")}]})); };
   return `<div class="ctl"><label>Curve</label>
         <input id="${id}-t0" type="number" min="20" max="99" value="${+pts[0].TemperatureC}" style="width:62px"> °C →
         <input id="${id}-d0" type="number" min="0" max="100" value="${+pts[0].DutyPercent}" style="width:58px"> %, rising to
@@ -645,18 +674,18 @@ const CONTROLS = { cooling: coolingControls };
 const DEFAULTS = { cooling: { Mode:"Curve", Source:"Hottest", CurvePoints:[{TemperatureC:20,DutyPercent:0},{TemperatureC:80,DutyPercent:100}] } };
 function fleetSectionCard(s){
   const label = SECTION_NAME[s].toLowerCase(), managed = managedSection(s);
-  const v = managed ? valuesFor(null, s) : Object.assign({}, valuesFor(null, s), s === "cooling" ? DEFAULTS.cooling : {});
+  const v = managed ? valuesFor(null, s) : Object.assign({}, valuesFor(null, s), s === "cooling" ? DEFAULTS.cooling : {}), vs = copy(v);
   return `<div class="card light"><div class="row"><span class="cname">All servers</span>
-      <span class="cmeta"><div class="seg"><button class="${managed?"on":""}" ${on(`sendSection(${J(s)}, null, ${J(v)})`)}>Fleet</button>
-      <button class="${managed?"":"on"}" ${on(`put("/api/fleet/settings/${s}", Object.assign(${J(v)}, {managed:false}))`)}>Each server</button></div></span></div>
+      <span class="cmeta"><div class="seg"><button class="${managed?"on":""}" ${on(() => sendSection(s, null, copy(vs)))}>Fleet</button>
+      <button class="${managed?"":"on"}" ${on(() => put(`/api/fleet/settings/${s}`, Object.assign(copy(vs), {managed:false})))}>Each server</button></div></span></div>
     ${managed ? CONTROLS[s](null, v) : `<div class="note">Each server keeps its own ${label}. Pick Fleet to set every server at once${s === "cooling" ? " (starts as the CPU/GPU curve 0 % at 20 °C → 100 % at 80 °C)" : ""}.</div>`}</div>`;
 }
 function machineSectionCard(s, m, heading){
   if (!managedSection(s)) return "";
-  const own = ownSection(m.Name, s), S = J(m.Name);
+  const own = ownSection(m.Name, s), name = m.Name, mine = copy(valuesFor(m.Name, s));
   return `<div class="card light"><div class="row"><span class="cname">${heading}</span>
-      <span class="cmeta"><div class="seg"><button class="${own?"":"on"}" ${on(`put("/api/fleet/machines/" + encodeURIComponent(${S}) + "/${s}", {follow:true})`)}>Follow fleet</button>
-      <button class="${own?"on":""}" ${on(`sendSection(${J(s)}, ${S}, ${J(valuesFor(m.Name, s))})`)}>Own</button></div></span></div>
+      <span class="cmeta"><div class="seg"><button class="${own?"":"on"}" ${on(() => put("/api/fleet/machines/" + encodeURIComponent(name) + "/" + s, {follow:true}))}>Follow fleet</button>
+      <button class="${own?"on":""}" ${on(() => sendSection(s, name, copy(mine)))}>Own</button></div></span></div>
     ${own ? CONTROLS[s](m.Name, valuesFor(m.Name, s)) : `<div class="note">Uses the fleet ${SECTION_NAME[s].toLowerCase()}.</div>`}</div>`;
 }
 function auditCard(n){
@@ -664,7 +693,7 @@ function auditCard(n){
   return audit.length ? `<h2>Recent changes</h2><div class="card"><div class="audit" style="margin:0">${audit.join("<br>")}</div></div>` : "";
 }
 function head(title, sub){
-  return `<div class="phead"><button class="back" onclick="go('dash')">← All servers</button><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div></div>`;
+  return `<div class="phead"><button class="back" ${on(() => go("dash"))}>← All servers</button><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div></div>`;
 }
 function readOnly(){ if (!settings) return `<div class="card"><div class="note" style="margin:0">${loaded ? "The fleet settings aren't answering right now." : "Loading…"}</div></div>`;
   return !settings.writable ? `<div class="card"><div class="note" style="margin:0">This hub is read-only (no fleet state file), so fleet settings can't be changed here.</div></div>` : ""; }
@@ -688,20 +717,20 @@ function changePage(name, current){
 function displaysSection(){
   if (!displays.length) return "";
   return `<h2>Wall displays · ${displays.filter(d => d.Online).length} of ${displays.length} online${fleetBlackout == null ? "" : ` · fleet Blackout ${fleetBlackout ? "on" : "off"}`}</h2><div class="cards">` + displays.map(d => {
-    const s = d.Status || {}, N = J(d.Name), id = uid(d.Name);
+    const s = d.Status || {}, name = d.Name, id = uid(d.Name), url = s.Url || "";
     const where = !d.Online ? `offline${d.Error ? " · " + d.Error : ""}` : [s.Blackout ? "blackout" : s.ScreenOn ? "on" : "screen off",
       s.BatteryPercent != null ? `battery ${s.BatteryPercent}%${s.Charging ? " ⚡" : ""}` : null, s.Version ? `v${s.Version}` : null].filter(Boolean).join(" · ");
     return `<div class="card light">
       <div class="row"><span class="dot ${d.Online ? (d.SyncError ? "warn" : "ok") : "bad"}"></span><span class="cname">${esc(d.Name)}</span><span class="cmeta">${esc(where)}</span></div>
       ${d.Online ? `<div class="sub" style="margin:8px 0 0;word-break:break-all">${esc(s.Url)}</div>
       <div class="ctl"><label>Screen</label><div class="seg">
-        <button class="${s.ScreenOn ? "on" : ""}" ${on(`putDisplay(${N}, {screenOn:true})`)}>On</button>
-        <button class="${s.ScreenOn ? "" : "on"}" ${on(`putDisplay(${N}, {screenOn:false})`)}>Off</button>
-        <button ${on(`changePage(${N}, ${J(s.Url || "")})`)}>Change page</button></div></div>
+        <button class="${s.ScreenOn ? "on" : ""}" ${on(() => putDisplay(name, {screenOn:true}))}>On</button>
+        <button class="${s.ScreenOn ? "" : "on"}" ${on(() => putDisplay(name, {screenOn:false}))}>Off</button>
+        <button ${on(() => changePage(name, url))}>Change page</button></div></div>
       <div class="ctl"><label>Brightness</label><input type="range" min="0" max="100" value="${+(s.Brightness ?? 100)}"
-        oninput="${esc(`document.getElementById(${J(id + "-b")}).textContent = this.value + "%"`)}" onchange="${esc(`putDisplay(${N}, {brightness:+this.value})`)}"><span class="val" id="${id}-b">${+(s.Brightness ?? 100)}%</span></div>
+        ${onEv("input", function(){ document.getElementById(id + "-b").textContent = this.value + "%"; })} ${onEv("change", function(){ putDisplay(name, {brightness:+this.value}); })}><span class="val" id="${id}-b">${+(s.Brightness ?? 100)}%</span></div>
       <div class="ctl"><label>Orientation</label><div class="seg">${["portrait","landscape","auto"].map(o =>
-        `<button class="${s.Orientation === o ? "on" : ""}" ${on(`putDisplay(${N}, {orientation:${J(o)}})`)}>${o[0].toUpperCase() + o.slice(1)}</button>`).join("")}</div></div>
+        `<button class="${s.Orientation === o ? "on" : ""}" ${on(() => putDisplay(name, {orientation:o}))}>${o[0].toUpperCase() + o.slice(1)}</button>`).join("")}</div></div>
       ${d.FollowBlackout ? "" : `<div class="note">Doesn't follow the fleet's Blackout.</div>`}
       ${d.SyncError ? `<div class="note">${esc(d.SyncError)}</div>` : ""}` : ""}</div>`;
   }).join("") + "</div>";
@@ -709,7 +738,7 @@ function displaysSection(){
 /* fleet status: self-heal (#177), OS updates (#129), the failover group (#68) and the audit log */
 function osLine(m){
   if (!m.OsSummary) return `<div class="osup">OS: no report</div>`;
-  const btn = m.OsCanInstall ? ` <div class="seg" style="display:inline-flex;margin-left:8px"><button ${on(`osUpdate(${J(m.Name)})`)}>Install OS updates</button></div>` : "";
+  const btn = m.OsCanInstall ? ` <div class="seg" style="display:inline-flex;margin-left:8px"><button ${on(() => osUpdate(m.Name))}>Install OS updates</button></div>` : "";
   return `<div class="osup${m.OsBehind ? " behind" : ""}">${m.OsBehind ? "⚠" : "✓"} OS: ${esc(m.OsSummary)}${btn}</div>`;
 }
 function statusPage(){
@@ -735,13 +764,13 @@ function seen(m){ return m.Online ? "online" : m.Health ? "frozen" : (m.SecondsS
 function machinePage(name){
   const m = machines.find(x => x.Name === name);
   if (!m) return head(esc(name), loaded ? "not in the fleet" : "loading…");
-  const d = detail && detail.summary && detail.summary.Name === m.Name ? detail.status : null, N = J(m.Name);
+  const d = detail && detail.summary && detail.summary.Name === m.Name ? detail.status : null, mn = m.Name;
   const meta = [m.MachineName, m.Platform, dmVersion(m) && "DeviceMaster " + dmVersion(m)].filter(Boolean).join(" · ");
   const acts = m.Online
     ? `<a class="openfull" href="/m/${esc(encodeURIComponent(m.Name))}/${kioskQ}">Fans and devices →</a>
-       <button ${on(`updateNow(${N})`)}>⇪ Update DeviceMaster</button>${m.OsCanInstall ? `<button ${on(`osUpdate(${N})`)}>Install OS updates</button>` : ""}
-       <button ${on(`askPower(${N}, "reboot")`)}>↻ Restart</button><button class="danger" ${on(`askPower(${N}, "off")`)}>⏻ Shut down</button>`
-    : (m.CanWake ? `<button class="go" ${on(`askPower(${N}, "on")`)}>⏻ Power on</button>` : "");
+       <button ${on(() => updateNow(mn))}>⇪ Update DeviceMaster</button>${m.OsCanInstall ? `<button ${on(() => osUpdate(mn))}>Install OS updates</button>` : ""}
+       <button ${on(() => askPower(mn, "reboot"))}>↻ Restart</button><button class="danger" ${on(() => askPower(mn, "off"))}>⏻ Shut down</button>`
+    : (m.CanWake ? `<button class="go" ${on(() => askPower(mn, "on"))}>⏻ Power on</button>` : "");
   const screen = !m.Capabilities || m.Capabilities.Turzx ? `<a href="${esc(screensLink(m.Name))}">Turzx screen →</a>` : "";
   const heal = m.Health ? `<div class="banner bad">Self-heal: ${esc(m.Health)}</div>` : "";
   const banners = heal + (!m.Online ? `<div class="banner off">Not answering${m.Error ? ` — ${esc(m.Error)}` : ""}. It keeps running on its own settings.</div>`

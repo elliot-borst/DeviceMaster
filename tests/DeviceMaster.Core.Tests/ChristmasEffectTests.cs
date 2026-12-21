@@ -363,7 +363,7 @@ public class ChristmasEffectTests
     {
         // #207: the top bar's effect goes through setLights, which asks before taking over each server's lighting
         var page = HubDashboardPage.Html;
-        Assert.Contains("effectSelect(\"chip effsel\", blackout ? BLACKOUT : live ? L.RgbEffect : \"\", `pickTopEffect(v)`, [[BLACKOUT, \"Blackout\"]])", page);
+        Assert.Contains("effectSelect(\"chip effsel\", blackout ? BLACKOUT : live ? L.RgbEffect : \"\", v => pickTopEffect(v), [[BLACKOUT, \"Blackout\"]])", page);
         Assert.Contains("  setLights({RgbEffect:v,RgbOff:false,Blackout:false});", page);
         Assert.Contains("if (fleetManaged()) return sendFleetLights(patch);", page);
         Assert.Contains("This sets every server's lighting to the fleet's", page);

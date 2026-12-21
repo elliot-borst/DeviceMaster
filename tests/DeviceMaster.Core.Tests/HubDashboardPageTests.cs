@@ -15,7 +15,7 @@ public class HubDashboardPageTests
     {
         // #138, #227: Blackout (lights + screens dark) is an option of the effect dropdown, not a button of its own;
         // choosing it sends Blackout on, and choosing any effect turns it off again, as the old button and effects did
-        Assert.Contains("effectSelect(\"chip effsel\", blackout ? BLACKOUT : live ? L.RgbEffect : \"\", `pickTopEffect(v)`, [[BLACKOUT, \"Blackout\"]])", Page);
+        Assert.Contains("effectSelect(\"chip effsel\", blackout ? BLACKOUT : live ? L.RgbEffect : \"\", v => pickTopEffect(v), [[BLACKOUT, \"Blackout\"]])", Page);
         Assert.Contains("if (v === BLACKOUT) { swOpen = false; return setLights({Blackout:true}); }", Page);
         Assert.Contains("setLights({RgbEffect:v,RgbOff:false,Blackout:false});", Page);
         Assert.Contains("const all = EFFECTS.concat(extra || [])", Page);
@@ -32,7 +32,7 @@ public class HubDashboardPageTests
         Assert.Contains("const chip = colour || swOpen ?", Page);
         Assert.Contains("${swOpen ? `<div class=\"swpop\">${sw}</div>` : \"\"}", Page);
         Assert.Contains("swOpen = v === \"Static\" && fleetManaged();", Page);
-        Assert.Contains("${on(`pickColour(${J(h)})`)}", Page); // a swatch sets the colour and closes the swatches
+        Assert.Contains("${on(() => pickColour(h))}", Page); // a swatch sets the colour and closes the swatches
         Assert.Contains("if (swOpen && t.isConnected && !(t.closest && t.closest(\"#lights\"))) { swOpen = false; lightsBar(); }", Page);
         Assert.Contains("if (e.key === \"Escape\") { fxEnd(); if (swOpen) { swOpen = false; lightsBar(); } }", Page);
     }
@@ -48,7 +48,7 @@ public class HubDashboardPageTests
         Assert.DoesNotContain("Fullest disk", Page);
         // the fleet status is a dot (a count only when something needs a look), still opening the status page
         Assert.Contains("$(\"fleetText\").innerHTML = count ? `<span class=\"${worst}\">⚠ ${count}</span>` : \"\";", Page);
-        Assert.Contains("id=\"fleetStatus\" onclick=\"go('status')\"", Page);
+        Assert.Contains("$(\"fleetStatus\").addEventListener(\"click\", () => go(\"status\"));", Page);
     }
 
     [Fact]
@@ -133,17 +133,17 @@ public class HubDashboardPageTests
     }
 
     [Theory]
-    [InlineData("go('cooling')")]
-    [InlineData("go('lighting')")]
-    [InlineData("location.href = '/screens'")] // the fleet Screens page (#202)
+    [InlineData("$(\"navCooling\").addEventListener(\"click\", () => go(\"cooling\"));")]
+    [InlineData("$(\"navLighting\").addEventListener(\"click\", () => go(\"lighting\"));")]
+    [InlineData("location.href = \"/screens\" + kioskQ")] // the fleet Screens page (#202)
     [InlineData("const screensLink = name => \"/screens\" + kioskQ + \"#\" + encodeURIComponent(name);")] // a drill-down links to its row there
-    [InlineData("go('status')")]
-    [InlineData("go('dash')")] // the back button on every page behind the dashboard
-    [InlineData("go(\"m\", ${J(m.Name)})")] // a tile opens that machine's drill-down
-    [InlineData("powerMenu(${J(m.Name)})")]
-    [InlineData("askPower(${J(m.Name)}, \"on\")")] // wake-on-LAN for a machine that is off
-    [InlineData("updateNow(${J(m.Name)})")]
-    [InlineData("osUpdate(${J(m.Name)})")]
+    [InlineData("go(\"status\")")]
+    [InlineData("${on(() => go(\"dash\"))}")] // the back button on every page behind the dashboard
+    [InlineData("${on(() => go(\"m\", m.Name))}")] // a tile opens that machine's drill-down
+    [InlineData("powerMenu(m.Name)")]
+    [InlineData("askPower(m.Name, \"on\")")] // wake-on-LAN for a machine that is off
+    [InlineData("updateNow(m.Name)")]
+    [InlineData("osUpdate(m.Name)")]
     [InlineData("/api/fleet/machines/${encodeURIComponent(name)}/power")]
     [InlineData("/api/fleet/machines/${encodeURIComponent(name)}/update")]
     [InlineData("/api/fleet/machines/${encodeURIComponent(name)}/os-update")]
@@ -163,11 +163,11 @@ public class HubDashboardPageTests
     [Fact]
     public void MachineDataIsAlwaysEscaped()
     {
-        // #153: the escaper covers the quote that used to break out of single-quoted handlers ...
+        // #153: the escaper covers both quotes ...
         Assert.Contains("""const esc = s => String(s ?? "").replace(/[&<>"']/g""", Page);
-        Assert.Contains("const on = js => `onclick=\"${esc(js)}\"`;", Page);
-        // ... no handler is single-quoted any more, and no machine field is ever interpolated raw
-        Assert.DoesNotContain("onclick='", Page);
+        // ... handlers are functions keyed from the markup, never code text built from machine data (#243) ...
+        Assert.Contains("const onEv = (ev, fn) => { const k = (++actSeq).toString(36); ACTS.set(k, fn); return `data-on-${ev}=\"${k}\"`; };", Page);
+        // ... and no machine field is ever interpolated raw
         Assert.DoesNotMatch(new Regex(@"\$\{(m|d|x|full|s)\.(Name|Platform|Health|Error|OsSummary|Family|PushError|SyncError|MachineName|Source|Mode|Url|Current|TimeLeft|m)\}"), Page);
         Assert.Contains("<span class=\"nm\">${esc(m.Name)}</span>", Page);
     }
@@ -176,7 +176,7 @@ public class HubDashboardPageTests
     public void TheWallDisplayStaysInKioskModeAcrossPages()
     {
         // links out of the kiosk view carry ?kiosk=1; the pages they open come back to /display, by hand or after 2 idle minutes
-        Assert.Contains("location.href = '/screens' + kioskQ", Page);
+        Assert.Contains("location.href = \"/screens\" + kioskQ", Page);
         Assert.Contains("href=\"/m/${esc(encodeURIComponent(m.Name))}/${kioskQ}\"", Page);
         Assert.Contains("home = kiosk ? \"/display\" : \"/\"", HubScreensPage.Html);
         Assert.Contains("location.href = home; }, 5000)", HubScreensPage.Html);
@@ -208,7 +208,8 @@ public class HubDashboardPageTests
         using var client = new HttpClient();
         var root = await client.GetStringAsync($"http://127.0.0.1:{port}/");
         var display = await client.GetStringAsync($"http://127.0.0.1:{port}/display");
-        Assert.Equal(root, display); // the kiosk look comes from the path, in the page
+        var noNonce = (string html) => Regex.Replace(html, "<script nonce=\"[^\"]+\">", "<script>"); // a fresh nonce per response (#243)
+        Assert.Equal(noNonce(root), noNonce(display)); // the kiosk look comes from the path, in the page
         Assert.Contains("<title>DeviceMaster</title>", root);
         Assert.DoesNotContain(DeviceMaster.Core.Lighting.ColorPalette.Placeholder, root); // the palette is filled in
     }
@@ -220,5 +221,34 @@ public class HubDashboardPageTests
         var port = ((IPEndPoint)l.LocalEndpoint).Port;
         l.Stop();
         return port;
+    }
+
+    [Theory]
+    [InlineData("HubDashboardPage")]
+    [InlineData("HubScreensPage")]
+    [InlineData("AgentDashboardPage")]
+    public void NoPageHasInlineHandlers(string page)
+    {
+        // #243: the pages are served with a nonce-only script-src, which blocks inline handlers; one left behind would
+        // silently stop working
+        var html = page switch
+        {
+            "HubDashboardPage" => HubDashboardPage.Html,
+            "HubScreensPage" => HubScreensPage.Html,
+            _ => AgentDashboardPage.Html,
+        };
+        Assert.DoesNotMatch(new Regex(@"\son[a-z]+\s*=\s*[""'`$]"), html);
+        Assert.DoesNotContain("javascript:", html);
+        Assert.Single(Regex.Matches(html, "<script>"));
+    }
+
+    [Fact]
+    public void HandlersCopyTheirValuesWhenTheMarkupIsBuilt()
+    {
+        // #243: a click sends what the card showed when it was drawn (as the old JSON-in-the-handler did), and never
+        // changes the shared settings object it was drawn from
+        Assert.Contains("const set = patch => on(() => sendLight(scope, Object.assign(copy(Ls), patch)));", Page);
+        Assert.Contains("${on(() => sendSection(s, null, copy(vs)))}", Page);
+        Assert.DoesNotMatch(new Regex(@"Object\.assign\((L|v|Ls|vs),"), Page);
     }
 }

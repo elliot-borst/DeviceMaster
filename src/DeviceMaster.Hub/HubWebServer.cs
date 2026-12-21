@@ -281,7 +281,7 @@ public sealed class HubWebServer : IDisposable
         if (path is "/" or "/index.html" or "/display" or "/display/")
         {
             // one dashboard everywhere (#200): /display is the same page with the wall display's clock (kiosk look)
-            Send(ctx, 200, "text/html; charset=utf-8", DeviceMaster.Core.Lighting.ColorPalette.Inject(HubDashboardPage.Html));
+            SendPage(ctx, DeviceMaster.Core.Lighting.ColorPalette.Inject(HubDashboardPage.Html));
         }
         else if (path == "/api/fleet/machines")
         {
@@ -289,7 +289,7 @@ public sealed class HubWebServer : IDisposable
         }
         else if (path is "/screens" or "/screens/")
         {
-            Send(ctx, 200, "text/html; charset=utf-8", HubScreensPage.Html); // fleet Screens (#202)
+            SendPage(ctx, HubScreensPage.Html); // fleet Screens (#202)
         }
         else if (path == "/api/fleet/home")
         {
@@ -352,14 +352,8 @@ public sealed class HubWebServer : IDisposable
         switch ((method, rest))
         {
             case ("GET", "" or "index.html"):
-            {
-                // #241: this page shows data another machine supplies, so only its own script may run
-                var nonce = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(18));
-                ctx.Response.AddHeader("Content-Security-Policy", MachinePageCsp(nonce));
-                Send(ctx, 200, "text/html; charset=utf-8",
-                    WithScriptNonce(DeviceMaster.Core.Lighting.ColorPalette.Inject(AgentDashboardPage.Html), nonce));
+                SendPage(ctx, DeviceMaster.Core.Lighting.ColorPalette.Inject(AgentDashboardPage.Html));
                 return;
-            }
 
             case ("GET", "status.json"):
             {
@@ -948,13 +942,22 @@ public sealed class HubWebServer : IDisposable
     private sealed record PatchAnswer(bool Ok, List<string>? Applied);
 
     /// <summary>
-    /// The Content-Security-Policy of the machine page (#241): scripts only with this response's nonce (no inline
-    /// handlers, so markup injected into the page can't run), no plugins, no &lt;base&gt;, not framed, requests
-    /// only to the hub itself. Inline styles stay allowed: the page sets them and they can't run script.
+    /// The Content-Security-Policy of every hub page (#241 machine page, #243 Servers/display and Screens): scripts
+    /// only with this response's nonce (no inline handlers, so markup injected into a page can't run), no plugins,
+    /// no &lt;base&gt;, not framed, requests only to the hub itself. Inline styles stay allowed: the pages set them and
+    /// they can't run script. Images may also be data: (icons) and blob: (the Screens page's previews).
     /// </summary>
-    public static string MachinePageCsp(string nonce) =>
-        $"default-src 'self'; script-src 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+    public static string PageCsp(string nonce) =>
+        $"default-src 'self'; script-src 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
         "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+    /// <summary>Sends one of the hub's pages with a fresh script nonce and <see cref="PageCsp"/> (#241, #243).</summary>
+    private static void SendPage(HttpListenerContext ctx, string html)
+    {
+        var nonce = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(18));
+        ctx.Response.AddHeader("Content-Security-Policy", PageCsp(nonce));
+        Send(ctx, 200, "text/html; charset=utf-8", WithScriptNonce(html, nonce));
+    }
 
     /// <summary>Puts the nonce on the page's &lt;script&gt; tags (#241).</summary>
     public static string WithScriptNonce(string html, string nonce) => html.Replace("<script>", $"<script nonce=\"{nonce}\">");
