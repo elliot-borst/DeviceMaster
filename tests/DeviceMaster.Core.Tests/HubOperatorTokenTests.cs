@@ -160,6 +160,152 @@ public sealed class HubOperatorTokenTests : IDisposable
         Assert.Equal(host, HubWebServer.TrustTailscaleIdentityRefusal(["127.0.0.1"], inContainer: true, interfaces) is not null);
     }
 
+    [Fact]
+    public async Task ABrowserSignsInOnceAndWritesWithAnHttpOnlyCookie()
+    {
+        // #244: the page trades the token for a session cookie and never keeps the token itself
+        var (web, store, port) = StartHub();
+        using (web)
+        {
+            using var client = new HttpClient(new HttpClientHandler { UseCookies = false });
+            var origin = $"http://127.0.0.1:{port}";
+
+            // a wrong token gets no cookie
+            using (var bad = new HttpRequestMessage(HttpMethod.Post, origin + "/api/session") { Content = new StringContent("{}") })
+            {
+                bad.Headers.Authorization = new("Bearer", OpToken + "x");
+                using var refused = await client.SendAsync(bad);
+                Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+                Assert.False(refused.Headers.Contains("Set-Cookie"));
+            }
+
+            string cookie;
+            using (var signIn = new HttpRequestMessage(HttpMethod.Post, origin + "/api/session") { Content = new StringContent("{}") })
+            {
+                signIn.Headers.Authorization = new("Bearer", OpToken);
+                using var ok = await client.SendAsync(signIn);
+                Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+                var set = Assert.Single(ok.Headers.GetValues("Set-Cookie"));
+                Assert.Contains("HttpOnly", set);
+                Assert.Contains("SameSite=Strict", set);
+                Assert.Contains("Path=/", set);
+                Assert.DoesNotContain(OpToken, set); // a random session id, not the token
+                Assert.DoesNotContain("Secure", set); // plain http: a browser would drop a Secure cookie
+                cookie = set.Split(';')[0];
+            }
+
+            // the cookie alone, from one of the hub's own pages: allowed, audited as the operator
+            using (var write = Put(port, cookie, ("Sec-Fetch-Site", "same-origin")))
+            using (var ok = await client.SendAsync(write))
+            {
+                Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+            }
+
+            Assert.Contains(FleetSection.Lighting, store.State.Managed);
+            Assert.Contains("operator", JsonSerializer.Serialize(store.RecentAudit(5)));
+
+            // an older browser without Sec-Fetch-Site: Origin must be this hub
+            using (var write = Put(port, cookie, ("Origin", origin)))
+            using (var ok = await client.SendAsync(write))
+            {
+                Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+            }
+
+            // a made-up session id is refused
+            using (var write = Put(port, "dm-hub-session=00112233", ("Sec-Fetch-Site", "same-origin")))
+            using (var refused = await client.SendAsync(write))
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("Sec-Fetch-Site", "same-site")]   // another port or subdomain: SameSite=Strict still sends the cookie
+    [InlineData("Sec-Fetch-Site", "cross-site")]
+    [InlineData("Sec-Fetch-Site", "none")]
+    [InlineData("Origin", "http://127.0.0.1:1")]  // no Sec-Fetch-Site, Origin of another port
+    [InlineData("Origin", "null")]
+    [InlineData(null, null)]                      // neither header: origin unknown
+    public async Task TheCookieAloneNeverWritesFromAnotherOrigin(string? header, string? value)
+    {
+        // #244 (DM-NET-3): a page elsewhere on the same host can make the browser send the cookie; it must not write
+        var (web, store, port) = StartHub();
+        using (web)
+        {
+            using var client = new HttpClient(new HttpClientHandler { UseCookies = false });
+            string cookie;
+            using (var signIn = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/api/session") { Content = new StringContent("{}") })
+            {
+                signIn.Headers.Authorization = new("Bearer", OpToken);
+                using var ok = await client.SendAsync(signIn);
+                cookie = ok.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+            }
+
+            using var write = header is null ? Put(port, cookie) : Put(port, cookie, (header, value!));
+            using var refused = await client.SendAsync(write);
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            Assert.Empty(store.State.Managed);
+        }
+    }
+
+    [Fact]
+    public void SessionsExpireAndOnlyTheirOwnCookieCounts()
+    {
+        var now = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc);
+        var sessions = new BrowserSessions("dm-hub-session", () => now);
+        var id = sessions.Create();
+        Assert.True(sessions.Valid($"theme=dark; dm-hub-session={id}"));
+        Assert.False(sessions.Valid($"dm-agent-session={id}")); // another server's cookie name
+        Assert.False(sessions.Valid(null));
+        Assert.True(sessions.Valid($"dm-hub-session=planted-by-another-port; dm-hub-session={id}")); // a junk one can't hide it
+        now += BrowserSessions.Lifetime;
+        Assert.False(sessions.Valid($"dm-hub-session={id}"));
+    }
+
+    [Fact]
+    public void TheSecureFlagFollowsTheOriginalScheme()
+    {
+        var sessions = new BrowserSessions("dm-hub-session");
+        var https = new System.Collections.Specialized.NameValueCollection { ["Origin"] = "https://hub.example.ts.net" };
+        var proxied = new System.Collections.Specialized.NameValueCollection { ["X-Forwarded-Proto"] = "https" };
+        Assert.EndsWith("; Secure", sessions.SetCookie("x", https, secureConnection: false));
+        Assert.EndsWith("; Secure", sessions.SetCookie("x", proxied, secureConnection: false));
+        Assert.EndsWith("; Secure", sessions.SetCookie("x", new(), secureConnection: true));
+        Assert.DoesNotContain("Secure", sessions.SetCookie("x", new(), secureConnection: false));
+    }
+
+    [Fact]
+    public void OldSessionsMakeRoomForNewOnes()
+    {
+        var now = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc);
+        var sessions = new BrowserSessions("s", () => now);
+        var first = sessions.Create();
+        for (var i = 1; i < BrowserSessions.MaxSessions; i++)
+        {
+            now = now.AddSeconds(1);
+            sessions.Create();
+        }
+
+        Assert.True(sessions.Valid($"s={first}"));
+        now = now.AddSeconds(1);
+        var newest = sessions.Create();
+        Assert.False(sessions.Valid($"s={first}")); // the oldest went
+        Assert.True(sessions.Valid($"s={newest}"));
+    }
+
+    private static HttpRequestMessage Put(int port, string cookie, params (string Name, string Value)[] headers)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Put, $"http://127.0.0.1:{port}/api/fleet/settings/lighting") { Content = Body() };
+        req.Headers.Add("Cookie", cookie);
+        foreach (var (name, value) in headers)
+        {
+            req.Headers.TryAddWithoutValidation(name, value);
+        }
+
+        return req;
+    }
+
     private (HubWebServer Web, FleetStore Store, int Port) StartHub(bool trustTailscaleIdentity = false)
     {
         var store = new FleetStore(Path.Combine(_dir, $"fleet-{Guid.NewGuid():N}.json"));

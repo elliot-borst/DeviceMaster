@@ -84,6 +84,37 @@ public sealed class HeadlessConfigAuthTests : IDisposable
     }
 
     [Fact]
+    public async Task TheDashboardSignsInWithTheTokenThenWritesWithTheCookie()
+    {
+        // #244: the agent's own page uses the same HttpOnly sign-in cookie as the hub's
+        using var client = new HttpClient(new HttpClientHandler { UseCookies = false });
+        var signIn = new HttpRequestMessage(HttpMethod.Post, $"{_base}/api/session") { Content = new StringContent("{}") };
+        signIn.Headers.Authorization = new("Bearer", _token);
+        var ok = await client.SendAsync(signIn);
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var set = Assert.Single(ok.Headers.GetValues("Set-Cookie"));
+        Assert.StartsWith("dm-agent-session=", set);
+        Assert.Contains("HttpOnly", set);
+        var cookie = set.Split(';')[0];
+
+        var crossSite = Post(null, """{"rgbR":201}""");
+        crossSite.Headers.Add("Cookie", cookie);
+        crossSite.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "same-site");
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(crossSite)).StatusCode);
+
+        var sameOrigin = Post(null, """{"rgbR":202}""");
+        sameOrigin.Headers.Add("Cookie", cookie);
+        sameOrigin.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "same-origin");
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(sameOrigin)).StatusCode);
+
+        var wrong = new HttpRequestMessage(HttpMethod.Post, $"{_base}/api/session") { Content = new StringContent("{}") };
+        wrong.Headers.Authorization = new("Bearer", "wrong-token-wrong-token-wrong-token");
+        var refused = await client.SendAsync(wrong);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.False(refused.Headers.Contains("Set-Cookie"));
+    }
+
+    [Fact]
     public async Task GetConfigStaysOpenSoTheDashboardStillRenders()
     {
         var response = await _client.GetAsync($"{_base}/config.json");

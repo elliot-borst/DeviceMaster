@@ -39,6 +39,9 @@ public sealed class HubWebServer : IDisposable
     /// <summary>The operator token a human's dashboard writes must carry (#145); null = none configured (tests).</summary>
     private readonly HubOperatorToken? _operator;
 
+    /// <summary>Browser sign-ins made with the operator token (#244): an HttpOnly cookie instead of the token in the page.</summary>
+    private readonly BrowserSessions _sessions = new("dm-hub-session");
+
     /// <summary>Accept the serve-provided Tailscale login as a write identity (#170); see HubConfig.TrustTailscaleIdentity.</summary>
     private readonly bool _trustTailscaleIdentity;
 
@@ -225,6 +228,12 @@ public sealed class HubWebServer : IDisposable
                 Send(ctx, status, type, answer);
                 return;
             }
+        }
+
+        if (path == "/api/session" && !fromPeer)
+        {
+            HandleSignIn(ctx);
+            return;
         }
 
         if (path.StartsWith("/m/", StringComparison.Ordinal))
@@ -611,7 +620,9 @@ public sealed class HubWebServer : IDisposable
             return automation;
         }
 
-        if (_operator is not null && _operator.Matches(auth))
+        // the operator token itself, or (#244) a browser signed in with it, writing from one of this hub's own pages
+        if (_operator is not null
+            && (_operator.Matches(auth) || (_sessions.Valid(ctx.Request.Headers["Cookie"]) && BrowserSessions.SameOrigin(ctx.Request.Headers))))
         {
             // the human's tailnet identity (if serve provided it) is the audit name, else just "operator"
             return ctx.Request.Headers["Tailscale-User-Login"] is { Length: > 0 } login ? login : "operator";
@@ -677,6 +688,28 @@ public sealed class HubWebServer : IDisposable
 
     /// <summary>True when this process runs in a Docker/Podman container.</summary>
     public static bool InContainer() => File.Exists("/.dockerenv") || File.Exists("/run/.containerenv");
+
+    /// <summary>
+    /// <c>POST /api/session</c> (#244): a dashboard trades the operator token, pasted once, for an HttpOnly session cookie,
+    /// so the page never keeps the token where its script could read it. Only the operator token signs in.
+    /// </summary>
+    private void HandleSignIn(HttpListenerContext ctx)
+    {
+        if (ctx.Request.HttpMethod != "POST")
+        {
+            Send(ctx, 405, "text/plain; charset=utf-8", "POST");
+            return;
+        }
+
+        if (_operator is null || !_operator.Matches(ctx.Request.Headers["Authorization"]))
+        {
+            Json(ctx, 403, new { ok = false, needToken = true, error = "that isn't the hub operator token" });
+            return;
+        }
+
+        ctx.Response.AddHeader("Set-Cookie", _sessions.SetCookie(_sessions.Create(), ctx.Request.Headers, ctx.Request.IsSecureConnection));
+        Json(ctx, 200, new { ok = true });
+    }
 
     /// <summary>Refuse a write that carried no valid token; <c>needToken</c> tells the dashboard to ask for one.</summary>
     private void WriteAuthRequired(HttpListenerContext ctx) =>

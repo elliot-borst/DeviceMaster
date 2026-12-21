@@ -309,17 +309,20 @@ function modal(title, text, buttons){ // buttons: [label, class, fn]; built as D
   $("modal").style.display = "flex";
 }
 function toast(text){ const t = $("toast"); t.textContent = text; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 6000); }
-// operator token for writes (#145): kept per browser session; asked for once when the hub says it's needed
+// operator token for writes (#145): asked for once when the hub says it's needed, then a sign-in cookie (#244)
 async function opWrite(url, opts){
   opts = opts || {};
-  const send = () => { const h = Object.assign({}, opts.headers); const t = sessionStorage.getItem("dm-op-token");
-    if (t) h["Authorization"] = "Bearer " + t; return fetch(url, Object.assign({}, opts, { headers: h })); };
+  const send = () => fetch(url, Object.assign({}, opts, { credentials: "same-origin" }));
   let r = await send();
   if (r.status === 403) { const j = await r.clone().json().catch(() => null);
-    if (j && j.needToken) { const t = prompt("Hub operator token (in the hub's operator-token file / startup log):", "");
-      if (t) { sessionStorage.setItem("dm-op-token", t.trim()); r = await send(); } } }
+    if (j && j.needToken) { const t = (prompt("Hub operator token (in the hub's operator-token file / startup log):", "") || "").trim();
+      // #244: the token goes to the server once, for an HttpOnly session cookie; the page never keeps it
+      if (t) { const s = await fetch("/api/session", { method:"POST", credentials:"same-origin",
+          headers:{ "Authorization": "Bearer " + t, "Content-Type":"application/json" }, body:"{}" }).catch(() => null);
+        if (s && s.ok) r = await send(); } } } // refused: the caller shows the 403's error
   return r;
 }
+try { sessionStorage.removeItem("dm-op-token"); } catch (e) {} // a token kept there before #244
 async function put(url, body){
   const r = await opWrite(url, { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
   if (!r.ok) { const e = await r.json().catch(() => ({})); toast(e.error || `Not saved (${r.status})`); }
