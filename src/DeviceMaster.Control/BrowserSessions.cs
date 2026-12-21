@@ -57,28 +57,36 @@ public sealed class BrowserSessions
         return id;
     }
 
-    /// <summary>Whether the request's <c>Cookie</c> header carries a live session of this server.</summary>
+    /// <summary>
+    /// Whether the request's <c>Cookie</c> header carries a live session of this server. Every cookie of that name is
+    /// tried: a page on another port of the same host can plant a junk one, which must not hide the real one.
+    /// </summary>
     public bool Valid(string? cookieHeader)
     {
-        if (CookieValue(cookieHeader, CookieName) is not { Length: > 0 } id)
+        var keys = CookieValues(cookieHeader, CookieName).Where(v => v.Length > 0).Select(Hash).ToList();
+        if (keys.Count == 0)
         {
             return false;
         }
 
-        var key = Hash(id);
+        var now = _now();
         lock (_lock)
         {
-            if (!_expiry.TryGetValue(key, out var until))
+            foreach (var key in keys)
             {
-                return false;
+                if (!_expiry.TryGetValue(key, out var until))
+                {
+                    continue;
+                }
+
+                if (until > now)
+                {
+                    return true;
+                }
+
+                _expiry.Remove(key);
             }
 
-            if (until > _now())
-            {
-                return true;
-            }
-
-            _expiry.Remove(key);
             return false;
         }
     }
@@ -114,12 +122,12 @@ public sealed class BrowserSessions
                && string.Equals(o.Authority, host, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>The value of cookie <paramref name="name"/> in a <c>Cookie</c> header, or null.</summary>
-    public static string? CookieValue(string? cookieHeader, string name)
+    /// <summary>Every value of cookie <paramref name="name"/> in a <c>Cookie</c> header.</summary>
+    public static IEnumerable<string> CookieValues(string? cookieHeader, string name)
     {
         if (cookieHeader is null)
         {
-            return null;
+            yield break;
         }
 
         foreach (var part in cookieHeader.Split(';'))
@@ -127,11 +135,9 @@ public sealed class BrowserSessions
             var eq = part.IndexOf('=');
             if (eq > 0 && part[..eq].Trim() == name)
             {
-                return part[(eq + 1)..].Trim();
+                yield return part[(eq + 1)..].Trim();
             }
         }
-
-        return null;
     }
 
     private static string Hash(string id) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));

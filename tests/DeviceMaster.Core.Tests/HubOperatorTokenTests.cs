@@ -258,6 +258,7 @@ public sealed class HubOperatorTokenTests : IDisposable
         Assert.True(sessions.Valid($"theme=dark; dm-hub-session={id}"));
         Assert.False(sessions.Valid($"dm-agent-session={id}")); // another server's cookie name
         Assert.False(sessions.Valid(null));
+        Assert.True(sessions.Valid($"dm-hub-session=planted-by-another-port; dm-hub-session={id}")); // a junk one can't hide it
         now += BrowserSessions.Lifetime;
         Assert.False(sessions.Valid($"dm-hub-session={id}"));
     }
