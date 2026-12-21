@@ -467,11 +467,17 @@ log; it just doesn't authorise on its own.
   `operator-token` next to the fleet-state file, **generating one on first start** if it's absent. The
   path and "paste it into the dashboard" hint are logged at startup (the token value is never logged).
 - Retrieve it once: `cat` the file (container: `docker exec <hub> cat /…/operator-token`). In the
-  dashboard, the first time you change something you're asked to paste it; it's kept for that browser
-  session (`sessionStorage`). Reads (the Servers list, status, config) stay open — no token needed.
+  dashboard, the first time you change something you're asked to paste it. The page sends it once to
+  `POST /api/session`, and the hub answers with an `HttpOnly`, `SameSite=Strict` sign-in cookie
+  (`dm-hub-session`, `Secure` over https) that page script can't read; the browser never stores the token (#244).
+  A sign-in lasts until the browser closes, 12 hours, or a hub restart, whichever comes first, and is per hub
+  (after a failover you paste it again). A write carrying only the cookie must also come from one of the hub's own
+  pages (`Sec-Fetch-Site: same-origin`, or a matching `Origin`), so a page elsewhere on the same host can't use it.
+  The agent's own page signs in the same way with the agent token (`dm-agent-session`).
+  Reads (the Servers list, status, config) stay open — no token needed.
 - A write without a valid token gets `403 {"needToken":true}`. A standby hub authorises the write with
   the token, then forwards it to the active hub over the peer-token channel (no operator token re-entry).
-- Rotate: replace the file's contents (32+ chars) and restart the hub; operators re-paste once.
+- Rotate: replace the file's contents (32+ chars) and restart the hub (which also ends every sign-in); operators re-paste once.
 
 This mainly matters for a **native hub** (e.g. the Windows app), where every local process shares
 loopback. The containerised hub already shares its loopback only with its Tailscale sidecar.

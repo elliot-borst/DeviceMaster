@@ -156,8 +156,10 @@ public class HubDashboardPageTests
     {
         // #145: every write goes through opWrite, which asks for the token once when the hub says it's needed
         Assert.Contains("if (j && j.needToken)", Page);
-        Assert.Contains("sessionStorage.getItem(\"dm-op-token\")", Page);
-        Assert.DoesNotMatch(new Regex(@"fetch\([^)]*method:\s*""(PUT|POST)"""), Page);
+        Assert.Contains("fetch(\"/api/session\"", Page); // #244: traded for an HttpOnly cookie ...
+        Assert.DoesNotContain("sessionStorage.setItem", Page); // ... never kept where script can read it
+        Assert.DoesNotContain("localStorage", Page);
+        Assert.DoesNotMatch(new Regex(@"fetch\((?!""/api/session"")[^)]*method:\s*""(PUT|POST)"""), Page);
     }
 
     [Fact]
@@ -240,6 +242,27 @@ public class HubDashboardPageTests
         Assert.DoesNotMatch(new Regex(@"\son[a-z]+\s*=\s*[""'`$]"), html);
         Assert.DoesNotContain("javascript:", html);
         Assert.Single(Regex.Matches(html, "<script>"));
+    }
+
+    [Theory]
+    [InlineData("HubDashboardPage")]
+    [InlineData("HubScreensPage")]
+    [InlineData("AgentDashboardPage")]
+    public void NoPageKeepsTheTokenWhereScriptCanReadIt(string page)
+    {
+        // #244: the pasted token goes once to /api/session for an HttpOnly cookie; the page stores nothing
+        var html = page switch
+        {
+            "HubDashboardPage" => HubDashboardPage.Html,
+            "HubScreensPage" => HubScreensPage.Html,
+            _ => AgentDashboardPage.Html,
+        };
+        Assert.Contains("fetch(\"/api/session\"", html);
+        Assert.DoesNotContain("sessionStorage.setItem", html);
+        Assert.DoesNotContain("sessionStorage.getItem", html);
+        Assert.DoesNotContain("localStorage", html);
+        Assert.DoesNotContain("document.cookie", html);
+        Assert.Contains("sessionStorage.removeItem(\"dm-op-token\")", html); // clears one an older page left
     }
 
     [Fact]

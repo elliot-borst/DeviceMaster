@@ -22,6 +22,9 @@ public sealed class HeadlessWebServer : IDisposable
     private readonly object _configLock = new();
     private readonly AgentApi _agentApi;
 
+    /// <summary>Browser sign-ins made with the agent token (#244): an HttpOnly cookie instead of the token in the page.</summary>
+    private readonly BrowserSessions _sessions = new("dm-agent-session");
+
     /// <summary>The fleet agent API (#33) on top of this machine's config file.</summary>
     private sealed class Host(HeadlessWebServer server) : IAgentHost
     {
@@ -206,6 +209,22 @@ public sealed class HeadlessWebServer : IDisposable
                 HandleConfigPost(ctx);
                 handled = true;
                 break;
+            case ("POST", "/api/session"):
+                // #244: the dashboard trades the agent token, pasted once, for an HttpOnly session cookie
+                if (_agentApi.CarriesAgentToken(ctx.Request))
+                {
+                    ctx.Response.StatusCode = 200;
+                    ctx.Response.AddHeader("Set-Cookie", _sessions.SetCookie(_sessions.Create(), ctx.Request.Headers, ctx.Request.IsSecureConnection));
+                    Write(ctx, "application/json; charset=utf-8", "{\"ok\":true}");
+                }
+                else
+                {
+                    ctx.Response.StatusCode = 403;
+                    Write(ctx, "application/json; charset=utf-8", "{\"ok\":false,\"needToken\":true,\"error\":\"that isn't this machine's agent token\"}");
+                }
+
+                handled = true;
+                break;
         }
 
         if (!handled)
@@ -224,8 +243,9 @@ public sealed class HeadlessWebServer : IDisposable
         // Writes need the agent token (#146). GET /config.json and /status.json stay open so the
         // dashboard still renders on the trusted tailnet/LAN; only changes require the credential.
         // The 403 { needToken } shape matches the dashboard's opWrite helper, which then prompts for
-        // the token (stored per-session) and retries — the same flow as the hub operator token (#145).
-        if (!_agentApi.CarriesAgentToken(ctx.Request))
+        // the token, signs in with it (an HttpOnly session cookie, #244) and retries — the same flow as the hub operator token (#145).
+        if (!_agentApi.CarriesAgentToken(ctx.Request)
+            && !(_sessions.Valid(ctx.Request.Headers["Cookie"]) && BrowserSessions.SameOrigin(ctx.Request.Headers)))
         {
             ctx.Response.StatusCode = 403;
             Write(ctx, "application/json; charset=utf-8", "{\"ok\":false,\"needToken\":true,\"error\":\"changes need the agent token (in this machine's agent-token file)\"}");
