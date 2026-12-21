@@ -41,6 +41,55 @@ public sealed class HubAgentSettingsTests : IDisposable
     }
 
     [Fact]
+    public void EveryFieldThePageReadsSurvivesTheRoundTrip()
+    {
+        var s = new ControlSettings
+        {
+            Source = CurveSource.Gpu,
+            RgbEnabled = true,
+            RgbEffect = DeviceMaster.Core.Lighting.RgbEffect.Static,
+            RgbR = 12,
+            RgbG = 34,
+            RgbB = 56,
+            RgbBrightness = 70,
+            RgbSpeed = 3,
+            TurzxScreen = LcdMode.Metrics,
+            TurzxBrightness = 40,
+        };
+        s.CurvePoints = [new CurvePoint(35, 25), new CurvePoint(80, 90)];
+        var agent = JsonSerializer.Serialize(s, AgentApi.Json);
+
+        var (status, body) = HubWebServer.RetypeAgentSettings("box", 200, agent);
+
+        Assert.Equal(200, status);
+        // byte for byte what the agent sent: names for enums (the page's normalize() expects them), same numbers
+        Assert.Equal($"{{\"Control\":{agent}}}", body);
+        using var doc = JsonDocument.Parse(body);
+        var c = doc.RootElement.GetProperty("Control");
+        Assert.Equal("Gpu", c.GetProperty("Source").GetString());
+        Assert.Equal("Static", c.GetProperty("RgbEffect").GetString());
+        Assert.Equal(JsonValueKind.String, c.GetProperty("Mode").ValueKind);
+    }
+
+    [Fact]
+    public void AScreenModeThisHubDoesntKnowDoesntBreakThePage()
+    {
+        // a newer agent may add a screen mode; the hub must still serve the rest of its settings
+        var newer = Honest().TrimEnd('}') + ""","TurzxScreen":"Hologram","BlackoutPrevTurzx":"Hologram"}""";
+
+        var (status, body) = HubWebServer.RetypeAgentSettings("box", 200, newer);
+
+        Assert.Equal(200, status);
+        Assert.Equal("Unmanaged", JsonDocument.Parse(body).RootElement.GetProperty("Control").GetProperty("TurzxScreen").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{"SourceCurves":null}""")]
+    [InlineData("""{"CurvePoints":[null,{"TemperatureC":85,"DutyPercent":100}]}""")]
+    public void SettingsTheRepairCodeCantTakeAreA502NotACrash(string body) =>
+        Assert.Equal(502, HubWebServer.RetypeAgentSettings("box", 200, body).Status);
+
+    [Fact]
     public void MarkupInACurvePointIsRefused()
     {
         var evil = $$"""{"CurvePoints":[{"TemperatureC":"{{Markup}}","DutyPercent":30},{"TemperatureC":85,"DutyPercent":100}]}""";

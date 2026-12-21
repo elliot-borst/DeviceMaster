@@ -256,6 +256,7 @@ public sealed class ControlSettings : IJsonOnDeserialized
     // ---- Turzx 8.8" serial screen ----
 
     /// <summary>Turzx 8.8" screen: leave alone, backlight off, a solid background, or live metrics.</summary>
+    [JsonConverter(typeof(LcdModeJsonConverter))]
     public LcdMode TurzxScreen { get; set; } = LcdMode.Unmanaged;
 
     /// <summary>Metric shown on the Turzx screen while <see cref="TurzxScreen"/> is Metrics.</summary>
@@ -272,6 +273,7 @@ public sealed class ControlSettings : IJsonOnDeserialized
     public bool BlackoutActive { get; set; }
     public bool BlackoutPrevRgbEnabled { get; set; } = true;
     public bool BlackoutPrevRgbOff { get; set; }
+    [JsonConverter(typeof(LcdModeJsonConverter))]
     public LcdMode BlackoutPrevTurzx { get; set; } = LcdMode.Unmanaged;
 
     /// <summary>

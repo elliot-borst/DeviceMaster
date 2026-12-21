@@ -887,9 +887,9 @@ public sealed class HubWebServer : IDisposable
         {
             settings = JsonSerializer.Deserialize<ControlSettings>(body, AgentApi.Json);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or NullReferenceException or ArgumentException or InvalidOperationException)
         {
-            settings = null;
+            settings = null; // malformed JSON, or values ControlSettings' own repair code can't take (null lists)
         }
 
         return settings is null
