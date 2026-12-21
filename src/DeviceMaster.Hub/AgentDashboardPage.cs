@@ -464,7 +464,8 @@ function renderFanMode(){
 const DEFAULT_CURVE = [[40,30],[85,100]];
 const CURVE_MIN = 20, CURVE_MAX = 100;
 /* an older config may still hold 4–5 points: like CurveRules, keep the first and last */
-const twoPoints = c => { const p = (c.CurvePoints||[]).map(x => [x.TemperatureC, x.DutyPercent]); return p.length > 2 ? [p[0], p[p.length-1]] : p; };
+/* Number(): the points go into the SVG markup, so only numbers may reach it, whatever config.json holds (#241) */
+const twoPoints = c => { const p = (c.CurvePoints||[]).map(x => [Number(x.TemperatureC), Number(x.DutyPercent)]); return p.length > 2 ? [p[0], p[p.length-1]] : p; };
 function curveDuty(pts, t){ // FanCurve.EvaluateDuty: flat outside the points, straight line between
   if (!pts.length) return null;
   if (t <= pts[0][0]) return pts[0][1];
@@ -497,8 +498,8 @@ function drawCurve(){
        + `<text x="${Math.min(x+8, L+pw-120)}" y="${T+12}" fill="var(--accent2)" font-size="11">now ${liveCurve[0].toFixed(1)}° → ${liveCurve[1]}%</text>`;
   }
   curvePts.forEach((p, i) => {
-    g += `<circle class="h" data-i="${i}" cx="${X(p[0])}" cy="${Y(p[1])}" r="8" fill="var(--text)" stroke="var(--accent)" stroke-width="3"><title>${p[0]} °C → ${p[1]}%</title></circle>`;
-    if (curveDrag && curveDrag.i === i) g += `<text x="${X(p[0])}" y="${Y(p[1])-16}" fill="var(--text)" font-size="11" text-anchor="middle">${p[0]}° → ${p[1]}%</text>`;
+    g += `<circle class="h" data-i="${i}" cx="${X(p[0])}" cy="${Y(p[1])}" r="8" fill="var(--text)" stroke="var(--accent)" stroke-width="3"><title>${esc(p[0])} °C → ${esc(p[1])}%</title></circle>`;
+    if (curveDrag && curveDrag.i === i) g += `<text x="${X(p[0])}" y="${Y(p[1])-16}" fill="var(--text)" font-size="11" text-anchor="middle">${esc(p[0])}° → ${esc(p[1])}%</text>`;
   });
   svg.innerHTML = g;
   svg._map = { X, Y, lo, hi, L, T, pw, ph };

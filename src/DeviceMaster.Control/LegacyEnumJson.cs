@@ -76,6 +76,12 @@ public sealed class RgbEffectJsonConverter() : LenientEnumConverter<DeviceMaster
         TryParse(element, DeviceMaster.Core.Lighting.RgbEffect.Static, out effect);
 }
 
+/// <summary>
+/// A screen mode this build doesn't know (a newer agent's, seen by an older hub, #241) reads as
+/// <see cref="LcdMode.Unmanaged"/>: DeviceMaster leaves the screen alone.
+/// </summary>
+public sealed class LcdModeJsonConverter() : LenientEnumConverter<LcdMode>(LcdMode.Unmanaged);
+
 /// <summary>A removed metric (coolant, pump rpm/duty) reads as <see cref="LcdMetric.CpuTemp"/>.</summary>
 public sealed class LcdMetricJsonConverter() : LenientEnumConverter<LcdMetric>(LcdMetric.CpuTemp);
 

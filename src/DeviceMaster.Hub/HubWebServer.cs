@@ -352,15 +352,21 @@ public sealed class HubWebServer : IDisposable
         switch ((method, rest))
         {
             case ("GET", "" or "index.html"):
-                Send(ctx, 200, "text/html; charset=utf-8", DeviceMaster.Core.Lighting.ColorPalette.Inject(AgentDashboardPage.Html));
+            {
+                // #241: this page shows data another machine supplies, so only its own script may run
+                var nonce = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(18));
+                ctx.Response.AddHeader("Content-Security-Policy", MachinePageCsp(nonce));
+                Send(ctx, 200, "text/html; charset=utf-8",
+                    WithScriptNonce(DeviceMaster.Core.Lighting.ColorPalette.Inject(AgentDashboardPage.Html), nonce));
                 return;
+            }
 
             case ("GET", "status.json"):
             {
                 var (status, body) = _hub.ForwardAsync(name, HttpMethod.Get, "status").GetAwaiter().GetResult();
                 if (status != 200)
                 {
-                    Send(ctx, status, "application/json; charset=utf-8", body);
+                    Send(ctx, status, "application/json; charset=utf-8", AgentError(name, status, body)); // #241: never the agent's own body
                     return;
                 }
 
@@ -373,7 +379,8 @@ public sealed class HubWebServer : IDisposable
             case ("GET", "config.json"):
             {
                 var (status, body) = _hub.ForwardAsync(name, HttpMethod.Get, "settings").GetAwaiter().GetResult();
-                Send(ctx, status, "application/json; charset=utf-8", status == 200 ? $"{{\"Control\":{body}}}" : body);
+                var (outStatus, outBody) = RetypeAgentSettings(name, status, body);
+                Send(ctx, outStatus, "application/json; charset=utf-8", outBody);
                 return;
             }
 
@@ -392,9 +399,10 @@ public sealed class HubWebServer : IDisposable
                 }
 
                 var (status, body) = _hub.ForwardAsync(name, HttpMethod.Patch, "settings", patch).GetAwaiter().GetResult();
-                if (status == 200 && _hub.Store is { } store)
+                var (outStatus, outBody) = RetypeAgentPatchAnswer(name, status, body);
+                if (outStatus == 200 && _hub.Store is { } store)
                 {
-                    using var doc = JsonDocument.Parse(body);
+                    using var doc = JsonDocument.Parse(outBody);
                     var applied = doc.RootElement.TryGetProperty("applied", out var a) ? a.EnumerateArray().Select(x => x.GetString()).ToList() : [];
                     if (applied.Count > 0)
                     {
@@ -402,7 +410,7 @@ public sealed class HubWebServer : IDisposable
                     }
                 }
 
-                Send(ctx, status, "application/json; charset=utf-8", body);
+                Send(ctx, outStatus, "application/json; charset=utf-8", outBody);
                 return;
             }
 
@@ -852,6 +860,105 @@ public sealed class HubWebServer : IDisposable
         }
     }
 
+    /// <summary>The most settings JSON the hub accepts from one agent (#241); a real one is a few kB.</summary>
+    public const int MaxAgentSettingsChars = 256 * 1024;
+
+    /// <summary>
+    /// #241 (SecurityStack DM-NET-2): an agent's <c>GET /api/v1/settings</c> answer as the machine page's
+    /// <c>config.json</c>, re-typed through <see cref="ControlSettings"/> so only the fields and value types the
+    /// hub knows reach the browser. A compromised host could otherwise put markup into fields the page draws
+    /// (curve points) and run script in the hub's origin with the operator's rights. Anything that doesn't
+    /// parse, or is too large, is a 502; an error status keeps its code with a hub-written body.
+    /// </summary>
+    public static (int Status, string Body) RetypeAgentSettings(string machine, int status, string body)
+    {
+        if (status != 200)
+        {
+            return (status, AgentError(machine, status, body));
+        }
+
+        if (body.Length > MaxAgentSettingsChars)
+        {
+            return (502, JsonSerializer.Serialize(new { ok = false, error = $"{machine} sent oversized settings" }));
+        }
+
+        ControlSettings? settings;
+        try
+        {
+            settings = JsonSerializer.Deserialize<ControlSettings>(body, AgentApi.Json);
+        }
+        catch (Exception ex) when (ex is JsonException or NullReferenceException or ArgumentException or InvalidOperationException)
+        {
+            settings = null; // malformed JSON, or values ControlSettings' own repair code can't take (null lists)
+        }
+
+        return settings is null
+            ? (502, JsonSerializer.Serialize(new { ok = false, error = $"{machine} sent settings the hub can't read" }))
+            : (200, $"{{\"Control\":{JsonSerializer.Serialize(settings, AgentApi.Json)}}}");
+    }
+
+    /// <summary>
+    /// A hub-written JSON error for an agent's non-200 answer (#241): only a string <c>error</c> field is kept
+    /// (re-serialized, at most 300 characters; the page shows it as text), never the rest of the agent's body.
+    /// </summary>
+    private static string AgentError(string machine, int status, string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String)
+            {
+                var text = e.GetString()!;
+                return JsonSerializer.Serialize(new { ok = false, error = text.Length > 300 ? text[..300] : text });
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return JsonSerializer.Serialize(new { ok = false, error = $"{machine} answered {status}" });
+    }
+
+    /// <summary>
+    /// #241: an agent's answer to a settings PATCH, re-typed to the two fields the page reads (<c>ok</c>, and the
+    /// <c>applied</c> "key=value" strings it copies back into its controls). Anything else is a 502.
+    /// </summary>
+    public static (int Status, string Body) RetypeAgentPatchAnswer(string machine, int status, string body)
+    {
+        if (status != 200)
+        {
+            return (status, AgentError(machine, status, body));
+        }
+
+        try
+        {
+            if (JsonSerializer.Deserialize<PatchAnswer>(body, AgentApi.Json) is { } answer)
+            {
+                return (200, JsonSerializer.Serialize(new { ok = answer.Ok, applied = answer.Applied ?? [] }));
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return (502, JsonSerializer.Serialize(new { ok = false, error = $"{machine} sent an answer the hub can't read" }));
+    }
+
+    private sealed record PatchAnswer(bool Ok, List<string>? Applied);
+
+    /// <summary>
+    /// The Content-Security-Policy of the machine page (#241): scripts only with this response's nonce (no inline
+    /// handlers, so markup injected into the page can't run), no plugins, no &lt;base&gt;, not framed, requests
+    /// only to the hub itself. Inline styles stay allowed: the page sets them and they can't run script.
+    /// </summary>
+    public static string MachinePageCsp(string nonce) =>
+        $"default-src 'self'; script-src 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+    /// <summary>Puts the nonce on the page's &lt;script&gt; tags (#241).</summary>
+    public static string WithScriptNonce(string html, string nonce) => html.Replace("<script>", $"<script nonce=\"{nonce}\">");
+
     private static void Send(HttpListenerContext ctx, int status, string type, string body) =>
         SendBytes(ctx, status, type, Encoding.UTF8.GetBytes(body));
 
@@ -860,6 +967,7 @@ public sealed class HubWebServer : IDisposable
         ctx.Response.StatusCode = status;
         ctx.Response.ContentType = type;
         ctx.Response.AddHeader("Cache-Control", "no-store");
+        ctx.Response.AddHeader("X-Content-Type-Options", "nosniff"); // #241: JSON is never read as HTML or script
         ctx.Response.ContentLength64 = bytes.Length;
         ctx.Response.OutputStream.Write(bytes);
         ctx.Response.Close();
