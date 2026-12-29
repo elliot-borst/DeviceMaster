@@ -357,9 +357,31 @@ public sealed class ControlSettings : IJsonOnDeserialized
     /// <summary>The settings as <see cref="Save"/> writes them.</summary>
     public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 
-    public void Save()
+    private static readonly object SaveGate = new();
+
+    public void Save() => SaveTo(ConfigPath);
+
+    /// <summary>
+    /// Writes the settings crash-safely (#257): to a temp file flushed to disk, then swapped in. Writing
+    /// config.json in place left it empty or cut short when the PC powered off mid-write, and the next
+    /// start then fell back to defaults (the Turzx screen to Unmanaged).
+    /// </summary>
+    public void SaveTo(string path)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
-        File.WriteAllText(ConfigPath, ToJson());
+        var json = ToJson();
+        lock (SaveGate)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            var tmp = path + ".tmp";
+            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream))
+            {
+                writer.Write(json);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(tmp, path, overwrite: true);
+        }
     }
 }
