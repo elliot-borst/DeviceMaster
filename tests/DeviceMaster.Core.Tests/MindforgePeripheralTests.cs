@@ -491,6 +491,22 @@ public class TurzxLinuxTests : IDisposable
 public class TurzxDashboardTests
 {
     [Fact]
+    public void SolidNativeIsAPanelSizedFrameOfThatColour()
+    {
+        var black = TurzxDashboard.SolidNative(0, 0, 0);
+        Assert.Equal(480 * 1920 * 4, black.Length);
+        for (var i = 0; i < black.Length; i += 4)
+        {
+            Assert.Equal((byte)0, black[i]);
+            Assert.Equal((byte)0, black[i + 1]);
+            Assert.Equal((byte)0, black[i + 2]);
+        }
+
+        var red = TurzxDashboard.SolidNative(255, 0, 0);
+        Assert.Equal(new byte[] { 0, 0, 255 }, red[..3]); // BGRA
+    }
+
+    [Fact]
     public void NativeFrameIsThePanelsPortraitBgra()
     {
         var frame = TurzxDashboard.RenderNative(new TurzxDashboardData { HasLlm = true, LlmModel = "x" }, flip: false);

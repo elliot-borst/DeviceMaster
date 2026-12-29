@@ -184,6 +184,17 @@ public static class TurzxDashboard
         return encoded.ToArray();
     }
 
+    /// <summary>
+    /// A plain colour as a native 480×1920 BGRA frame for the serial panel's SendNativeFrame. Built with
+    /// SkiaSharp so it works on Linux, where the System.Drawing JPEG path throws (#255).
+    /// </summary>
+    public static byte[] SolidNative(byte r, byte g, byte b)
+    {
+        using var bitmap = new SKBitmap(new SKImageInfo(Height, Width, SKColorType.Bgra8888, SKAlphaType.Premul));
+        bitmap.Erase(new SKColor(r, g, b));
+        return bitmap.Bytes;
+    }
+
     /// <summary>A plain colour as a native portrait JPEG (the screen modes Black / White on the V1.x panel).</summary>
     public static byte[] SolidJpeg(byte r, byte g, byte b)
     {
