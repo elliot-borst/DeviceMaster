@@ -629,9 +629,12 @@ public sealed class HubWebServer : IDisposable
         }
 
         // opted in (#170): only tailscale serve can reach this listener, so its login header is the real user.
-        // Belt and braces: the request must also come from loopback (serve proxies from there).
+        // Belt and braces: the request must also come from loopback (serve proxies from there). serve adds the
+        // header to every request from the user's device, whichever site made it, so (#251) the write must also
+        // come from one of this hub's own pages, as the cookie path above requires.
         if (_trustTailscaleIdentity
             && IPAddress.IsLoopback(ctx.Request.RemoteEndPoint.Address)
+            && BrowserSessions.SameOrigin(ctx.Request.Headers)
             && ctx.Request.Headers["Tailscale-User-Login"] is { Length: > 0 } tailnetUser)
         {
             return tailnetUser;

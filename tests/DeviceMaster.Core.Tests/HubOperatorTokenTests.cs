@@ -130,6 +130,7 @@ public sealed class HubOperatorTokenTests : IDisposable
             var url = $"http://127.0.0.1:{port}/api/fleet/settings/lighting";
             using var req = new HttpRequestMessage(HttpMethod.Put, url) { Content = Body() };
             req.Headers.Add("Tailscale-User-Login", "elliot@example.com");
+            req.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "same-origin"); // #251: from the hub's own page
             using var ok = await client.SendAsync(req);
             Assert.True(ok.IsSuccessStatusCode, await ok.Content.ReadAsStringAsync());
             Assert.Contains("elliot@example.com", JsonSerializer.Serialize(store.RecentAudit(5)));
@@ -137,6 +138,44 @@ public sealed class HubOperatorTokenTests : IDisposable
             // still no write with neither a login nor a token
             using var anonymous = await client.PutAsync(url, Body());
             Assert.Equal(HttpStatusCode.Forbidden, anonymous.StatusCode);
+        }
+    }
+
+    [Theory]
+    [InlineData("Sec-Fetch-Site", "cross-site")]
+    [InlineData("Sec-Fetch-Site", "same-site")]
+    [InlineData("Sec-Fetch-Site", "none")]
+    [InlineData("Origin", "https://evil.example")]
+    [InlineData("Origin", "null")]
+    [InlineData(null, null)]                      // neither header: origin unknown
+    public async Task TheTailscaleLoginNeverWritesFromAnotherOrigin(string? header, string? value)
+    {
+        // #251: serve adds the login to every request from the user's device, so another site could ride on it
+        var (web, store, port) = StartHub(trustTailscaleIdentity: true);
+        using (web)
+        {
+            using var client = new HttpClient();
+            var writes = new (HttpMethod Method, string Path)[]
+            {
+                (HttpMethod.Put, "/api/fleet/settings/lighting"),
+                (HttpMethod.Post, "/api/fleet/machines/any/power"),
+                (HttpMethod.Post, "/api/fleet/machines/any/update"),
+                (HttpMethod.Post, "/api/fleet/machines/any/os-update"),
+            };
+            foreach (var (method, path) in writes)
+            {
+                using var req = new HttpRequestMessage(method, $"http://127.0.0.1:{port}{path}") { Content = Body() };
+                req.Headers.Add("Tailscale-User-Login", "elliot@example.com");
+                if (header is not null)
+                {
+                    req.Headers.TryAddWithoutValidation(header, value);
+                }
+
+                using var refused = await client.SendAsync(req);
+                Assert.True(refused.StatusCode == HttpStatusCode.Forbidden, $"{method} {path}: {refused.StatusCode}");
+            }
+
+            Assert.Empty(store.State.Managed);
         }
     }
 
