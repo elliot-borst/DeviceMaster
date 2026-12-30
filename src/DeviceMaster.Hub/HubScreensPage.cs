@@ -193,7 +193,7 @@ function render(){
     cards.forEach(el => watcher.unobserve(el)); cards.clear();
     const host = document.getElementById("list");
     host.innerHTML = list.length ? list.map(card).join("")
-      : `<div class="empty">Each server with a Turzx screen shows up here once DeviceMaster on it reports to this hub.</div>`;
+      : `<div class="empty">A server's Turzx screen shows up here once DeviceMaster on it reports to this hub.</div>`;
     host.querySelectorAll(".scr").forEach(el => { cards.set(el.dataset.m, el); watcher.observe(el); });
   }
   update();

@@ -21,3 +21,6 @@ Only what DeviceMaster does differently, each with its reason; everything else l
 - **A fifth state colour, violet, for a frozen machine** (self-heal is restarting it), always with the word "Frozen":
   it is neither running nor off.
 - **The installer is Inno Setup's standard wizard**, which can't be themed.
+- **On the fleet dashboard the banner floats over the top of the screen** instead of pushing the page down: the wall
+  display fits without scrolling, and the same banner (hub not answering, a change that didn't go through) has to
+  show on every view of the page.
