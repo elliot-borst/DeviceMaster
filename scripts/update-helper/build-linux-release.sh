@@ -23,7 +23,7 @@ docker run --rm --memory 4g --cpus 4 -v "$SRC/repo":/src -v dm-nuget:/root/.nuge
     -p:EnableWindowsTargeting=true -p:PublishSingleFile=false -p:SourceRevisionId=$COMMIT -o /out -nologo -v q
   chmod 755 /out/DeviceMaster.App.Headless
   # refuse to package a runtime older than the minimum (#261)
-  v=\$(grep -o '"version": *"[0-9.]*"' /out/DeviceMaster.App.Headless.runtimeconfig.json | head -1 | grep -o '[0-9][0-9.]*')
+  v=\$(grep -o 'version[^0-9]*[0-9][0-9.]*' /out/DeviceMaster.App.Headless.runtimeconfig.json | head -1 | grep -o '[0-9][0-9.]*\$')
   [ -n \"\$v\" ] && [ \"\$(printf '%s\n' $MIN_RUNTIME \"\$v\" | sort -V | head -1)\" = $MIN_RUNTIME ] || { echo \"bundled .NET runtime \$v is older than $MIN_RUNTIME\" >&2; exit 1; }
   echo \"bundled .NET runtime \$v\"
   tar --owner=0 --group=0 -C /out -czf /src/DeviceMaster-linux-x64.tar.gz .
