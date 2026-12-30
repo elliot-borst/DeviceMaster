@@ -14,7 +14,9 @@ public static class WebTheme
   --text:#E6ECFB; --dim:#94A0C2; --faint:#7985AA; --accent:#79B0FF;
   --grad:linear-gradient(90deg,#22D3EE,#A855F7); --ongrad:#0A1228;
   --good:#21CC6B; --warn:#FFB83D; --bad:#FF5C5C; --badtext:#FF5C5C; --frozen:#a78bfa; --scrim:rgba(0,0,0,.6);
-  --font:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif; }
+  --font:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+/* touch screens: fields at 16, or iPhones zoom in (#275) */
+@media (pointer: coarse) { input, select, textarea { font-size:16px !important; } }
 @media (prefers-color-scheme: light) { :root:not([data-theme=dark]) { color-scheme:light;
   --bg:#E9EDF7; --card:#FFFFFF; --raised:#F1F4FC; --inset:#F4F6FC; --line:#D6DDEE; --line2:#7286B9;
   --text:#141A2B; --dim:#4A5573; --faint:#5F6A8A; --accent:#2F5FC4;

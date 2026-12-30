@@ -287,6 +287,10 @@ public sealed class HubWebServer : IDisposable
         }
 
         var now = DateTime.UtcNow;
+        if (path == "/manifest.webmanifest") { Send(ctx, 200, "application/manifest+json; charset=utf-8", WebIcon.Manifest); return; }
+        if (path == "/icon.svg") { Send(ctx, 200, "image/svg+xml; charset=utf-8", WebIcon.Svg); return; }
+        if (path == "/icon-180.png") { SendBytes(ctx, 200, "image/png", WebIcon.Png180); return; }
+        if (path == "/icon-512.png") { SendBytes(ctx, 200, "image/png", WebIcon.Png512); return; }
         if (path is "/" or "/index.html" or "/display" or "/display/")
         {
             // one dashboard everywhere (#200): /display is the same page with the wall display's clock (kiosk look)

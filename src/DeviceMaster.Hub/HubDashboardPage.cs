@@ -18,6 +18,7 @@ public static class HubDashboardPage
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+"""+WebIcon.Head+"""
 <meta name="theme-color" content="#0B0E16" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#E9EDF7" media="(prefers-color-scheme: light)">
 <title>DeviceMaster</title>
