@@ -18,17 +18,19 @@ public static class HubDashboardPage
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0d11">
+<meta name="theme-color" content="#0B0E16" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#E9EDF7" media="(prefers-color-scheme: light)">
 <title>DeviceMaster</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%234f8cff'/%3E%3Cstop offset='.5' stop-color='%23d06cd8'/%3E%3Cstop offset='1' stop-color='%23ff7a45'/%3E%3C/linearGradient%3E%3CclipPath id='d'%3E%3Cpath d='M11.5 12H32.50A20.0 20.0 0 0 1 32.50 52H11.5Z'/%3E%3C/clipPath%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='url(%23g)'/%3E%3Cg clip-path='url(%23d)' fill='%230f1115'%3E%3Crect x='11.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='22.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='33.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='44.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%2322D3EE'/%3E%3Cstop offset='1' stop-color='%23A855F7'/%3E%3C/linearGradient%3E%3CclipPath id='d'%3E%3Cpath d='M11.5 12H32.50A20.0 20.0 0 0 1 32.50 52H11.5Z'/%3E%3C/clipPath%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='url(%23g)'/%3E%3Cg clip-path='url(%23d)' fill='%230A1228'%3E%3Crect x='11.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='22.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='33.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='44.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3C/g%3E%3C/svg%3E">
 <style>
-:root { --bg:#0b0d11; --card:#151820; --card2:#1b1f29; --line:#252a34; --line2:#3c4351; --text:#eef0f4; --dim:#a0a6b3; --faint:#6b7180;
-  --good:#34d399; --warn:#fbbf24; --bad:#ef4444; --frozen:#a78bfa; --a1:#4f8cff; --a2:#d06cd8; --a3:#ff7a45; --accent2:#ffb08f; --inset:#0c0e12;
-  --grad:linear-gradient(90deg,var(--a1),var(--a2),var(--a3));
-  --gap:clamp(6px,1.2vmin,16px); --pad:clamp(8px,1.6vmin,22px); --ui:clamp(13px,calc(1.2vmin + 6px),19px); }
+""" + WebTheme.Css + """
+:root { --gap:clamp(6px,1.2vmin,16px); --pad:clamp(8px,1.6vmin,22px); --ui:clamp(13px,calc(1.2vmin + 6px),19px);
+  --bad-edge:color-mix(in srgb,var(--bad) 45%,var(--card)); --bad-fill:color-mix(in srgb,var(--bad) 14%,var(--card));
+  --warn-edge:color-mix(in srgb,var(--warn) 45%,var(--card)); --good-edge:color-mix(in srgb,var(--good) 45%,var(--card));
+  --frozen-edge:color-mix(in srgb,var(--frozen) 50%,var(--card)); }
 * { box-sizing:border-box; margin:0; }
 html { background:var(--bg); }
-body { color:var(--text); font:var(--ui)/1.35 "Segoe UI",system-ui,-apple-system,sans-serif; -webkit-tap-highlight-color:transparent; }
+body { color:var(--text); font:var(--ui)/1.35 var(--font); -webkit-tap-highlight-color:transparent; }
 button { font:inherit; color:inherit; cursor:pointer; }
 button:active { transform:scale(.97); }
 #page { display:none; }
@@ -41,26 +43,27 @@ body.v-dash { height:100vh; height:100dvh; overflow:hidden; user-select:none; -w
 /* the top bar (#227): one row on a phone — fleet status dot, the effect dropdown (Blackout is one of its
    options), the current colour while the lights are on Colour, then Cooling / Lighting / Screens */
 .top { display:flex; flex-wrap:wrap; align-items:center; gap:6px clamp(6px,1vw,16px); flex:none; }
-.title { font-size:1.35em; font-weight:800; background:var(--grad); -webkit-background-clip:text; background-clip:text; color:transparent; white-space:nowrap; }
-.status { display:inline-flex; align-items:center; justify-content:center; gap:.45em; min-height:44px; min-width:44px; padding:0 .8em; border-radius:10px; background:var(--card); border:1px solid var(--line); font-weight:600; white-space:nowrap; }
-.status.warn { border-color:#5c4a14; } .status.bad { border-color:#5b1d20; }
-.status .warn { color:var(--warn); } .status .bad { color:#fca5a5; }
+.title { font-size:1.35em; font-weight:700; color:var(--accent); white-space:nowrap; }
+.status { display:inline-flex; align-items:center; justify-content:center; gap:.45em; min-height:44px; min-width:44px; padding:0 .8em; border-radius:10px; background:var(--raised); border:1px solid var(--line2); font-weight:600; white-space:nowrap; }
+.status.warn { border-color:var(--warn-edge); } .status.bad { border-color:var(--bad-edge); }
+.status .warn { color:var(--warn); } .status .bad { color:var(--badtext); }
 #fleetText:empty { display:none; }
 .lights { display:flex; align-items:center; gap:6px; min-width:0; }
 .nav { display:flex; gap:6px; margin-left:auto; }
-.navb, .chip { min-height:44px; min-width:44px; padding:0 .9em; border-radius:10px; background:var(--card); border:1px solid var(--line); color:var(--dim);
+.navb, .chip { min-height:44px; min-width:44px; padding:0 .9em; border-radius:10px; background:var(--raised); border:1px solid var(--line2); color:var(--dim);
   font-weight:600; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:.4em; }
 .navb { color:var(--text); }
-.chip.on { background:var(--grad); color:#fff; border-color:transparent; }
+.chip.on { background:var(--grad); color:var(--ongrad); border-color:transparent; }
 /* the effect dropdown (#214): a native <select> (the iPhone's own picker), shaped like the chips */
 select.effsel { appearance:none; -webkit-appearance:none; font:inherit; font-weight:600; cursor:pointer; padding-right:2.1em;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a0a6b3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--card); }
-select.effsel.on { background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--grad); color:#fff; }
-select.effsel:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
-select.effsel option { background:var(--card); color:var(--text); }
-.seg select.effsel { min-height:44px; border-radius:10px; border:1px solid var(--line2); color:var(--text); padding-left:16px; font-size:13px;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a0a6b3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--inset); }
-.seg select.effsel.on { background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--grad); border-color:transparent; color:#fff; }
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237682A8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--raised); }
+select.effsel.on { background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%230A1228' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--grad); color:var(--ongrad); }
+select.effsel:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+select.effsel:focus { border-color:var(--accent); }
+select.effsel option { background:var(--raised); color:var(--text); }
+.seg select.effsel { min-height:44px; border-radius:10px; border:1px solid var(--line2); color:var(--text); padding-left:16px; font-size:14px;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237682A8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--inset); }
+.seg select.effsel.on { background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%230A1228' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--grad); border-color:transparent; color:var(--ongrad); }
 .when { display:none; align-items:baseline; gap:.6em; white-space:nowrap; }
 body.kiosk .when { display:flex; }
 .clock { font-size:1.9em; font-weight:700; font-variant-numeric:tabular-nums; } .clock small { font-size:.5em; color:var(--dim); margin-left:.2em; }
@@ -70,12 +73,12 @@ body.kiosk .when { display:flex; }
 /* the colour swatches only show when asked for (#227): a popover under the current-colour chip */
 .swwrap { position:relative; flex:none; }
 .colourbtn { padding:0; width:44px; }
-.colourbtn i { width:22px; height:22px; border-radius:6px; display:inline-block; box-shadow:0 0 0 1px rgba(255,255,255,.25) inset; }
-.swpop { position:absolute; top:calc(100% + 6px); left:0; z-index:7; background:var(--card); border:1px solid var(--line2); border-radius:14px; padding:8px;
-  display:grid; grid-template-columns:repeat(3,44px); gap:6px; box-shadow:0 12px 32px rgba(0,0,0,.55); }
+.colourbtn i { width:22px; height:22px; border-radius:6px; display:inline-block; box-shadow:0 0 0 1px var(--line2) inset; }
+.swpop { position:absolute; top:calc(100% + 6px); left:0; z-index:7; background:var(--raised); border:1px solid var(--line2); border-radius:12px; padding:8px;
+  display:grid; grid-template-columns:repeat(3,44px); gap:6px; box-shadow:0 8px 24px rgba(0,0,0,.3); }
 .swpop .sw { margin:0; width:44px; height:44px; }
 .bri { display:none; align-items:center; gap:.4em; color:var(--dim); }
-.bri input { width:9vw; accent-color:var(--a2); height:32px; } .bri b { min-width:3em; color:var(--text); font-weight:600; }
+.bri input { width:9vw; accent-color:var(--accent); height:32px; } .bri b { min-width:3em; color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; }
 @media (max-width:699px) { /* a phone: the whole bar fits one row, even while the colour chip shows */
   .title, #fleetText { display:none; } .top, .nav, .lights { column-gap:5px; } .navb, .chip { padding:0 .5em; }
   .status { padding:0; min-width:36px; } .colourbtn { width:38px; min-width:38px; }
@@ -84,9 +87,9 @@ body.kiosk .when { display:flex; }
 .grid { flex:1; min-height:0; display:grid; gap:var(--gap); grid-template-columns:repeat(var(--cols,1),minmax(0,1fr)); grid-template-rows:repeat(var(--rows,1),minmax(0,1fr)); }
 .empty { color:var(--faint); align-self:center; justify-self:center; }
 /* ---- a machine tile: sized by the grid, its type sized by the tile (container units) ---- */
-.tile { container:tile / size; background:var(--card); border:1px solid var(--line); border-radius:clamp(12px,1.6vmin,20px); min-width:0; min-height:0; overflow:hidden; cursor:pointer; }
+.tile { container:tile / size; background:var(--card); border:1px solid var(--line); border-radius:15px; min-width:0; min-height:0; overflow:hidden; cursor:pointer; }
 .tile:hover { border-color:var(--line2); }
-.tile.bad { border-color:#5b1d20; box-shadow:0 0 0 1px #5b1d20 inset; } .tile.frozen { border-color:#4c3a7a; }
+.tile.bad { border-color:var(--bad-edge); box-shadow:0 0 0 1px var(--bad-edge) inset; } .tile.frozen { border-color:var(--frozen-edge); }
 .tile.off .mx, .tile.frozen .mx, .tile.off .st, .tile.frozen .st { opacity:.4; }
 /* #231: the name line on top, the numbers filling the middle, the disks a thin row at the bottom */
 .in { height:100%; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; grid-template-areas:"hd" "mx" "st";
@@ -96,11 +99,11 @@ body.kiosk .when { display:flex; }
 .nm { font-size:clamp(16px,min(5.6cqw,15cqh),38px); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
 .meta { display:flex; flex-direction:column; justify-content:center; min-width:0; flex:0 20 auto; font-size:clamp(10px,min(2.9cqw,8cqh),17px); line-height:1.2; color:var(--faint); }
 .meta > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.meta .bad { color:#fca5a5; font-weight:600; }
+.meta .bad { color:var(--badtext); font-weight:600; }
 @container tile (min-width:600px) { .meta { flex-direction:row; gap:.45em; } .meta > span + span::before { content:"·"; margin-right:.45em; } }
 .tl { margin-left:auto; display:flex; align-items:center; gap:6px; flex:none; }
-.tl .chip { font-size:clamp(12px,3.4cqmin,18px); background:var(--inset); padding:0 .75em; flex:none; }
-.chip.ok { color:var(--good); border-color:#1f5a46; font-weight:800; }
+.tl .chip { font-size:clamp(12px,3.4cqmin,18px); padding:0 .75em; flex:none; }
+.chip.ok { color:var(--good); border-color:var(--good-edge); font-weight:700; }
 /* the numbers (#231): one row of CPU, RAM, GPU, VRAM, fans across the tile; each a label, a big number, then
    a percentage beside its bar (load, memory in use, fan duty). A machine without a GPU has one wide GPU cell. */
 .mx { grid-area:mx; align-self:center; align-self:safe center; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); grid-template-areas:"cpu ram gpu vram fan";
@@ -108,12 +111,12 @@ body.kiosk .when { display:flex; }
 .mx.nogpu { grid-template-areas:"cpu ram gpu gpu fan"; }
 .c-cpu { grid-area:cpu; } .c-ram { grid-area:ram; } .c-gpu { grid-area:gpu; } .c-vram { grid-area:vram; } .c-fan { grid-area:fan; }
 .mc { min-width:0; }
-.mk { font-size:var(--mk); font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mk { font-size:var(--mk); font-weight:600; color:var(--faint); line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .mv { font-size:var(--mv); font-weight:700; line-height:1.08; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .mv small { font-size:.42em; font-weight:600; color:var(--dim); margin-left:.1em; }
 .mv .warn { color:var(--warn); } .mv .bad { color:var(--bad); } .mv .faint { color:var(--faint); }
 .mp { display:flex; align-items:center; gap:.35em; min-height:1.2em; font-size:var(--mp); font-weight:700; line-height:1.2; white-space:nowrap; font-variant-numeric:tabular-nums; }
-.mp b { flex:none; } .mp b small { font-size:.7em; margin-left:.05em; } .mp b.warn { color:var(--warn); } .mp b.bad { color:#fca5a5; }
+.mp b { flex:none; } .mp b small { font-size:.7em; margin-left:.05em; } .mp b.warn { color:var(--warn); } .mp b.bad { color:var(--badtext); }
 .mp .bar { flex:1 1 auto; min-width:10px; height:clamp(4px,.32em,12px); margin:0; border:0; background:var(--line); }
 .mp .none { font-size:.8em; font-weight:600; color:var(--faint); }
 /* a taller tile (a 2 × 2 grid on a wide screen): CPU, GPU and fans on one row, RAM and VRAM under them */
@@ -139,82 +142,86 @@ body.kiosk .when { display:flex; }
 .dk { flex:1 1 0; min-width:0; }
 .dl { display:flex; gap:.5em; font-size:clamp(10px,min(2.4cqw,6.5cqh),16px); line-height:1.25; color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; }
 .dl .dn { color:var(--faint); overflow:hidden; text-overflow:ellipsis; min-width:0; }
-.dl .ds { margin-left:auto; flex:none; } .dl .ds.warn { color:var(--warn); } .dl .ds.bad { color:#fca5a5; }
+.dl .ds { margin-left:auto; flex:none; } .dl .ds.warn { color:var(--warn); } .dl .ds.bad { color:var(--badtext); }
 .st .bar { height:clamp(3px,1cqmin,6px); margin-top:2px; border:0; background:var(--line); }
 @container tile (max-height:100px) { .st { display:none; } } /* a sliver of a tile keeps the numbers */
 .dot { width:clamp(10px,3cqmin,18px); height:clamp(10px,3cqmin,18px); border-radius:50%; background:var(--faint); flex:none; }
-.dot.ok { background:var(--good); box-shadow:0 0 10px var(--good); } .dot.warn { background:var(--warn); } .dot.bad { background:var(--bad); box-shadow:0 0 10px var(--bad); }
+.dot.ok { background:var(--good); } .dot.warn { background:var(--warn); } .dot.bad { background:var(--bad); }
 .dot.frozen { background:var(--frozen); }
 .badge { font-size:clamp(11px,3.4cqmin,18px); font-weight:700; padding:.15em .6em; border-radius:10px; border:1px solid var(--line); white-space:nowrap; flex:none; }
-.badge.warn { color:var(--warn); border-color:#5c4a14; } .badge.bad { color:#fca5a5; border-color:#5b1d20; background:#3a1214; }
-.pwr { flex:none; width:44px; height:44px; border-radius:10px; background:var(--inset); border:1px solid var(--line); color:var(--dim);
+.badge.warn { color:var(--warn); border-color:var(--warn-edge); } .badge.bad { color:var(--badtext); border-color:var(--bad-edge); background:var(--bad-fill); }
+.pwr { flex:none; width:44px; height:44px; border-radius:10px; background:var(--raised); border:1px solid var(--line2); color:var(--dim);
   font-size:20px; display:inline-flex; align-items:center; justify-content:center; padding:0; }
-.pwr.go { color:var(--good); border-color:#1f5a46; } .pwr.dim { opacity:.3; cursor:default; }
+.pwr.go { color:var(--good); border-color:var(--good-edge); } .pwr.dim { opacity:.3; cursor:default; }
 .pwr.busy { width:auto; padding:0 .8em; border-radius:10px; font-size:13px; cursor:default; }
 .sub { font-size:clamp(11px,3.8cqmin,20px); color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.sub .bad { color:#fca5a5; font-weight:600; }
-.k { font-size:clamp(10px,3.6cqmin,20px); font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); }
+.sub .bad { color:var(--badtext); font-weight:600; }
+.k { font-size:clamp(10px,3.6cqmin,20px); font-weight:600; color:var(--faint); }
 .v { font-size:clamp(20px,min(20cqmin,15cqw),120px); font-weight:700; line-height:1.05; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .v small { font-size:.45em; color:var(--dim); } .v.warn { color:var(--warn); } .v.bad { color:var(--bad); }
 .l { font-size:clamp(10px,3.8cqmin,22px); color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
-.chip.warn { color:var(--warn); border-color:#5c4a14; } .chip.dim { color:var(--faint); cursor:default; }
+.chip.warn { color:var(--warn); border-color:var(--warn-edge); } .chip.dim { color:var(--faint); cursor:default; }
 @container tile (max-width:640px) { .tl .t { display:none; } .tl .chip { padding:0 .6em; } }
 /* ---- the pages behind the buttons: these may scroll ---- */
 #page { padding:max(var(--pad), env(safe-area-inset-top)) max(var(--pad), env(safe-area-inset-right)) 40px max(var(--pad), env(safe-area-inset-left)); max-width:1400px; margin:0 auto; font-size:14px; }
 .phead { display:flex; align-items:center; gap:14px; margin-bottom:14px; flex-wrap:wrap; }
-.back { min-height:44px; padding:0 1.1em; border-radius:10px; background:var(--card); border:1px solid var(--line2); color:var(--text); font-weight:600; }
-.phead h1 { font-size:24px; font-weight:700; }
-.phead .sub { font-size:12.5px; }
-.cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:14px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:16px 18px; min-width:0; overflow-wrap:anywhere; margin-bottom:14px; }
+.back { min-height:44px; padding:0 1.1em; border-radius:10px; background:var(--raised); border:1px solid var(--line2); color:var(--text); font-weight:600; }
+.phead h1 { font-size:28px; font-weight:600; line-height:1.2; }
+.phead .sub { font-size:13px; color:var(--dim); white-space:normal; }
+.cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:14px; margin-bottom:14px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:18px 20px; min-width:0; overflow-wrap:anywhere; margin-bottom:14px; }
 .cards .card { margin-bottom:0; }
 .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .cname { font-size:15.5px; font-weight:600; }
-.cmeta { font-size:11.5px; color:var(--faint); margin-left:auto; }
+.cmeta { font-size:13px; color:var(--faint); margin-left:auto; }
 .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
 .stat { background:var(--inset); border:1px solid var(--line); border-radius:11px; padding:10px 12px; }
-.stat .k { font-size:10.5px; } .stat .v { font-size:32px; } .stat .l { font-size:11.5px; margin-top:2px; }
+.stat .k { font-size:13px; } .stat .v { font-size:32px; } .stat .l { font-size:12px; margin-top:2px; }
 .banner { border-radius:11px; padding:10px 14px; margin:12px 0 0; font-weight:600; font-size:13px; }
-.banner.bad { background:#3a1214; color:#fca5a5; border:1px solid #5b1d20; }
+.banner.bad { background:var(--bad-fill); color:var(--badtext); border:1px solid var(--bad-edge); }
 .banner.off { background:var(--inset); color:var(--dim); border:1px solid var(--line); }
-.osup { font-size:12.5px; color:var(--faint); margin:10px 0 0 2px; } .osup.behind { color:var(--warn); font-weight:600; }
+.osup { font-size:13px; color:var(--faint); margin:10px 0 0 2px; } .osup.behind { color:var(--warn); font-weight:600; }
 .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
-.cap { font-size:11.5px; padding:3px 10px; border-radius:10px; background:var(--card2); border:1px solid var(--line); color:var(--dim); }
-ul.warn { margin:12px 0 0 18px; color:var(--warn); font-size:12.5px; }
+.cap { font-size:12px; padding:3px 10px; border-radius:10px; background:var(--inset); border:1px solid var(--line); color:var(--dim); }
+ul.warn { margin:12px 0 0 18px; color:var(--warn); font-size:13px; }
 table { width:100%; border-collapse:collapse; margin-top:12px; font-size:13px; }
 td,th { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
-th { color:var(--faint); font-weight:600; font-size:11px; text-transform:uppercase; }
+th { color:var(--faint); font-weight:600; font-size:12px; }
+td { font-variant-numeric:tabular-nums; }
 .ctl { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px; }
-.ctl > label { font-size:12px; color:var(--faint); min-width:76px; }
+.ctl > label { font-size:13px; color:var(--dim); min-width:76px; }
 .seg { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
-.seg button, .seg a { min-height:44px; background:var(--inset); border:1px solid var(--line2); color:var(--dim); font:13px "Segoe UI",sans-serif; padding:0 16px; border-radius:10px; display:inline-flex; align-items:center; }
-.seg button.on, .seg a.openfull { background:var(--grad); border-color:transparent; color:#fff; font-weight:600; text-decoration:none; }
-.seg button.danger { color:#fca5a5; border-color:#5b1d20; } .seg button.go { color:var(--good); border-color:#1f5a46; }
+.seg button, .seg a { min-height:44px; background:var(--raised); border:1px solid var(--line2); color:var(--text); font:14px var(--font); padding:0 16px; border-radius:10px; display:inline-flex; align-items:center; text-decoration:none; }
+.seg a:not(.openfull) { color:var(--accent); }
+.seg button.on, .seg a.openfull { background:var(--grad); border-color:transparent; color:var(--ongrad); font-weight:600; }
+.segbar > button { min-height:44px; font-size:14px; }
+.seg button.danger { color:var(--badtext); border-color:var(--bad-edge); background:var(--bad-fill); } .seg button.go { color:var(--good); border-color:var(--good-edge); }
 .acts { margin:0 0 14px; }
 .card .sw { width:36px; height:36px; }
-input[type=range] { width:min(220px, 52vw); accent-color:var(--a3); height:32px; }
-input[type=number] { background:var(--inset); color:var(--text); border:1px solid var(--line2); border-radius:8px; padding:8px 6px; font:13px "Segoe UI",sans-serif; }
-.val { font-size:13px; font-weight:600; color:var(--accent2); min-width:44px; }
-.sbadge { font-size:11.5px; padding:2px 9px; border-radius:10px; border:1px solid var(--line); color:var(--dim); margin-left:8px; font-weight:400; vertical-align:middle; }
-.sbadge.sync { color:var(--good); border-color:#1f5a46; } .sbadge.differs { color:var(--warn); border-color:#5c4a14; }
-.audit { font-size:11.5px; color:var(--faint); margin-top:10px; }
+input[type=range] { width:min(220px, 52vw); accent-color:var(--accent); height:32px; }
+input[type=number] { background:var(--inset); color:var(--text); border:1px solid var(--line2); border-radius:10px; padding:9px 8px; font:14px var(--font); font-variant-numeric:tabular-nums; }
+input[type=number]:focus { border-color:var(--accent); outline:none; }
+.val { font-size:13px; font-weight:600; color:var(--text); min-width:44px; font-variant-numeric:tabular-nums; }
+.sbadge { font-size:12px; padding:2px 9px; border-radius:10px; border:1px solid var(--line); color:var(--dim); margin-left:8px; font-weight:400; vertical-align:middle; }
+.sbadge.sync { color:var(--good); border-color:var(--good-edge); } .sbadge.differs { color:var(--warn); border-color:var(--warn-edge); }
+.audit { font-size:12px; color:var(--faint); margin-top:10px; }
 .note { font-size:12px; color:var(--faint); margin-top:10px; }
-h2 { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); margin:22px 0 10px 2px; }
+h2 { font-size:15.5px; font-weight:600; color:var(--dim); margin:22px 0 10px 2px; }
 .bar { height:8px; border-radius:8px; background:var(--inset); border:1px solid var(--line); overflow:hidden; margin-top:4px; }
-.bar i { display:block; height:100%; background:linear-gradient(90deg,var(--a1),var(--a2)); } .bar i.warn { background:var(--warn); } .bar i.bad { background:var(--bad); }
-.disk { margin-top:10px; } .disk .lbl { display:flex; gap:8px; font-size:12.5px; color:var(--dim); } .disk .lbl span { margin-left:auto; white-space:nowrap; }
+.bar i { display:block; height:100%; background:var(--accent); } .bar i.warn { background:var(--warn); } .bar i.bad { background:var(--bad); }
+.disk { margin-top:10px; } .disk .lbl { display:flex; gap:8px; font-size:13px; color:var(--dim); font-variant-numeric:tabular-nums; } .disk .lbl span { margin-left:auto; white-space:nowrap; }
 @media (max-width:760px) { .stats { grid-template-columns:repeat(2,1fr); } .ctl > label { min-width:0; width:100%; } .cmeta { margin-left:0; } .cards { grid-template-columns:1fr; } }
 /* ---- shared overlays ---- */
-.modal { position:fixed; inset:0; background:rgba(0,0,0,.65); display:none; align-items:center; justify-content:center; z-index:9; padding:16px; }
-.modal .box { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:24px; width:min(460px,100%); text-align:center; }
-.modal h3 { font-size:1.4em; margin-bottom:8px; overflow-wrap:anywhere; } .modal p { color:var(--dim); margin-bottom:20px; }
+.modal { position:fixed; inset:0; background:var(--scrim); display:none; align-items:center; justify-content:center; z-index:9; padding:16px; }
+.modal .box { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:24px; width:min(460px,100%); text-align:center; }
+.modal h3 { font-size:1.4em; font-weight:600; margin-bottom:8px; overflow-wrap:anywhere; } .modal p { color:var(--dim); margin-bottom:20px; }
 .modal .btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
-.modal .btns button { min-height:48px; padding:0 1.4em; border-radius:10px; background:var(--inset); border:1px solid var(--line2); font-weight:600; }
-.modal .btns .danger { color:#fca5a5; border-color:#5b1d20; } .modal .btns .go { color:var(--good); border-color:#1f5a46; }
-.toast { position:fixed; left:50%; bottom:max(3vh, env(safe-area-inset-bottom)); transform:translateX(-50%); background:var(--card); border:1px solid var(--line2); border-radius:10px;
+.modal .btns button { min-height:48px; padding:0 1.4em; border-radius:10px; background:var(--raised); border:1px solid var(--line2); font-weight:600; }
+.modal .btns .danger { color:var(--badtext); border-color:var(--bad-edge); background:var(--bad-fill); } .modal .btns .go { color:var(--good); border-color:var(--good-edge); }
+.toast { position:fixed; left:50%; bottom:max(3vh, env(safe-area-inset-bottom)); transform:translateX(-50%); background:var(--raised); border:1px solid var(--line2); border-radius:10px;
   padding:10px 20px; display:none; z-index:10; max-width:92vw; text-align:center; }
 .stale { position:fixed; left:50%; transform:translateX(-50%); top:max(6px, env(safe-area-inset-top)); font-size:13px; font-weight:600;
-  color:var(--bad); background:var(--card); border:1px solid var(--bad); padding:4px 12px; border-radius:8px; display:none; z-index:8; } /* never over the footer (#210) */
+  color:var(--bad); background:var(--card); border:1px solid var(--bad); padding:4px 12px; border-radius:10px; display:none; z-index:8; } /* never over the footer (#210) */
 </style>
 </head>
 <body class="v-dash">
@@ -237,6 +244,7 @@ h2 { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:upper
 <div class="modal" id="modal"><div class="box"><h3 id="mTitle"></h3><p id="mText"></p><div class="btns" id="mBtns"></div></div></div>
 <div class="toast" id="toast"></div>
 <script>
+""" + WebTheme.Script + """
 const $ = id => document.getElementById(id);
 // #153: everything from machine data is escaped
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -634,7 +642,7 @@ function lightControls(scope, L){
 function fleetLightingCard(){
   const on_ = fleetManaged(), L = fleetLight() || {}, Ls = copy(L);
   return `<div class="card light"><div class="row"><span class="cname">All servers</span>
-      <span class="cmeta"><div class="seg"><button class="${on_?"on":""}" ${on(() => sendLight(null, copy(Ls)))}>Fleet</button>
+      <span class="cmeta"><div class="segbar"><button class="${on_?"on":""}" ${on(() => sendLight(null, copy(Ls)))}>Fleet</button>
       <button class="${on_?"":"on"}" ${on(() => put("/api/fleet/settings/lighting", Object.assign(copy(Ls), {managed:false})))}>Each server</button></div></span></div>
     ${on_ ? lightControls(null, L) : `<div class="note">Each server keeps its own lighting. Pick Fleet to set every server at once.</div>`}</div>`;
 }
@@ -643,7 +651,7 @@ function machineLightingCard(m, heading){
   if (!fleetManaged()) return `<div class="card light"><span class="cname">${heading}</span><div class="note">The fleet doesn't manage lighting; this server keeps its own (set it on the server, or switch the fleet lighting to Fleet).</div></div>`;
   const own = ownLight(m.Name), name = m.Name, mine = copy(lightFor(m.Name));
   return `<div class="card light"><div class="row"><span class="cname">${heading}</span>
-      <span class="cmeta"><div class="seg"><button class="${own?"":"on"}" ${on(() => put("/api/fleet/machines/" + encodeURIComponent(name) + "/lighting", {follow:true}))}>Follow fleet</button>
+      <span class="cmeta"><div class="segbar"><button class="${own?"":"on"}" ${on(() => put("/api/fleet/machines/" + encodeURIComponent(name) + "/lighting", {follow:true}))}>Follow fleet</button>
       <button class="${own?"on":""}" ${on(() => sendLight(name, copy(mine)))}>Own</button></div></span></div>
     ${own ? lightControls(m.Name, lightFor(m.Name)) : `<div class="note">Uses the fleet lighting.</div>`}
     ${m.PushError ? `<div class="note" style="color:var(--warn)">Last push failed: ${esc(m.PushError)}</div>` : ""}</div>`;
@@ -679,7 +687,7 @@ function fleetSectionCard(s){
   const label = SECTION_NAME[s].toLowerCase(), managed = managedSection(s);
   const v = managed ? valuesFor(null, s) : Object.assign({}, valuesFor(null, s), s === "cooling" ? DEFAULTS.cooling : {}), vs = copy(v);
   return `<div class="card light"><div class="row"><span class="cname">All servers</span>
-      <span class="cmeta"><div class="seg"><button class="${managed?"on":""}" ${on(() => sendSection(s, null, copy(vs)))}>Fleet</button>
+      <span class="cmeta"><div class="segbar"><button class="${managed?"on":""}" ${on(() => sendSection(s, null, copy(vs)))}>Fleet</button>
       <button class="${managed?"":"on"}" ${on(() => put(`/api/fleet/settings/${s}`, Object.assign(copy(vs), {managed:false})))}>Each server</button></div></span></div>
     ${managed ? CONTROLS[s](null, v) : `<div class="note">Each server keeps its own ${label}. Pick Fleet to set every server at once${s === "cooling" ? " (starts as the CPU/GPU curve 0 % at 20 °C → 100 % at 80 °C)" : ""}.</div>`}</div>`;
 }
@@ -687,7 +695,7 @@ function machineSectionCard(s, m, heading){
   if (!managedSection(s)) return "";
   const own = ownSection(m.Name, s), name = m.Name, mine = copy(valuesFor(m.Name, s));
   return `<div class="card light"><div class="row"><span class="cname">${heading}</span>
-      <span class="cmeta"><div class="seg"><button class="${own?"":"on"}" ${on(() => put("/api/fleet/machines/" + encodeURIComponent(name) + "/" + s, {follow:true}))}>Follow fleet</button>
+      <span class="cmeta"><div class="segbar"><button class="${own?"":"on"}" ${on(() => put("/api/fleet/machines/" + encodeURIComponent(name) + "/" + s, {follow:true}))}>Follow fleet</button>
       <button class="${own?"on":""}" ${on(() => sendSection(s, name, copy(mine)))}>Own</button></div></span></div>
     ${own ? CONTROLS[s](m.Name, valuesFor(m.Name, s)) : `<div class="note">Uses the fleet ${SECTION_NAME[s].toLowerCase()}.</div>`}</div>`;
 }
@@ -726,13 +734,13 @@ function displaysSection(){
     return `<div class="card light">
       <div class="row"><span class="dot ${d.Online ? (d.SyncError ? "warn" : "ok") : "bad"}"></span><span class="cname">${esc(d.Name)}</span><span class="cmeta">${esc(where)}</span></div>
       ${d.Online ? `<div class="sub" style="margin:8px 0 0;word-break:break-all">${esc(s.Url)}</div>
-      <div class="ctl"><label>Screen</label><div class="seg">
+      <div class="ctl"><label>Screen</label><div class="segbar">
         <button class="${s.ScreenOn ? "on" : ""}" ${on(() => putDisplay(name, {screenOn:true}))}>On</button>
-        <button class="${s.ScreenOn ? "" : "on"}" ${on(() => putDisplay(name, {screenOn:false}))}>Off</button>
-        <button ${on(() => changePage(name, url))}>Change page</button></div></div>
+        <button class="${s.ScreenOn ? "" : "on"}" ${on(() => putDisplay(name, {screenOn:false}))}>Off</button></div>
+        <div class="seg"><button ${on(() => changePage(name, url))}>Change page</button></div></div>
       <div class="ctl"><label>Brightness</label><input type="range" min="0" max="100" value="${+(s.Brightness ?? 100)}"
         ${onEv("input", function(){ document.getElementById(id + "-b").textContent = this.value + "%"; })} ${onEv("change", function(){ putDisplay(name, {brightness:+this.value}); })}><span class="val" id="${id}-b">${+(s.Brightness ?? 100)}%</span></div>
-      <div class="ctl"><label>Orientation</label><div class="seg">${["portrait","landscape","auto"].map(o =>
+      <div class="ctl"><label>Orientation</label><div class="segbar">${["portrait","landscape","auto"].map(o =>
         `<button class="${s.Orientation === o ? "on" : ""}" ${on(() => putDisplay(name, {orientation:o}))}>${o[0].toUpperCase() + o.slice(1)}</button>`).join("")}</div></div>
       ${d.FollowBlackout ? "" : `<div class="note">Doesn't follow the fleet's Blackout.</div>`}
       ${d.SyncError ? `<div class="note">${esc(d.SyncError)}</div>` : ""}` : ""}</div>`;
@@ -753,7 +761,8 @@ function statusPage(){
   const f = settings && settings.failover;
   const group = f ? `<h2>Hubs</h2><div class="card"><div class="note" style="margin:0">This hub: ${esc(f.self)} (${esc(f.role)})</div>${Array.isArray(f.hubs) ? `<div class="audit">${f.hubs.map(h => `${esc(h.name)} · ${esc(h.role || "?")} · priority ${esc(h.priority)} · ${h.online ? "online" : "offline"}${h.self ? " (this hub)" : ""}`).join("<br>")}</div>` : ""}</div>` : "";
   const online = machines.filter(m => m.Online).length;
-  return head("Fleet status", `${online} of ${machines.length} online${settings && settings.user ? " · signed in as " + esc(settings.user) : ""}`) + heal + os + displaysSection() + group + auditCard(20);
+  const look = `<h2>Theme</h2><div class="card"><div class="row">${themeBar()}<span class="note" style="margin:0">Follow uses this device's light or dark setting.</span></div></div>`;
+  return head("Fleet status", `${online} of ${machines.length} online${settings && settings.user ? " · signed in as " + esc(settings.user) : ""}`) + heal + os + displaysSection() + group + look + auditCard(20);
 }
 /* a machine's drill-down: its numbers, overrides, warnings, devices, storage and containers; the full agent page one tap further */
 function caps(c){

@@ -158,7 +158,7 @@ public class HubDashboardPageTests
         Assert.Contains("if (j && j.needToken)", Page);
         Assert.Contains("fetch(\"/api/session\"", Page); // #244: traded for an HttpOnly cookie ...
         Assert.DoesNotContain("sessionStorage.setItem", Page); // ... never kept where script can read it
-        Assert.DoesNotContain("localStorage", Page);
+        OnlyTheThemeIsKeptInLocalStorage(Page);
         Assert.DoesNotMatch(new Regex(@"fetch\((?!""/api/session"")[^)]*method:\s*""(PUT|POST)"""), Page);
     }
 
@@ -216,6 +216,38 @@ public class HubDashboardPageTests
         Assert.DoesNotContain(DeviceMaster.Core.Lighting.ColorPalette.Placeholder, root); // the palette is filled in
     }
 
+    [Theory]
+    [InlineData("HubDashboardPage")]
+    [InlineData("HubScreensPage")]
+    [InlineData("AgentDashboardPage")]
+    public void EveryPageHasTheSharedLook(string page)
+    {
+        // #267: the design guide's colours, light and dark (following the device unless one is picked), and its font
+        var html = page switch
+        {
+            "HubDashboardPage" => HubDashboardPage.Html,
+            "HubScreensPage" => HubScreensPage.Html,
+            _ => AgentDashboardPage.Html,
+        };
+        Assert.Contains(WebTheme.Css, html);
+        Assert.Contains(WebTheme.Script, html);
+        Assert.Contains("@media (prefers-color-scheme: light)", html);
+        Assert.Contains("--accent:#79B0FF", html);
+        Assert.Contains("--grad:linear-gradient(90deg,#22D3EE,#A855F7)", html);
+        Assert.DoesNotContain("#ff7a45", html); // the old orange accent
+        Assert.DoesNotContain("text-transform:uppercase", html); // sentence case
+        Assert.DoesNotContain("font:13px \"Segoe UI\"", html); // one font, from the theme
+    }
+
+    /// <summary>The only thing a page keeps in localStorage is the light or dark choice (#267), never a token (#244).</summary>
+    private static void OnlyTheThemeIsKeptInLocalStorage(string html)
+    {
+        var uses = Regex.Matches(html, @"localStorage\.(getItem|setItem|removeItem)\(([^,)]*)");
+        Assert.NotEmpty(uses);
+        Assert.Equal(Regex.Matches(html, "localStorage").Count, uses.Count); // no other way in
+        Assert.All(uses, m => Assert.Equal("THEME_KEY", m.Groups[2].Value));
+    }
+
     private static int FreePort()
     {
         var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
@@ -260,7 +292,7 @@ public class HubDashboardPageTests
         Assert.Contains("fetch(\"/api/session\"", html);
         Assert.DoesNotContain("sessionStorage.setItem", html);
         Assert.DoesNotContain("sessionStorage.getItem", html);
-        Assert.DoesNotContain("localStorage", html);
+        OnlyTheThemeIsKeptInLocalStorage(html);
         Assert.DoesNotContain("document.cookie", html);
         Assert.Contains("sessionStorage.removeItem(\"dm-op-token\")", html); // clears one an older page left
     }

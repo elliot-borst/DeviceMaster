@@ -12,137 +12,131 @@ public static class AgentDashboardPage
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0B0E16" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#E9EDF7" media="(prefers-color-scheme: light)">
 <title>DeviceMaster</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%234f8cff'/%3E%3Cstop offset='.5' stop-color='%23d06cd8'/%3E%3Cstop offset='1' stop-color='%23ff7a45'/%3E%3C/linearGradient%3E%3CclipPath id='d'%3E%3Cpath d='M11.5 12H32.50A20.0 20.0 0 0 1 32.50 52H11.5Z'/%3E%3C/clipPath%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='url(%23g)'/%3E%3Cg clip-path='url(%23d)' fill='%230f1115'%3E%3Crect x='11.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='22.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='33.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='44.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%2322D3EE'/%3E%3Cstop offset='1' stop-color='%23A855F7'/%3E%3C/linearGradient%3E%3CclipPath id='d'%3E%3Cpath d='M11.5 12H32.50A20.0 20.0 0 0 1 32.50 52H11.5Z'/%3E%3C/clipPath%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='url(%23g)'/%3E%3Cg clip-path='url(%23d)' fill='%230A1228'%3E%3Crect x='11.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='22.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='33.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3Crect x='44.50' y='12' width='8.00' height='40' rx='2.40'/%3E%3C/g%3E%3C/svg%3E">
 <style>
-:root {
-  --bg:#0f1115; --card:#171a20; --card2:#1d2129; --line:#2a2f39; --line2:#3c4351;
-  --text:#eceef2; --dim:#a0a6b3; --faint:#6b7180; --accent:#ff7a45; --accent2:#ffb08f; --cool:#4f8cff;
-  --good:#34d399; --warn:#fbbf24; --danger:#ef4444; --ink:#2a0e02; --inset:#0c0e12; --tile:#1a1e26;
-  --grad:linear-gradient(90deg,#4f8cff,#d06cd8,#ff7a45);
-}
+""" + WebTheme.Css + """
+:root { --bad-edge:color-mix(in srgb,var(--bad) 45%,var(--card)); --bad-fill:color-mix(in srgb,var(--bad) 12%,var(--card));
+  --warn-edge:color-mix(in srgb,var(--warn) 45%,var(--card)); --warn-fill:color-mix(in srgb,var(--warn) 10%,var(--card)); }
 * { box-sizing:border-box; margin:0; }
-html,body { height:100%; }
-body { background:var(--bg); color:var(--text); font:14px/1.45 "Segoe UI",system-ui,sans-serif; display:flex; }
+html,body { min-height:100%; }
+body { background:var(--bg); color:var(--text); font:14px/1.45 var(--font); }
 .mono { font-family:Consolas,monospace; }
-/* ---- sidebar ---- */
-aside { width:218px; flex:none; background:var(--card); border-right:1px solid var(--line); padding:18px 14px 16px; position:sticky; top:0; height:100vh; display:flex; flex-direction:column; }
-.brandrow { display:flex; align-items:center; gap:11px; padding:0 4px 22px; }
-.brandrow svg { width:44px; height:44px; flex:none; }
-.brand { font-size:17px; font-weight:700; line-height:1.2; }
-.brandsub { font-size:10.5px; color:var(--faint); }
-.navbtn { display:flex; align-items:center; gap:10px; width:100%; background:transparent; border:0; color:var(--dim);
-  font:13.5px "Segoe UI",sans-serif; padding:10px 12px; margin:2px 0; border-radius:10px; cursor:pointer; text-align:left; }
-.navbtn .glyph { width:24px; margin-right:-2px; flex:none; text-align:center; font-size:16px; line-height:1;
-  font-family:"Segoe UI Symbol","Segoe UI Emoji","Segoe UI",sans-serif; color:var(--dim); }
-.navbtn:hover { background:var(--card2); }
-.navbtn.active { background:var(--card2); color:var(--text); font-weight:600; }
-.navbtn.active .glyph { color:var(--accent2); }
-.aside-bottom { margin-top:auto; }
-.aside-foot { padding:0 4px 4px; font-size:11px; color:var(--dim); display:flex; align-items:center; gap:8px; }
-.aside-build { padding:6px 4px 0; font-size:10.5px; color:var(--faint); }
+/* ---- header: the way back to the fleet, the logo and name with this machine under it, the menu, then the state and Blackout ---- */
+.apphead { display:flex; align-items:center; flex-wrap:wrap; gap:12px 18px; padding:16px 24px 18px; }
+.fleetback { display:none; align-items:center; min-height:36px; padding:0 14px; border-radius:10px; background:var(--raised); border:1px solid var(--line2);
+  color:var(--text); text-decoration:none; font-size:14px; white-space:nowrap; }
+.fleetback:hover { border-color:var(--accent); }
+.brandrow { display:flex; align-items:center; gap:11px; min-width:0; }
+.brandrow svg { width:38px; height:38px; flex:none; }
+.brand { font-size:18px; font-weight:700; line-height:1.2; color:var(--accent); }
+.brandsub { font-size:12px; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.menu { display:flex; gap:2px; padding:3px; background:var(--card); border:1px solid var(--line); border-radius:12px; }
+.navbtn { display:flex; align-items:center; justify-content:center; background:transparent; border:0; color:var(--dim);
+  font:13px var(--font); padding:7px 16px; border-radius:9px; cursor:pointer; white-space:nowrap; }
+.navbtn:hover { background:var(--raised); color:var(--text); }
+.navbtn.active { background:var(--grad); color:var(--ongrad); font-weight:600; }
+.navbtn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.headright { margin-left:auto; display:flex; align-items:center; gap:18px; }
+.state { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--dim); white-space:nowrap; }
 .dot { width:8px; height:8px; border-radius:50%; background:var(--faint); flex:none; }
-.dot.ok { background:var(--good); } .dot.bad { background:var(--danger); }
+.dot.ok { background:var(--good); } .dot.bad { background:var(--bad); }
 /* ---- main ---- */
-main { flex:1; padding:22px 26px 16px; min-width:0; }
+main { padding:0 6px 24px 24px; min-width:0; } /* the cards' own 18 px right margin makes the right edge 24 */
 .page { display:none; } .page.active { display:block; }
-h1 { font-size:24px; font-weight:700; margin:0 0 18px 2px; }
-h1 .sub { font-size:12.5px; font-weight:400; color:var(--faint); margin-left:12px; }
 .dashstatus { font-size:14px; font-weight:600; margin:0 0 14px 2px; }
 .dashstatus.warn { color:var(--warn); }
-.card { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:18px 20px; margin:0 12px 16px 0; }
-.cardhead { display:flex; align-items:center; gap:12px; margin-bottom:15px; }
-.tile { width:34px; height:34px; border-radius:10px; background:var(--tile); border:1px solid var(--line2);
+.card { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:18px 20px; margin:0 18px 18px 0; }
+.cardhead { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+.tile { width:34px; height:34px; border-radius:10px; background:var(--inset); border:1px solid var(--line);
   display:flex; align-items:center; justify-content:center; color:var(--accent); font-size:16px; flex:none; }
 .cardtitle { font-size:15.5px; font-weight:600; }
-.cardsub { font-size:11.5px; color:var(--faint); }
+.cardsub { font-size:13px; color:var(--faint); }
 .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:12px; }
 .tiles { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:0; }
 @media (max-width:1100px){ .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 /* CPU | GPU sections, each with four inset stats (MiniStat on the desktop) */
 .procs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:4px; }
 @media (max-width:1100px){ .procs { grid-template-columns:minmax(0,1fr); } }
-.minis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
-.mini { background:var(--inset); border:1px solid var(--line); border-radius:11px; padding:13px 16px; margin-right:10px; min-width:0; }
-.mini .k { font-size:11px; font-weight:600; color:var(--faint); }
-.mini .v { font-size:30px; font-weight:700; margin:4px 0 2px; line-height:1.15; white-space:nowrap; }
-.mini .sub { font-size:11.5px; color:var(--faint); min-height:15px; }
-.stat { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 20px; margin:0 12px 12px 0; min-width:0; }
-.stat .k { font-size:10.5px; font-weight:600; text-transform:uppercase; color:var(--faint); }
-.stat .v { font-size:36px; font-weight:700; margin:4px 0 2px; line-height:1.15; white-space:nowrap; }
-.stat .sub { font-size:11.5px; color:var(--faint); min-height:15px; }
-/* Cooling page: same cards as the desktop (Fan Control, then Fan curve) */
-#page-cooling .card { margin-right:0; }
-.cardhead .badge { margin-left:auto; align-self:flex-start; font-size:12px; font-weight:600; display:flex; align-items:center; gap:7px; color:var(--faint); }
+.minis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.mini { background:var(--inset); border:1px solid var(--line); border-radius:11px; padding:13px 16px; min-width:0; }
+.mini .k { font-size:13px; color:var(--faint); }
+.mini .v { font-size:30px; font-weight:700; margin:4px 0 2px; line-height:1.15; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.mini .sub { font-size:12px; color:var(--faint); min-height:15px; }
+.stat { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:18px 20px; margin:0 18px 18px 0; min-width:0; }
+.stat .k { font-size:13px; color:var(--faint); }
+.stat .v { font-size:36px; font-weight:700; margin:4px 0 2px; line-height:1.15; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.stat .sub { font-size:12px; color:var(--faint); min-height:15px; }
+/* Cooling page: same cards as the desktop (Fan control, then Fan curve) */
+.cardhead .badge { margin-left:auto; align-self:flex-start; font-size:13px; font-weight:600; display:flex; align-items:center; gap:7px; color:var(--faint); }
 .cardhead .badge i { width:9px; height:9px; border-radius:50%; background:currentColor; }
-.cardhead .badge.ok { color:var(--good); } .cardhead .badge.bad { color:var(--danger); }
+.cardhead .badge.ok { color:var(--good); } .cardhead .badge.bad { color:var(--bad); }
 .ctl { display:flex; align-items:center; gap:10px; margin:0 0 12px; flex-wrap:wrap; }
-.ctl > label { font-size:12px; color:var(--dim); min-width:58px; }
-.chips { display:flex; gap:6px; }
-.chip { background:var(--card2); border:1px solid var(--line2); color:var(--text); border-radius:10px; padding:6px 14px; font:12.5px "Segoe UI",sans-serif; cursor:pointer; }
-.chip.on { background:var(--grad); color:var(--ink); border-color:transparent; font-weight:600; }
-.chip:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
-/* the effect dropdown (#214): a native <select>, a rounded rectangle like the chips */
-select.effsel { appearance:none; -webkit-appearance:none; border-radius:10px; min-height:36px; min-width:150px; padding:6px 2.2em 6px 14px; font:600 12.5px "Segoe UI",sans-serif; cursor:pointer;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a0a6b3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .8em center/.75em, var(--card2); }
-select.effsel:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
-select.effsel option { background:var(--card2); color:var(--text); }
-.readout { font-size:13px; font-weight:600; color:var(--accent2); margin-left:6px; }
-/* gradient slider, like the desktop DmSlider */
+.ctl > label { font-size:13px; color:var(--dim); min-width:58px; }
+.segbar > button { min-height:32px; font-size:14px; }
+/* the effect dropdown (#214): a native <select>, a rounded rectangle like the fields */
+select.effsel { appearance:none; -webkit-appearance:none; border-radius:10px; min-height:32px; min-width:150px; padding:5px 2.2em 5px 12px; font:14px var(--font); cursor:pointer;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237682A8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .8em center/.75em, var(--inset); }
+select.effsel:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+select.effsel option { background:var(--raised); color:var(--text); }
+.readout { font-size:13px; font-weight:600; color:var(--text); margin-left:6px; font-variant-numeric:tabular-nums; }
+/* slider: the accent fills it up to the thumb */
 input.gslider { -webkit-appearance:none; appearance:none; flex:1; max-width:460px; height:10px; border-radius:5px; border:1px solid var(--line);
-  background:var(--grad) 0/var(--pct,0%) 100% no-repeat, var(--inset); cursor:pointer; }
-input.gslider::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; border-radius:50%; background:var(--text); border:0; box-shadow:0 1px 4px rgba(0,0,0,.5); }
-input.gslider::-moz-range-thumb { width:22px; height:22px; border-radius:50%; background:var(--text); border:0; }
-.pct { font-size:13px; font-weight:600; color:var(--accent2); min-width:40px; }
-.coolline { font-size:13px; font-weight:600; margin:14px 0 10px; }
+  background:linear-gradient(var(--accent),var(--accent)) 0/var(--pct,0%) 100% no-repeat, var(--inset); cursor:pointer; }
+input.gslider::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; border-radius:50%; background:#fff; border:1px solid var(--line2); box-shadow:0 1px 3px rgba(0,0,0,.3); }
+input.gslider::-moz-range-thumb { width:22px; height:22px; border-radius:50%; background:#fff; border:1px solid var(--line2); }
+.pct { font-size:13px; font-weight:600; color:var(--text); min-width:40px; }
+.coolline { font-size:14px; font-weight:600; margin:14px 0 10px; font-variant-numeric:tabular-nums; }
 .coolline.warn { color:var(--warn); }
-.fanline { font-size:12.5px; color:var(--warn); font-weight:600; }
+.fanline { font-size:13px; color:var(--warn); font-weight:600; }
 .fanline.ok { color:var(--dim); font-weight:400; }
-.devrow { display:flex; justify-content:space-between; gap:10px; background:var(--inset); border:1px solid var(--line); border-radius:10px; padding:8px 12px; font-size:12.5px; }
-.devrow .id { font-family:Consolas,monospace; color:var(--faint); font-size:11px; margin-left:auto; margin-right:12px; }
-.devrow .r { color:var(--accent2); font-weight:600; white-space:nowrap; }
+.devrow { display:flex; justify-content:space-between; gap:10px; background:var(--inset); border:1px solid var(--line); border-radius:10px; padding:8px 12px; font-size:13px; }
+.devrow .id { font-family:Consolas,monospace; color:var(--faint); font-size:12px; margin-left:auto; margin-right:12px; }
+.devrow .r { color:var(--text); font-weight:600; white-space:nowrap; }
 #curveSvg { width:100%; height:340px; display:block; touch-action:none; user-select:none; }
 #curveSvg .h { cursor:move; }
 #curveCard.idle #curveSvg { opacity:.6; }
 /* "Fans right now": same pills as the desktop dashboard */
 .fangrid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0 8px; }
 @media (max-width:1100px){ .fangrid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-.fanpill { display:flex; justify-content:space-between; gap:10px; background:var(--inset); border:1px solid var(--line); border-radius:9px;
+.fanpill { display:flex; justify-content:space-between; gap:10px; background:var(--inset); border:1px solid var(--line); border-radius:10px;
   padding:10px 14px; margin-bottom:8px; font-size:13px; min-width:0; }
 .fanpill .n { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.fanpill .r { color:var(--accent2); font-weight:600; white-space:nowrap; }
+.fanpill .r { color:var(--text); font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .fanpill .r.none { color:var(--faint); font-weight:400; }
-.dashwarn { color:var(--warn); font-size:12px; margin:2px 0 2px 2px; }
-.v.good { color:var(--good); } .v.warn { color:var(--warn); } .v.bad { color:var(--danger); }
+.dashwarn { color:var(--warn); font-size:13px; margin:2px 0 2px 2px; }
+.v.good { color:var(--good); } .v.warn { color:var(--warn); } .v.bad { color:var(--bad); }
 /* banner */
-.banner { display:none; border-radius:12px; padding:13px 16px; margin-bottom:16px; font-size:13.5px; border:1px solid; }
-.banner.bad { display:block; background:rgba(239,68,68,.1); border-color:var(--danger); color:var(--danger); }
-.banner.warn { display:block; background:rgba(251,191,36,.08); border-color:var(--warn); color:var(--warn); }
+.banner { display:none; border-radius:12px; padding:13px 16px; margin-bottom:16px; font-size:14px; border:1px solid; }
+.banner.bad { display:block; background:var(--bad-fill); border-color:var(--bad-edge); color:var(--bad); }
+.banner.warn { display:block; background:var(--warn-fill); border-color:var(--warn-edge); color:var(--warn); }
 /* controls */
 .row { display:flex; align-items:center; gap:14px; margin:11px 0; flex-wrap:wrap; }
-.row label { min-width:118px; font-size:13px; color:var(--dim); }
-.row .val { min-width:64px; text-align:right; font-family:Consolas,monospace; font-size:13.5px; }
-select, input[type=color] { background:var(--card2); border:1px solid var(--line2); color:var(--text); border-radius:8px; padding:7px 10px; font-size:13px; }
+.row label { min-width:118px; font-size:14px; color:var(--dim); }
+.row .val { min-width:64px; text-align:right; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+select, input[type=color] { background:var(--inset); border:1px solid var(--line2); color:var(--text); border-radius:10px; padding:7px 10px; font-size:14px; }
+select:focus, input:focus-visible { border-color:var(--accent); outline:none; }
 input[type=range] { flex:1; max-width:340px; accent-color:var(--accent); height:22px; }
 input[type=color] { padding:3px 5px; width:52px; height:36px; cursor:pointer; }
+/* switch: 40 × 22, the gradient when on */
 .toggle { position:relative; width:40px; height:22px; flex:none; }
 .toggle input { opacity:0; width:0; height:0; position:absolute; }
 .toggle .tk { position:absolute; inset:0; background:var(--line2); border-radius:11px; cursor:pointer; transition:.15s; }
-.toggle .tk:before { content:""; position:absolute; width:16px; height:16px; border-radius:50%; background:var(--text); left:3px; top:3px; transition:.15s; }
+.toggle .tk:before { content:""; position:absolute; width:16px; height:16px; border-radius:50%; background:#fff; left:3px; top:3px; transition:.15s; }
 .toggle input:checked + .tk { background:var(--grad); }
 .toggle input:checked + .tk:before { transform:translateX(18px); }
-.toggle input:focus-visible + .tk { outline:2px solid var(--accent2); outline-offset:2px; }
-/* sidebar bottom: the desktop's toggle rows, then status + build line */
-.togglerow { display:flex; align-items:center; justify-content:space-between; padding:0 0 14px 4px; font-size:12.5px; font-weight:600; }
-.btn { background:var(--card2); border:1px solid var(--line2); color:var(--text); border-radius:10px; padding:8px 14px; font-size:12.5px; cursor:pointer; }
-.btn:hover { opacity:.85; }
-.btn.primary { background:var(--grad); color:var(--ink); font-weight:600; border:0; }
+.toggle input:focus-visible + .tk { outline:2px solid var(--accent); outline-offset:2px; }
+.togglerow { display:flex; align-items:center; gap:10px; font-size:14px; cursor:pointer; white-space:nowrap; }
+.btn { background:var(--raised); border:1px solid var(--line2); color:var(--text); border-radius:10px; min-height:28px; padding:4px 12px; font:14px var(--font); cursor:pointer; }
+.btn:hover { border-color:var(--accent); }
 .note { font-size:12px; color:var(--faint); margin-top:8px; line-height:1.5; }
-/* swatches */
+/* swatches: the real LED colours, not theme colours */
 .swatches { display:flex; gap:8px; flex-wrap:wrap; }
 .swatch { width:30px; height:30px; border-radius:8px; border:1px solid var(--line2); cursor:pointer; display:inline-flex; align-items:center; justify-content:center; font-weight:900; font-size:18px; line-height:1; }
-.swatch.sel { box-shadow:0 0 0 3px var(--bg), 0 0 0 5px var(--text); transform:scale(1.12); } /* selected: a tick + a white ring, visible on every colour */
-.preview { width:52px; height:34px; border-radius:9px; background:#8000ff; border:1px solid var(--line2); }
+.swatch.sel { box-shadow:0 0 0 3px var(--bg), 0 0 0 5px var(--text); transform:scale(1.12); } /* selected: a tick + a ring, visible on every colour */
+.preview { width:52px; height:34px; border-radius:10px; background:#8000ff; border:1px solid var(--line2); }
 .preview.rainbow { background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00) 0/200% 100%; animation:rb var(--rbs,7s) linear infinite; }
 .preview.christmas { background:linear-gradient(90deg,#d40000 0 9%,#00c80c 16% 34%,#0a28e6 41% 59%,#ff4000 66% 84%,#d40000 91%) 0/200% 100%; animation:rb var(--rbs,7s) linear infinite; }
 .preview.gta6 { background:linear-gradient(90deg,#ff2800,#ff0046,#ff0078,#ff00be,#7800ff,#2800ff,#0019ff,#2800ff,#7800ff,#ff00be,#ff0078,#ff0046,#ff2800) 0/200% 100%; animation:rb var(--rbs,7s) linear infinite; }
@@ -150,41 +144,42 @@ input[type=color] { padding:3px 5px; width:52px; height:36px; cursor:pointer; }
 @media (prefers-reduced-motion: reduce){ .preview.rainbow, .preview.gta6, .preview.christmas { animation:none; } }
 /* table */
 table { width:100%; border-collapse:collapse; font-size:13px; }
-th { text-align:left; color:var(--dim); font-weight:500; font-size:11.5px; text-transform:uppercase; letter-spacing:.4px; padding:7px 10px; border-bottom:1px solid var(--line); }
-td { padding:8px 10px; border-bottom:1px solid var(--line); color:var(--text); }
+th { text-align:left; color:var(--dim); font-weight:600; font-size:12px; padding:7px 10px; border-bottom:1px solid var(--line); }
+td { padding:8px 10px; border-bottom:1px solid var(--line); color:var(--text); font-variant-numeric:tabular-nums; }
 tr:last-child td { border-bottom:0; }
 td.dim { color:var(--dim); }
-.pill { display:inline-block; padding:2px 9px; border-radius:9px; font-size:11px; border:1px solid var(--line2); color:var(--dim); }
-.pill.fan { color:var(--accent); border-color:rgba(255,122,69,.4); }
+.pill { display:inline-block; padding:2px 9px; border-radius:10px; font-size:12px; border:1px solid var(--line2); color:var(--dim); }
+.pill.fan { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 45%,var(--card)); }
 /* toast */
-#toast { position:fixed; right:22px; bottom:22px; background:var(--card2); border:1px solid var(--line2); border-radius:10px;
+#toast { position:fixed; right:22px; bottom:22px; background:var(--raised); border:1px solid var(--line2); border-radius:10px;
   padding:11px 16px; font-size:13px; color:var(--text); opacity:0; transform:translateY(8px); transition:.2s; pointer-events:none; }
 #toast.show { opacity:1; transform:none; }
-#toast.err { border-color:var(--danger); color:var(--danger); }
-@media (max-width:760px){ aside{width:64px} .brandrow div,.navbtn .lbl,.aside-foot span,.togglerow span:first-child,.aside-build{display:none} .brandrow svg{width:36px;height:36px} .navbtn{justify-content:center} .tiles{grid-template-columns:repeat(2,minmax(0,1fr))} .fangrid{grid-template-columns:minmax(0,1fr)} }
+#toast.err { border-color:var(--bad); color:var(--bad); }
+/* a phone: the menu takes its own row, its tabs share the width */
+@media (max-width:760px){ .apphead{padding:12px 14px 14px} main{padding:0 0 18px 14px} .card,.stat{margin:0 14px 14px 0} .menu{order:3;width:100%} .navbtn{flex:1 1 0;padding:9px 4px}
+  .minis{grid-template-columns:repeat(2,minmax(0,1fr))} .tiles{grid-template-columns:repeat(2,minmax(0,1fr))} .fangrid{grid-template-columns:minmax(0,1fr)} }
 </style>
 </head>
 <body>
-<aside>
-  <div class="brandrow"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4f8cff"/><stop offset=".5" stop-color="#d06cd8"/><stop offset="1" stop-color="#ff7a45"/></linearGradient><clipPath id="ld"><path d="M11.5 12H32.5A20 20 0 0 1 32.5 52H11.5Z"/></clipPath></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#lg)"/><g clip-path="url(#ld)" fill="#0f1115"><rect x="11.5" y="12" width="8.25" height="40" rx="2.48"/><rect x="22.75" y="12" width="8.25" height="40" rx="2.48"/><rect x="34" y="12" width="8.25" height="40" rx="2.48"/><rect x="45.25" y="12" width="8.25" height="40" rx="2.48"/></g></svg><div><div class="brand">DeviceMaster</div><div class="brandsub">FAN · RGB · LCD</div></div></div>
-  <a class="navbtn" id="fleetBack" href="../../" style="display:none;text-decoration:none"><span class="glyph">⇠</span><span class="lbl">All servers</span></a>
-  <button class="navbtn active" data-page="dashboard"><span class="glyph">⌂</span><span class="lbl">Dashboard</span></button>
-  <button class="navbtn" data-page="cooling"><span class="glyph">❄</span><span class="lbl">Cooling</span></button>
-  <button class="navbtn" data-page="lighting"><span class="glyph">◈</span><span class="lbl">Lighting</span></button>
-
-  <button class="navbtn" data-page="devices"><span class="glyph">⚙</span><span class="lbl">Devices</span></button>
-  <div class="aside-bottom">
-    <label class="togglerow" for="blackout"><span>🌙&nbsp; Blackout Mode</span>
+<header class="apphead">
+  <a class="fleetback" id="fleetBack" href="../../">← All servers</a>
+  <div class="brandrow"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#22D3EE"/><stop offset="1" stop-color="#A855F7"/></linearGradient><clipPath id="ld"><path d="M11.5 12H32.5A20 20 0 0 1 32.5 52H11.5Z"/></clipPath></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#lg)"/><g clip-path="url(#ld)" fill="#0A1228"><rect x="11.5" y="12" width="8.25" height="40" rx="2.48"/><rect x="22.75" y="12" width="8.25" height="40" rx="2.48"/><rect x="34" y="12" width="8.25" height="40" rx="2.48"/><rect x="45.25" y="12" width="8.25" height="40" rx="2.48"/></g></svg><div><div class="brand">DeviceMaster</div><div class="brandsub" id="asideBuild"></div></div></div>
+  <nav class="menu">
+    <button class="navbtn active" data-page="dashboard">Dashboard</button>
+    <button class="navbtn" data-page="cooling">Cooling</button>
+    <button class="navbtn" data-page="lighting">Lighting</button>
+    <button class="navbtn" data-page="devices">Devices</button>
+  </nav>
+  <div class="headright">
+    <div class="state"><div class="dot" id="dot"></div><span id="foot">connecting…</span></div>
+    <label class="togglerow" for="blackout"><span>Blackout</span>
       <span class="toggle"><input type="checkbox" id="blackout"><span class="tk"></span></span></label>
-    <div class="aside-foot"><div class="dot" id="dot"></div><span id="foot">connecting…</span></div>
-    <div class="aside-build" id="asideBuild"></div>
   </div>
-</aside>
+</header>
 <main>
 
   <!-- ============ DASHBOARD ============ -->
   <section class="page active" id="page-dashboard">
-    <h1>Dashboard<span class="sub">the whole machine at a glance</span></h1>
     <div class="dashstatus" id="dashStatus">Connecting…</div>
     <div class="tiles">
 
@@ -194,11 +189,11 @@ td.dim { color:var(--dim); }
     <div class="procs">
       <div class="card">
         <div class="cardhead"><div class="tile">▦</div><div><div class="cardtitle">CPU</div><div class="cardsub" id="cpuName">—</div></div></div>
-        <div class="minis"><div class="mini"><div class="k">TEMPERATURE</div><div class="v" id="cpuTemp">—</div><div class="sub" id="cpuTempSub"></div></div><div class="mini"><div class="k">LOAD</div><div class="v" id="cpuLoad">—</div><div class="sub" id="cpuLoadSub"></div></div><div class="mini"><div class="k">POWER</div><div class="v" id="cpuPower">—</div><div class="sub" id="cpuPowerSub"></div></div><div class="mini"><div class="k">RAM</div><div class="v" id="cpuRam">—</div><div class="sub" id="cpuRamSub"></div></div></div>
+        <div class="minis"><div class="mini"><div class="k">Temperature</div><div class="v" id="cpuTemp">—</div><div class="sub" id="cpuTempSub"></div></div><div class="mini"><div class="k">Load</div><div class="v" id="cpuLoad">—</div><div class="sub" id="cpuLoadSub"></div></div><div class="mini"><div class="k">Power</div><div class="v" id="cpuPower">—</div><div class="sub" id="cpuPowerSub"></div></div><div class="mini"><div class="k">RAM</div><div class="v" id="cpuRam">—</div><div class="sub" id="cpuRamSub"></div></div></div>
       </div>
       <div class="card">
         <div class="cardhead"><div class="tile">▤</div><div><div class="cardtitle">GPU</div><div class="cardsub" id="gpuName">—</div></div></div>
-        <div class="minis"><div class="mini"><div class="k">TEMPERATURE</div><div class="v" id="gpuTemp">—</div><div class="sub" id="gpuTempSub"></div></div><div class="mini"><div class="k">LOAD</div><div class="v" id="gpuLoad">—</div><div class="sub" id="gpuLoadSub"></div></div><div class="mini"><div class="k">POWER</div><div class="v" id="gpuPower">—</div><div class="sub" id="gpuPowerSub"></div></div><div class="mini"><div class="k">VRAM</div><div class="v" id="gpuVram">—</div><div class="sub" id="gpuVramSub"></div></div></div>
+        <div class="minis"><div class="mini"><div class="k">Temperature</div><div class="v" id="gpuTemp">—</div><div class="sub" id="gpuTempSub"></div></div><div class="mini"><div class="k">Load</div><div class="v" id="gpuLoad">—</div><div class="sub" id="gpuLoadSub"></div></div><div class="mini"><div class="k">Power</div><div class="v" id="gpuPower">—</div><div class="sub" id="gpuPowerSub"></div></div><div class="mini"><div class="k">VRAM</div><div class="v" id="gpuVram">—</div><div class="sub" id="gpuVramSub"></div></div></div>
       </div>
     </div>
     <div class="card">
@@ -210,17 +205,16 @@ td.dim { color:var(--dim); }
 
   <!-- ============ COOLING ============ -->
   <section class="page" id="page-cooling">
-    <h1>Cooling<span class="sub">fan curve</span></h1>
       <div class="card">
-        <div class="cardhead"><div class="tile">✻</div><div><div class="cardtitle">Fan Control</div><div class="cardsub" id="fanSub">every fan in the system</div></div>
+        <div class="cardhead"><div class="tile">✻</div><div><div class="cardtitle">Fan control</div><div class="cardsub" id="fanSub">every fan in the system</div></div>
           <div class="badge" id="fanBadge"><i></i><span>…</span></div></div>
-        <div class="ctl" id="sourceRow"><label>Follows</label><div class="chips" id="sourceChips"></div><span class="readout" id="curveReadout"></span></div>
+        <div class="ctl" id="sourceRow"><label>Follows</label><div class="segbar" id="sourceChips" role="group" aria-label="Follows"></div><span class="readout" id="curveReadout"></span></div>
         <div class="coolline" id="coolTemps">—</div>
         <div class="fanline" id="fanLine"></div>
       </div>
     <div class="card" id="curveCard">
       <div class="cardhead"><div class="tile">〜</div><div><div class="cardtitle">Fan curve</div><div class="cardsub" id="curveSub"></div></div>
-        <button class="btn" id="curveReset" style="margin-left:auto;align-self:flex-start">↺&nbsp; Reset</button></div>
+        <button class="btn" id="curveReset" style="margin-left:auto;align-self:flex-start">↺ Reset</button></div>
       <svg id="curveSvg" aria-label="Fan curve: temperature to fan duty"></svg>
       <div class="note">Below the first point the fans hold its duty, above the second they hold that one; both points at one duty keep the fans at that speed. If the temperature can't be read, every fan goes to 100%.</div>
     </div>
@@ -228,7 +222,6 @@ td.dim { color:var(--dim); }
 
   <!-- ============ LIGHTING ============ -->
   <section class="page" id="page-lighting">
-    <h1>Lighting<span class="sub">one colour or an effect across every LED</span></h1>
     <div class="card">
       <div class="cardhead"><div class="tile">◈</div><div><div class="cardtitle">Lighting</div><div class="cardsub">applies to every LED this machine drives</div></div></div>
       <div class="row"><label>Enabled</label>
@@ -255,7 +248,7 @@ td.dim { color:var(--dim); }
 
   <!-- ============ DEVICES ============ -->
   <section class="page" id="page-devices">
-    <h1>Devices<span class="sub"><span id="devCount2">…</span> — every fan this machine reports.</span></h1>
+    <div class="dashstatus"><span id="devCount2">…</span>, every fan this machine reports</div>
     <div class="card">
       <table><thead><tr><th>Hub</th><th>Channel</th><th>Device</th><th>RPM</th><th>Duty</th><th>Type</th></tr></thead>
       <tbody id="devices2"></tbody></table>
@@ -265,6 +258,7 @@ td.dim { color:var(--dim); }
 </main>
 <div id="toast"></div>
 <script>
+""" + WebTheme.Script + """
 const $ = id => document.getElementById(id);
 /* escape device/agent-reported strings before they go into innerHTML: a tampered agent status or a
    malicious device name would otherwise inject script into the hub's authenticated origin (#144). */
@@ -422,7 +416,7 @@ function renderEffect(){
   $("rgbPreview").style.setProperty("--rbs", CYCLE_SECONDS[c.RgbSpeed || 3] + "s");
 }
 function updateRgbPreview(){
-  if (cfg && cfg.Control.RgbEffect >= 1 && !cfg.Control.RgbOff) { $("rgbPreview").style.background = ""; $("rgbHex").textContent = (EFFECTS[cfg.Control.RgbEffect] || ["", "EFFECT"])[1].toUpperCase(); return; }
+  if (cfg && cfg.Control.RgbEffect >= 1 && !cfg.Control.RgbOff) { $("rgbPreview").style.background = ""; $("rgbHex").textContent = (EFFECTS[cfg.Control.RgbEffect] || ["", "Effect"])[1]; return; }
   const v = $("rgbColor").value, b = $("rgbBright").value/100;
   const r = Math.round(parseInt(v.slice(1,3),16)*b), g = Math.round(parseInt(v.slice(3,5),16)*b), bl = Math.round(parseInt(v.slice(5,7),16)*b);
   $("rgbPreview").style.background = `rgb(${r},${g},${bl})`;
@@ -449,13 +443,13 @@ function deviceCounts(s){
 function paintSlider(el){ const min=+el.min, max=+el.max; el.style.setProperty("--pct", ((el.value-min)/(max-min)*100) + "%"); }
 function chips(host, labels, selected, onPick){
   host.innerHTML = "";
-  labels.forEach((l, i) => { const b = document.createElement("button"); b.className = "chip" + (i === selected ? " on" : "");
+  labels.forEach((l, i) => { const b = document.createElement("button"); b.className = i === selected ? "on" : "";
     b.textContent = l; b.onclick = () => onPick(i); host.appendChild(b); });
 }
 function renderFanMode(){
   const c = cfg.Control, curve = c.Mode === 2, src = SOURCES.find(x => x[1] === c.Source) || SOURCES[2];
   chips($("sourceChips"), SOURCES.map(x => x[0]), SOURCES.indexOf(src), i => apply({source: SOURCES[i][1]}));
-  $("fanSub").textContent = curve ? `curve on ${src[0].toLowerCase()} · every fan in the system` : "control off · devices follow their own curves";
+  $("fanSub").textContent = curve ? `curve on ${src[0]} · every fan in the system` : "control off · devices follow their own curves";
   $("curveSub").textContent = `${c.Source === 3 ? "Hotter of CPU and GPU" : src[0]} temperature → fan duty · drag a point to change it`;
   $("curveCard").className = "card" + (curve ? "" : " idle");
   $("rgbOnEcho").textContent = c.RgbEnabled ? "on" : "off";
@@ -486,7 +480,7 @@ function drawCurve(){
   if (!curveDrag) curvePts = twoPoints(cfg.Control);
   const pw = W - L - R, ph = H - T - B, X = t => L + (t - lo) / (hi - lo) * pw, Y = d => T + (1 - d / 100) * ph;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  let g = `<defs><linearGradient id="cg" x1="0" x2="1"><stop offset="0" stop-color="#4f8cff"/><stop offset=".5" stop-color="#d06cd8"/><stop offset="1" stop-color="#ff7a45"/></linearGradient></defs>`;
+  let g = `<defs><linearGradient id="cg" x1="0" x2="1"><stop offset="0" stop-color="#22D3EE"/><stop offset="1" stop-color="#A855F7"/></linearGradient></defs>`;
   for (let d = 0; d <= 100; d += 10) g += `<line x1="${L}" x2="${L+pw}" y1="${Y(d)}" y2="${Y(d)}" stroke="var(--line)" opacity="${d % 50 ? .55 : 1}"/><text x="${L-6}" y="${Y(d)+4}" fill="var(--faint)" font-size="11" text-anchor="end">${d}%</text>`;
   const step = 10;
   for (let t = Math.ceil(lo/step)*step; t <= hi; t += step) g += `<line x1="${X(t)}" x2="${X(t)}" y1="${T}" y2="${T+ph}" stroke="var(--line)" opacity=".6"/><text x="${X(t)}" y="${T+ph+18}" fill="var(--faint)" font-size="11" text-anchor="middle">${t}°</text>`;
@@ -497,11 +491,11 @@ function drawCurve(){
   }
   if (liveCurve && !curveDrag) {
     const x = X(Math.min(hi, Math.max(lo, liveCurve[0])));
-    g += `<line x1="${x}" x2="${x}" y1="${T}" y2="${T+ph}" stroke="var(--accent2)" stroke-dasharray="3 3"/><circle cx="${x}" cy="${Y(liveCurve[1])}" r="5" fill="var(--accent2)"/>`
-       + `<text x="${Math.min(x+8, L+pw-120)}" y="${T+12}" fill="var(--accent2)" font-size="11">now ${liveCurve[0].toFixed(1)}° → ${liveCurve[1]}%</text>`;
+    g += `<line x1="${x}" x2="${x}" y1="${T}" y2="${T+ph}" stroke="var(--accent)" stroke-dasharray="3 3"/><circle cx="${x}" cy="${Y(liveCurve[1])}" r="5" fill="var(--accent)"/>`
+       + `<text x="${Math.min(x+8, L+pw-120)}" y="${T+12}" fill="var(--accent)" font-size="12">now ${liveCurve[0].toFixed(1)}° → ${liveCurve[1]}%</text>`;
   }
   curvePts.forEach((p, i) => {
-    g += `<circle class="h" data-i="${i}" cx="${X(p[0])}" cy="${Y(p[1])}" r="8" fill="var(--text)" stroke="var(--accent)" stroke-width="3"><title>${esc(p[0])} °C → ${esc(p[1])}%</title></circle>`;
+    g += `<circle class="h" data-i="${i}" cx="${X(p[0])}" cy="${Y(p[1])}" r="8" fill="var(--card)" stroke="var(--accent)" stroke-width="3"><title>${esc(p[0])} °C → ${esc(p[1])}%</title></circle>`;
     if (curveDrag && curveDrag.i === i) g += `<text x="${X(p[0])}" y="${Y(p[1])-16}" fill="var(--text)" font-size="11" text-anchor="middle">${esc(p[0])}° → ${esc(p[1])}%</text>`;
   });
   svg.innerHTML = g;
@@ -533,7 +527,7 @@ function tick(){
     const fans = devs;
     const deg = (v, d) => v == null ? "—" : v.toFixed(d) + "°";
     if (!s.Running) { $("dashStatus").textContent = "Control off — devices follow their own hardware/firmware curves."; }
-    else $("dashStatus").textContent = s.FailsafeActive ? `${s.SourceName} unavailable — FAILSAFE, all fans at 100%`
+    else $("dashStatus").textContent = s.FailsafeActive ? `${s.SourceName} unavailable: failsafe, all fans at 100%`
       : s.Mode === 2 ? `Curve on ${sourceLabel(s.SourceName)} → fans ${s.TargetDutyPercent}%`
       : "Control off — devices follow their own hardware/firmware curves.";
     $("dashStatus").className = "dashstatus" + (s.FailsafeActive ? " warn" : "");
@@ -564,7 +558,7 @@ function tick(){
     $("gpuVram").textContent = gb(s.VramUsedGb);          $("gpuVramSub").textContent = s.VramTotalGb != null ? `of ${Math.round(s.VramTotalGb)} GB` : "in use";
     // Cooling page: same lines as the desktop Fan Control card
     const badge = (id, text, cls) => { $(id).className = "badge " + cls; $(id).lastChild.textContent = text; };
-    const state = !s.Running ? ["Off",""] : s.FailsafeActive ? ["FAILSAFE","bad"] : ["Running","ok"];
+    const state = !s.Running ? ["Off",""] : s.FailsafeActive ? ["Failsafe","bad"] : ["Running","ok"];
     badge("fanBadge", state[0], state[1]);
     $("coolTemps").textContent = s.FailsafeActive ? `${sourceLabel(s.SourceName)} unavailable — all fans at 100%`
       : `CPU ${deg(s.CpuTemperatureC,0).replace("°"," °C")}   ·   GPU ${deg(s.GpuTemperatureC,0).replace("°"," °C")}`;
