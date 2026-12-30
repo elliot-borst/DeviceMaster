@@ -31,7 +31,7 @@ public sealed class CurveEditor : Canvas
 
     public CurveEditor()
     {
-        Height = 340;
+        MinHeight = 200; // fills its card; the page shrinks rather than the curve getting cramped
         Background = Brushes.Transparent; // hit-test the whole area while dragging
         ClipToBounds = true;
         SizeChanged += (_, _) => Redraw();
@@ -145,10 +145,10 @@ public sealed class CurveEditor : Canvas
         if (_liveTemp is { } live && _liveDuty is { } liveDuty)
         {
             var x = X(Math.Clamp(live, _range.Min, _range.Max));
-            Add(new Line { X1 = x, X2 = x, Y1 = PadTop, Y2 = Y(liveDuty), Stroke = Theme.Accent2, StrokeThickness = 1, StrokeDashArray = [3, 3] });
-            var dot = new Ellipse { Width = 10, Height = 10, Fill = Theme.Accent2 };
+            Add(new Line { X1 = x, X2 = x, Y1 = PadTop, Y2 = Y(liveDuty), Stroke = Theme.Accent, StrokeThickness = 1, StrokeDashArray = [3, 3] });
+            var dot = new Ellipse { Width = 10, Height = 10, Fill = Theme.Accent };
             Place(dot, x - 5, Y(liveDuty) - 5);
-            AddText($"fans {live:0.0}° → {liveDuty}%", Math.Min(x + 8, PadLeft + PlotWidth - 120), PadTop + 2, 120, TextAlignment.Left, Theme.Accent2);
+            AddText($"fans {live:0.0}° → {liveDuty}%", Math.Min(x + 8, PadLeft + PlotWidth - 120), PadTop + 2, 130, TextAlignment.Left, Theme.Accent);
         }
 
         // draggable points
@@ -160,7 +160,7 @@ public sealed class CurveEditor : Canvas
             {
                 Width = 16,
                 Height = 16,
-                Fill = Theme.Text,
+                Fill = Theme.Card,
                 Stroke = Theme.Accent,
                 StrokeThickness = 3,
                 Cursor = Cursors.SizeAll,
@@ -265,5 +265,5 @@ public sealed class CurveEditor : Canvas
     }
 
     private void AddText(string text, double left, double top, double width, TextAlignment align, Brush? brush = null) =>
-        Place(new TextBlock { Text = text, Width = width, TextAlignment = align, FontSize = 11, Foreground = brush ?? Theme.Faint }, left, top);
+        Place(new TextBlock { Text = text, Width = width, TextAlignment = align, FontSize = Theme.NoteSize, Foreground = brush ?? Theme.Faint }, left, top);
 }

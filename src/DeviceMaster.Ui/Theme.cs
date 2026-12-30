@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -6,82 +7,214 @@ using System.Windows.Media;
 
 namespace DeviceMaster.Ui;
 
-/// <summary>Dark theme shared with StarMaster: palette, card shells, buttons, dropdowns, sliders.</summary>
+/// <summary>
+/// The shared design guide's look (DESIGN.md, #267): colour roles for light and dark, type, card shells, buttons,
+/// switches, pick-one bars, drop-downs and sliders. The brushes are shared and mutable: <see cref="Apply"/> swaps
+/// their colours, so every element that uses one follows a theme change live.
+/// </summary>
 public static class Theme
 {
-    public static SolidColorBrush B(string hex)
+    // ---------- colour roles ----------
+
+    public static readonly SolidColorBrush Bg = new();
+    public static readonly SolidColorBrush Card = new();
+    /// <summary>Raised: buttons, menus.</summary>
+    public static readonly SolidColorBrush Raised = new();
+    /// <summary>Inset: rows, tiles and fields in a card.</summary>
+    public static readonly SolidColorBrush Inset = new();
+    /// <summary>Line: card edges, dividers, tracks.</summary>
+    public static readonly SolidColorBrush Line = new();
+    /// <summary>Strong line: button and field edges.</summary>
+    public static readonly SolidColorBrush Line2 = new();
+    public static readonly SolidColorBrush Text = new();
+    /// <summary>Text, secondary.</summary>
+    public static readonly SolidColorBrush Dim = new();
+    /// <summary>Text, faint.</summary>
+    public static readonly SolidColorBrush Faint = new();
+    /// <summary>Accent: links, icons, the app's name.</summary>
+    public static readonly SolidColorBrush Accent = new();
+    /// <summary>A soft hover fill for tabs, menu rows and plain buttons.</summary>
+    public static readonly SolidColorBrush Hover = new();
+    /// <summary>Text on the gradient.</summary>
+    public static readonly SolidColorBrush Ink = new();
+
+    // states only: green, amber, orange, red
+    public static readonly SolidColorBrush Good = new();
+    public static readonly SolidColorBrush Warn = new();
+    public static readonly SolidColorBrush Orange = new();
+    public static readonly SolidColorBrush Danger = new();
+
+    public static readonly SolidColorBrush CloseHover = Frozen(0xC4, 0x2B, 0x1C);
+
+    private static readonly GradientStop GradFrom = new(Color.FromRgb(0x22, 0xD3, 0xEE), 0);
+    private static readonly GradientStop GradTo = new(Color.FromRgb(0xA8, 0x55, 0xF7), 1);
+
+    /// <summary>The one gradient, left to right: what is picked, switched on or the main action.</summary>
+    public static readonly LinearGradientBrush Grad = new(new GradientStopCollection { GradFrom, GradTo }, 0);
+
+    public static LinearGradientBrush AccentGrad() => Grad;
+
+    /// <summary>True while the dark palette is in use.</summary>
+    public static bool IsDark { get; private set; } = true;
+
+    /// <summary>Raised after <see cref="Apply"/> changed the palette.</summary>
+    public static event Action? Changed;
+
+    // ---------- type ----------
+
+    public static readonly FontFamily Font = new("Segoe UI Variable Text, Segoe UI");
+    /// <summary>The same font's display cut, for the page title and big figures.</summary>
+    public static readonly FontFamily DisplayFont = new("Segoe UI Variable Display, Segoe UI");
+    public static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    public static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
+
+    public const double PageTitleSize = 28;
+    public const double AppNameSize = 18;
+    public const double CardTitleSize = 15.5;
+    public const double BodySize = 14;
+    public const double DetailSize = 13;
+    public const double NoteSize = 12;
+
+    static Theme() => Apply(dark: true);
+
+    /// <summary>Switches every brush to the dark or light palette (Windows' high contrast colours win over both).</summary>
+    public static void Apply(bool dark)
+    {
+        IsDark = dark;
+        if (SystemParameters.HighContrast)
+        {
+            ApplyHighContrast();
+        }
+        else if (dark)
+        {
+            Set(Bg, "#0B0E16"); Set(Card, "#141A2B"); Set(Raised, "#171D33"); Set(Inset, "#0F1322");
+            Set(Line, "#232A45"); Set(Line2, "#323C5E"); Set(Text, "#E6ECFB"); Set(Dim, "#94A0C2");
+            Set(Faint, "#7682A8"); Set(Accent, "#79B0FF"); Set(Hover, "#1E2642"); Set(Ink, "#0A1228");
+            Set(Good, "#34D399"); Set(Warn, "#FBBF24"); Set(Orange, "#FB923C"); Set(Danger, "#F87171");
+            GradFrom.Color = Color.FromRgb(0x22, 0xD3, 0xEE);
+            GradTo.Color = Color.FromRgb(0xA8, 0x55, 0xF7);
+        }
+        else
+        {
+            Set(Bg, "#E9EDF7"); Set(Card, "#FFFFFF"); Set(Raised, "#F1F4FC"); Set(Inset, "#F4F6FC");
+            Set(Line, "#D6DDEE"); Set(Line2, "#B9C3DC"); Set(Text, "#141A2B"); Set(Dim, "#4A5573");
+            Set(Faint, "#5F6A8A"); Set(Accent, "#2F5FC4"); Set(Hover, "#E4E9F6"); Set(Ink, "#0A1228");
+            Set(Good, "#047857"); Set(Warn, "#A16207"); Set(Orange, "#C2410C"); Set(Danger, "#C42B1C");
+            GradFrom.Color = Color.FromRgb(0x22, 0xD3, 0xEE);
+            GradTo.Color = Color.FromRgb(0xA8, 0x55, 0xF7);
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>Under Windows' high contrast the system's own colours replace the palette (DESIGN.md).</summary>
+    private static void ApplyHighContrast()
+    {
+        Bg.Color = Card.Color = Inset.Color = SystemColors.WindowColor;
+        Raised.Color = Hover.Color = SystemColors.ControlColor;
+        Line.Color = SystemColors.GrayTextColor;
+        Line2.Color = Text.Color = Dim.Color = SystemColors.WindowTextColor;
+        Faint.Color = SystemColors.GrayTextColor;
+        Accent.Color = SystemColors.HotTrackColor;
+        Ink.Color = SystemColors.HighlightTextColor;
+        GradFrom.Color = GradTo.Color = SystemColors.HighlightColor;
+        Good.Color = Warn.Color = Orange.Color = Danger.Color = SystemColors.WindowTextColor;
+    }
+
+    private static void Set(SolidColorBrush brush, string hex) => brush.Color = Parse(hex);
+
+    public static Color Parse(string hex)
     {
         hex = hex.TrimStart('#');
-        var brush = new SolidColorBrush(Color.FromRgb(
-            Convert.ToByte(hex[..2], 16), Convert.ToByte(hex.Substring(2, 2), 16), Convert.ToByte(hex.Substring(4, 2), 16)));
+        return Color.FromRgb(Convert.ToByte(hex[..2], 16), Convert.ToByte(hex.Substring(2, 2), 16), Convert.ToByte(hex.Substring(4, 2), 16));
+    }
+
+    private static SolidColorBrush Frozen(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
         brush.Freeze();
         return brush;
     }
 
-    // "Thermal" palette: cool steel neutrals, signal-orange accent, and a cold-blue -> hot-orange
-    // gradient that matches the app icon (make_icon.py) and the headless web dashboard.
-    public static readonly Brush Bg = B("#0f1115");
-    public static readonly Brush Card = B("#171a20");
-    public static readonly Brush Card2 = B("#1d2129");
-    public static readonly Brush Line = B("#2a2f39");
-    public static readonly Brush Line2 = B("#3c4351");
-    public static readonly Brush Text = B("#eceef2");
-    public static readonly Brush Dim = B("#a0a6b3");
-    public static readonly Brush Faint = B("#6b7180");
-    public static readonly Brush Accent = B("#ff7a45");
-    public static readonly Brush Accent2 = B("#ffb08f");
+    // ---------- icons (Segoe Fluent Icons, one colour) ----------
 
-    /// <summary>The gradient's cold end — for "running normally / idle" states next to the hot accent.</summary>
-    public static readonly Brush Cool = B("#4f8cff");
-    public static readonly Brush Good = B("#34d399");
-    public static readonly Brush Warn = B("#fbbf24");
-    public static readonly Brush Danger = B("#ef4444");
-    public static readonly Brush Ink = B("#2a0e02");
-    public static readonly Brush Inset = B("#0c0e12");
-    public static readonly Brush TileBg = B("#1a1e26");
-    public static readonly FontFamily Mono = new("Consolas");
-
-    public static LinearGradientBrush AccentGrad()
+    public static TextBlock Icon(string glyph, double size = 16, Brush? brush = null) => new()
     {
-        // cold -> hot, through magenta so the middle doesn't go grey (same stops as the icon)
-        var stops = new GradientStopCollection
+        Text = glyph,
+        FontFamily = IconFont,
+        FontSize = size,
+        Foreground = brush ?? Accent,
+        VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Center,
+    };
+
+    // ---------- components ----------
+
+    /// <summary>
+    /// A button: radius 10, 32 high (28 in headings and rows). <paramref name="primary"/> is the card's one gradient
+    /// button for its main action; the others are raised with a strong edge.
+    /// </summary>
+    public static Border Btn(string text, bool primary, Action onClick, string? icon = null, bool compact = false)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        if (icon is not null)
         {
-            new GradientStop(Color.FromRgb(0x4f, 0x8c, 0xff), 0),
-            new GradientStop(Color.FromRgb(0xd0, 0x6c, 0xd8), 0.5),
-            new GradientStop(Color.FromRgb(0xff, 0x7a, 0x45), 1),
-        };
-        var gradient = new LinearGradientBrush(stops, 0);
-        gradient.Freeze();
-        return gradient;
-    }
+            var glyph = Icon(icon, 14, primary ? Ink : Accent);
+            glyph.Margin = new Thickness(0, 0, 8, 0);
+            row.Children.Add(glyph);
+        }
 
-    public static Border Btn(string text, bool primary, Action onClick)
-    {
-        var label = new TextBlock
+        row.Children.Add(new TextBlock
         {
             Text = text,
-            FontSize = 12.5,
+            FontSize = BodySize,
             FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal,
             Foreground = primary ? Ink : Text,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
+            VerticalAlignment = VerticalAlignment.Center,
+        });
         var button = new Border
         {
-            Background = primary ? AccentGrad() : Card2,
+            Background = primary ? Grad : Raised,
             BorderBrush = primary ? Brushes.Transparent : Line2,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(13, 8, 13, 8),
+            Height = compact ? 28 : 32,
+            Padding = new Thickness(compact ? 11 : 14, 0, compact ? 11 : 14, 0),
             Cursor = Cursors.Hand,
-            Child = label,
+            Child = row,
             VerticalAlignment = VerticalAlignment.Center,
         };
         button.MouseLeftButtonUp += (_, _) => onClick();
-        button.MouseEnter += (_, _) => button.Opacity = 0.85;
-        button.MouseLeave += (_, _) => button.Opacity = 1.0;
+        button.MouseEnter += (_, _) =>
+        {
+            if (primary)
+            {
+                button.Opacity = 0.88;
+            }
+            else
+            {
+                button.Background = Hover;
+            }
+        };
+        button.MouseLeave += (_, _) =>
+        {
+            button.Opacity = 1.0;
+            if (!primary)
+            {
+                button.Background = Raised;
+            }
+        };
         return button;
     }
 
+    /// <summary>The text of a button made by <see cref="Btn"/>.</summary>
+    public static TextBlock ButtonLabel(Border button) => (TextBlock)((Panel)button.Child).Children[^1];
+
+    /// <summary>
+    /// A card: radius 15, 1 px line, padding 20 × 18, no shadow. Heading: a 34 × 34 icon tile, the title, an optional
+    /// line under it, and actions docked right in <paramref name="head"/>. Content goes in <paramref name="body"/>, 16
+    /// below; <see cref="Fill"/> adds content that takes the rest of the card's height.
+    /// </summary>
     public static Border CardShell(string icon, string title, string subtitle, out StackPanel body, out DockPanel head)
     {
         var card = new Border
@@ -91,67 +224,82 @@ public static class Theme
             BorderBrush = Line,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(20, 18, 20, 18),
-            VerticalAlignment = VerticalAlignment.Top,
         };
-        var stack = new StackPanel();
-        head = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 15) };
+        var root = new DockPanel { LastChildFill = false };
+        head = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 16) };
         var tile = new Border
         {
             Width = 34,
             Height = 34,
             CornerRadius = new CornerRadius(10),
-            Background = TileBg,
-            BorderBrush = Line2,
+            Background = Inset,
+            BorderBrush = Line,
             BorderThickness = new Thickness(1),
-            Child = new TextBlock
-            {
-                Text = icon,
-                FontSize = 16,
-                Foreground = Accent,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            },
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = Icon(icon, 16),
         };
         DockPanel.SetDock(tile, Dock.Left);
         head.Children.Add(tile);
-        var titles = new StackPanel { Margin = new Thickness(11, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        titles.Children.Add(new TextBlock { Text = title, Foreground = Text, FontSize = 15.5, FontWeight = FontWeights.SemiBold });
-        titles.Children.Add(new TextBlock { Text = subtitle, Foreground = Faint, FontSize = 11.5 });
+        var titles = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        titles.Children.Add(new TextBlock { Text = title, Foreground = Text, FontSize = CardTitleSize, FontWeight = FontWeights.SemiBold });
+        var line = new TextBlock { Text = subtitle, Foreground = Dim, FontSize = DetailSize, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) };
+        CollapseWhenEmpty(line);
+        titles.Children.Add(line);
         DockPanel.SetDock(titles, Dock.Left);
         head.Children.Add(titles);
-        stack.Children.Add(head);
-        card.Child = stack;
-        body = stack;
+        DockPanel.SetDock(head, Dock.Top);
+        root.Children.Add(head);
+        body = new StackPanel();
+        DockPanel.SetDock(body, Dock.Top);
+        root.Children.Add(body);
+        card.Child = root;
         return card;
     }
 
+    /// <summary>Puts <paramref name="content"/> below a card's body, taking the rest of its height.</summary>
+    public static void Fill(Border card, UIElement content)
+    {
+        var root = (DockPanel)card.Child;
+        root.LastChildFill = true;
+        root.Children.Add(content);
+    }
+
+    /// <summary>Hides a text line while it is empty (a card's optional subtitle).</summary>
+    public static void CollapseWhenEmpty(TextBlock block)
+    {
+        void Update() => block.Visibility = string.IsNullOrEmpty(block.Text) ? Visibility.Collapsed : Visibility.Visible;
+        DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock)).AddValueChanged(block, (_, _) => Update());
+        Update();
+    }
+
+    /// <summary>State: a dot and a word.</summary>
     public static StackPanel StatusBadge(string text, Brush color, out Border dot, out TextBlock label)
     {
         var badge = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
         };
         dot = new Border
         {
-            Width = 9,
-            Height = 9,
-            CornerRadius = new CornerRadius(5),
+            Width = 8,
+            Height = 8,
+            CornerRadius = new CornerRadius(4),
             Background = color,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 7, 0),
+            Margin = new Thickness(0, 0, 8, 0),
         };
-        label = new TextBlock { Text = text, Foreground = color, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        label = new TextBlock { Text = text, Foreground = Text, FontSize = DetailSize, VerticalAlignment = VerticalAlignment.Center };
         badge.Children.Add(dot);
         badge.Children.Add(label);
         return badge;
     }
 
+    /// <summary>A row inside a card: an inset panel, radius 10.</summary>
     public static Border InsetRow(UIElement child) => new()
     {
-        Margin = new Thickness(0, 0, 0, 7),
-        Padding = new Thickness(12, 8, 12, 8),
+        Margin = new Thickness(0, 0, 0, 8),
+        Padding = new Thickness(14, 9, 14, 9),
         CornerRadius = new CornerRadius(10),
         Background = Inset,
         BorderBrush = Line,
@@ -162,92 +310,241 @@ public static class Theme
     public static TextBlock SmallLabel(string text) => new()
     {
         Text = text,
-        FontSize = 12,
+        FontSize = DetailSize,
         Foreground = Dim,
         VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(0, 0, 8, 0),
+        Margin = new Thickness(0, 0, 10, 0),
     };
 
-    /// <summary>StarMaster-style toggle switch (gradient track when on).</summary>
+    /// <summary>
+    /// A setting: the label (and a note under it, when the label can't say it all) on the left, the control on the
+    /// right; with <paramref name="below"/> the control goes under the label at full width (a wide pick-one bar).
+    /// </summary>
+    public static Border SettingRow(string label, string? note, UIElement control, bool below = false)
+    {
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MinWidth = 90 };
+        text.Children.Add(new TextBlock { Text = label, FontSize = BodySize, Foreground = Text, TextWrapping = TextWrapping.Wrap });
+        if (note is { Length: > 0 })
+        {
+            text.Children.Add(new TextBlock { Text = note, FontSize = NoteSize, Foreground = Faint, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+        }
+
+        if (below)
+        {
+            if (control is FrameworkElement wide)
+            {
+                wide.Margin = new Thickness(0, 10, 0, 0);
+                wide.HorizontalAlignment = HorizontalAlignment.Stretch;
+            }
+
+            text.Children.Add(control);
+            var stacked = InsetRow(text);
+            stacked.Padding = new Thickness(14, 12, 14, 14);
+            return stacked;
+        }
+
+        var row = new DockPanel { LastChildFill = true };
+        if (control is FrameworkElement fe)
+        {
+            fe.VerticalAlignment = VerticalAlignment.Center;
+            fe.Margin = new Thickness(16, 0, 0, 0);
+        }
+
+        DockPanel.SetDock(control, Dock.Right);
+        row.Children.Add(control);
+        row.Children.Add(text);
+        var inset = InsetRow(row);
+        inset.MinHeight = 52;
+        return inset;
+    }
+
+    /// <summary>A text link in the accent colour.</summary>
+    public static TextBlock Link(string text, Action onClick)
+    {
+        var block = new TextBlock
+        {
+            Text = text,
+            FontSize = DetailSize,
+            Foreground = Accent,
+            Cursor = Cursors.Hand,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        block.MouseLeftButtonUp += (_, _) => onClick();
+        block.MouseEnter += (_, _) => block.TextDecorations = TextDecorations.Underline;
+        block.MouseLeave += (_, _) => block.TextDecorations = null;
+        return block;
+    }
+
+    /// <summary>A warning line: icon and text in amber.</summary>
+    public static DockPanel WarningLine(string text)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var icon = Icon(Glyph.Warning, 13, Warn);
+        icon.VerticalAlignment = VerticalAlignment.Top;
+        icon.Margin = new Thickness(0, 2, 8, 0);
+        DockPanel.SetDock(icon, Dock.Left);
+        row.Children.Add(icon);
+        row.Children.Add(new TextBlock { Text = text, Foreground = Warn, FontSize = DetailSize, TextWrapping = TextWrapping.Wrap });
+        return row;
+    }
+
+    /// <summary>A switch: 40 × 22, the gradient when on.</summary>
     public static Border Toggle(bool initial, Action<bool> changed)
     {
         var state = initial;
         var knob = new Border
         {
-            Width = 16,
-            Height = 16,
             CornerRadius = new CornerRadius(8),
-            Background = Text,
-            Margin = new Thickness(3),
-            HorizontalAlignment = initial ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
         };
         var track = new Border
         {
             Width = 40,
             Height = 22,
             CornerRadius = new CornerRadius(11),
+            BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand,
             VerticalAlignment = VerticalAlignment.Center,
-            Background = initial ? AccentGrad() : Line2,
             Child = knob,
         };
+
+        void Render()
+        {
+            track.Background = state ? Grad : Inset;
+            track.BorderBrush = state ? Brushes.Transparent : Line2;
+            knob.Width = knob.Height = state ? 16 : 12;
+            knob.CornerRadius = new CornerRadius(state ? 8 : 6);
+            knob.Background = state ? Brushes.White : Dim;
+            knob.HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            knob.Margin = new Thickness(state ? 0 : 4, 0, state ? 2 : 0, 0);
+        }
+
+        Render();
         track.MouseLeftButtonUp += (_, _) =>
         {
             state = !state;
-            track.Background = state ? (Brush)AccentGrad() : Line2;
-            knob.HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            Render();
             changed(state);
         };
         return track;
     }
+}
 
-    /// <summary>Slim dark scrollbar (the WPF default is light and clashes with the theme).</summary>
-    public static Style DarkScrollBarStyle()
+/// <summary>Segoe Fluent Icons code points (the same in Segoe MDL2 Assets, the fallback).</summary>
+public static class Glyph
+{
+    public const string Fleet = "\uE968";
+    public const string Dashboard = "\uECA5";
+    public const string Cooling = "\uE9CA";
+    public const string Lighting = "\uE790";
+    public const string Screen = "\uE7F4";
+    public const string Crop = "\uE7A8";
+    public const string Devices = "\uE772";
+    public const string Settings = "\uE713";
+    public const string Cpu = "\uE950";
+    public const string Gpu = "\uE7FC";
+    public const string Curve = "\uE9D2";
+    public const string History = "\uE81C";
+    public const string Refresh = "\uE72C";
+    public const string Undo = "\uE7A7";
+    public const string Check = "\uE73E";
+    public const string Warning = "\uE7BA";
+    public const string ChevronDown = "\uE70D";
+    public const string Minimize = "\uE921";
+    public const string Maximize = "\uE922";
+    public const string Restore = "\uE923";
+    public const string Close = "\uE8BB";
+    public const string Blocked = "\uE733";
+    public const string Moon = "\uE708";
+    public const string Personalize = "\uE771";
+    public const string Sync = "\uE895";
+    public const string Power = "\uE7E8";
+    public const string Folder = "\uE838";
+    public const string Photo = "\uE91B";
+    public const string Home = "\uE80F";
+    public const string Info = "\uE946";
+}
+
+/// <summary>Pick one of a few: one rounded bar with equal parts, the picked one in the gradient.</summary>
+public sealed class DmSegmented : Border
+{
+    private readonly List<Border> _parts = [];
+
+    public int SelectedIndex { get; private set; }
+
+    public event Action<int>? SelectionChanged;
+
+    public DmSegmented(IReadOnlyList<string> labels, int selectedIndex, double partWidth = 0, bool compact = false)
     {
-        const string xaml = """
-            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                   TargetType="ScrollBar">
-              <Setter Property="Background" Value="Transparent"/>
-              <Setter Property="Width" Value="9"/>
-              <Setter Property="Template">
-                <Setter.Value>
-                  <ControlTemplate TargetType="ScrollBar">
-                    <Grid Background="Transparent">
-                      <Track Name="PART_Track" IsDirectionReversed="True">
-                        <Track.DecreaseRepeatButton>
-                          <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/>
-                        </Track.DecreaseRepeatButton>
-                        <Track.Thumb>
-                          <Thumb>
-                            <Thumb.Template>
-                              <ControlTemplate TargetType="Thumb">
-                                <Border Background="#323c5e" CornerRadius="4" Margin="2,1,1,1"/>
-                              </ControlTemplate>
-                            </Thumb.Template>
-                          </Thumb>
-                        </Track.Thumb>
-                        <Track.IncreaseRepeatButton>
-                          <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/>
-                        </Track.IncreaseRepeatButton>
-                      </Track>
-                    </Grid>
-                  </ControlTemplate>
-                </Setter.Value>
-              </Setter>
-              <Style.Triggers>
-                <Trigger Property="Orientation" Value="Horizontal">
-                  <Setter Property="Height" Value="9"/>
-                  <Setter Property="Width" Value="Auto"/>
-                </Trigger>
-              </Style.Triggers>
-            </Style>
-            """;
-        return (Style)System.Windows.Markup.XamlReader.Parse(xaml);
+        SelectedIndex = selectedIndex;
+        CornerRadius = new CornerRadius(10);
+        Background = Theme.Inset;
+        BorderBrush = Theme.Line2;
+        BorderThickness = new Thickness(1);
+        Padding = new Thickness(2);
+        Height = compact ? 28 : 32;
+        VerticalAlignment = VerticalAlignment.Center;
+        var grid = new UniformGrid { Rows = 1, Columns = labels.Count };
+        for (var i = 0; i < labels.Count; i++)
+        {
+            var index = i;
+            var part = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12, 0, 12, 0),
+                Cursor = Cursors.Hand,
+                Child = new TextBlock
+                {
+                    Text = labels[i],
+                    FontSize = Theme.DetailSize,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+            if (partWidth > 0)
+            {
+                part.MinWidth = partWidth;
+            }
+
+            part.MouseEnter += (_, _) => { if (index != SelectedIndex) part.Background = Theme.Hover; };
+            part.MouseLeave += (_, _) => { if (index != SelectedIndex) part.Background = Brushes.Transparent; };
+            part.MouseLeftButtonUp += (_, _) =>
+            {
+                if (index != SelectedIndex)
+                {
+                    Select(index);
+                    SelectionChanged?.Invoke(index);
+                }
+            };
+            _parts.Add(part);
+            grid.Children.Add(part);
+        }
+
+        Child = grid;
+        Render();
+    }
+
+    /// <summary>Shows <paramref name="index"/> as picked without raising <see cref="SelectionChanged"/>.</summary>
+    public void Select(int index)
+    {
+        SelectedIndex = index;
+        Render();
+    }
+
+    private void Render()
+    {
+        for (var i = 0; i < _parts.Count; i++)
+        {
+            var picked = i == SelectedIndex;
+            _parts[i].Background = picked ? Theme.Grad : Brushes.Transparent;
+            var label = (TextBlock)_parts[i].Child;
+            label.Foreground = picked ? Theme.Ink : Theme.Dim;
+            label.FontWeight = picked ? FontWeights.SemiBold : FontWeights.Normal;
+        }
     }
 }
 
-/// <summary>Popup-based dropdown styled like StarMaster's (native ComboBox can't be themed from code).</summary>
+/// <summary>A drop-down: radius 10, inset fill, the edge turns to the accent while it is open.</summary>
 public sealed class DmDropdown : Border
 {
     private readonly TextBlock _label;
@@ -264,25 +561,27 @@ public sealed class DmDropdown : Border
         _items = items.ToList();
         SelectedIndex = Math.Clamp(selectedIndex, 0, Math.Max(_items.Count - 1, 0));
 
-        Background = Theme.Bg;
+        Background = Theme.Inset;
         BorderBrush = Theme.Line2;
         BorderThickness = new Thickness(1);
-        CornerRadius = new CornerRadius(8);
-        Padding = new Thickness(11, 7, 9, 7);
+        CornerRadius = new CornerRadius(10);
+        Padding = new Thickness(12, 0, 10, 0);
+        Height = 32;
         Cursor = Cursors.Hand;
         MinWidth = minWidth;
         VerticalAlignment = VerticalAlignment.Center;
 
-        var content = new DockPanel { LastChildFill = false };
-        _label = new TextBlock { Text = Current, Foreground = Theme.Text, FontSize = 12.5 };
+        var content = new DockPanel { LastChildFill = false, VerticalAlignment = VerticalAlignment.Center };
+        _label = new TextBlock { Text = Current, Foreground = Theme.Text, FontSize = Theme.BodySize, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(_label, Dock.Left);
         content.Children.Add(_label);
-        var chevron = new TextBlock { Text = " ▾", Foreground = Theme.Faint, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        var chevron = Theme.Icon(Glyph.ChevronDown, 11, Theme.Dim);
+        chevron.Margin = new Thickness(12, 1, 0, 0);
         DockPanel.SetDock(chevron, Dock.Right);
         content.Children.Add(chevron);
         Child = content;
 
-        _list = new StackPanel();
+        _list = new StackPanel { Margin = new Thickness(4) };
         _popup = new Popup
         {
             PlacementTarget = this,
@@ -291,15 +590,17 @@ public sealed class DmDropdown : Border
             AllowsTransparency = true,
             Child = new Border
             {
-                Background = Theme.Card2,
+                Background = Theme.Raised,
                 BorderBrush = Theme.Line2,
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
+                CornerRadius = new CornerRadius(10),
                 Child = _list,
                 MinWidth = minWidth,
-                Margin = new Thickness(0, 3, 0, 0),
+                Margin = new Thickness(0, 4, 0, 0),
             },
         };
+        _popup.Opened += (_, _) => BorderBrush = Theme.Accent;
+        _popup.Closed += (_, _) => BorderBrush = Theme.Line2;
         RebuildList();
         MouseLeftButtonUp += (_, _) => _popup.IsOpen = !_popup.IsOpen;
     }
@@ -324,19 +625,22 @@ public sealed class DmDropdown : Border
         for (var i = 0; i < _items.Count; i++)
         {
             var index = i;
+            var picked = i == SelectedIndex;
             var row = new Border
             {
-                Padding = new Thickness(11, 7, 11, 7),
+                Padding = new Thickness(10, 7, 10, 7),
+                CornerRadius = new CornerRadius(7),
                 Cursor = Cursors.Hand,
                 Background = Brushes.Transparent,
                 Child = new TextBlock
                 {
                     Text = _items[i],
-                    Foreground = i == SelectedIndex ? Theme.Accent2 : Theme.Text,
-                    FontSize = 12.5,
+                    Foreground = picked ? Theme.Accent : Theme.Text,
+                    FontWeight = picked ? FontWeights.SemiBold : FontWeights.Normal,
+                    FontSize = Theme.BodySize,
                 },
             };
-            row.MouseEnter += (_, _) => row.Background = Theme.TileBg;
+            row.MouseEnter += (_, _) => row.Background = Theme.Hover;
             row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
             row.MouseLeftButtonUp += (_, _) =>
             {
@@ -354,10 +658,41 @@ public sealed class DmDropdown : Border
     }
 }
 
-/// <summary>Minimal themed slider: inset track, gradient fill, draggable thumb, step snapping.</summary>
+/// <summary>A text field: radius 10, inset fill, the edge turns to the accent on focus.</summary>
+public sealed class DmField : Border
+{
+    public TextBox Box { get; }
+
+    public DmField(bool readOnly = false)
+    {
+        Box = new TextBox
+        {
+            IsReadOnly = readOnly,
+            FontSize = Theme.BodySize,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Foreground = readOnly ? Theme.Dim : Theme.Text,
+            CaretBrush = Theme.Text,
+            SelectionBrush = Theme.Accent,
+            VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(0),
+        };
+        Background = Theme.Inset;
+        BorderBrush = Theme.Line2;
+        BorderThickness = new Thickness(1);
+        CornerRadius = new CornerRadius(10);
+        Padding = new Thickness(10, 0, 10, 0);
+        Height = 32;
+        VerticalAlignment = VerticalAlignment.Center;
+        Child = Box;
+        Box.GotKeyboardFocus += (_, _) => BorderBrush = Theme.Accent;
+        Box.LostKeyboardFocus += (_, _) => BorderBrush = Theme.Line2;
+    }
+}
+
+/// <summary>Slider: a line-coloured track, gradient fill, draggable thumb, step snapping. Width 0 stretches.</summary>
 public sealed class DmSlider : Grid
 {
-    private readonly Border _track;
     private readonly Border _fill;
     private readonly Border _thumb;
     private double _value;
@@ -373,40 +708,43 @@ public sealed class DmSlider : Grid
         Minimum = minimum;
         Maximum = maximum;
         Step = step;
-        Width = width;
-        Height = 34;
+        if (width > 0)
+        {
+            Width = width;
+        }
+
+        Height = 32;
         Background = Brushes.Transparent; // hit-test the whole strip
         VerticalAlignment = VerticalAlignment.Center;
+        Cursor = Cursors.Hand;
 
-        _track = new Border
+        var track = new Border
         {
-            Height = 10,
-            CornerRadius = new CornerRadius(5),
-            Background = Theme.Inset,
-            BorderBrush = Theme.Line,
-            BorderThickness = new Thickness(1),
+            Height = 6,
+            CornerRadius = new CornerRadius(3),
+            Background = Theme.Line,
             VerticalAlignment = VerticalAlignment.Center,
         };
         _fill = new Border
         {
-            Height = 10,
-            CornerRadius = new CornerRadius(5),
-            Background = Theme.AccentGrad(),
+            Height = 6,
+            CornerRadius = new CornerRadius(3),
+            Background = Theme.Grad,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Left,
         };
         _thumb = new Border
         {
-            Width = 24,
-            Height = 24,
-            CornerRadius = new CornerRadius(12),
-            Background = Theme.Text,
+            Width = 20,
+            Height = 20,
+            CornerRadius = new CornerRadius(10),
+            Background = Brushes.White,
             BorderBrush = Theme.Line2,
             BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Left,
         };
-        Children.Add(_track);
+        Children.Add(track);
         Children.Add(_fill);
         Children.Add(_thumb);
 
@@ -467,5 +805,73 @@ public sealed class DmSlider : Grid
         _fill.Width = Math.Max(fraction * ActualWidth, 0);
         _thumb.Margin = new Thickness(
             Math.Clamp(fraction * ActualWidth - thumbSize / 2, 0, Math.Max(ActualWidth - thumbSize, 0)), 0, 0, 0);
+    }
+}
+
+/// <summary>
+/// Hosts a page so it never scrolls (DESIGN.md: one screen, no scrolling): the page gets the whole space, and when its
+/// content needs more height than the window has, it is laid out wider and shrunk until it fits. With
+/// <see cref="Horizontal"/> it does the same for width (the header on a narrow window).
+/// </summary>
+public sealed class FitPanel : Decorator
+{
+    private const double MinScale = 0.4;
+    private double _scale = 1;
+
+    public bool Horizontal { get; init; }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        if (Child is null)
+        {
+            return default;
+        }
+
+        if (double.IsInfinity(available.Width) || (!Horizontal && double.IsInfinity(available.Height)))
+        {
+            _scale = 1;
+            Child.Measure(available);
+            return Child.DesiredSize;
+        }
+
+        // The fitting direction is always measured unbounded, so the child's desired size is its natural size:
+        // when its content grows later, its desired size changes and this panel is measured again.
+        var scale = 1.0;
+        MeasureAt(available, scale);
+        for (var i = 0; i < 5; i++)
+        {
+            var need = (Horizontal ? Child.DesiredSize.Width : Child.DesiredSize.Height) * scale;
+            var room = Horizontal ? available.Width : available.Height;
+            if (need <= room + 0.5 || scale <= MinScale)
+            {
+                break;
+            }
+
+            scale = Math.Max(scale * room / need, MinScale);
+            MeasureAt(available, scale);
+        }
+
+        _scale = scale;
+        return Horizontal ? new Size(available.Width, Child.DesiredSize.Height * scale) : available;
+    }
+
+    private void MeasureAt(Size available, double scale) =>
+        Child!.Measure(Horizontal
+            ? new Size(double.PositiveInfinity, available.Height / scale)
+            : new Size(available.Width / scale, double.PositiveInfinity));
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (Child is { } child)
+        {
+            if (child.RenderTransform is not ScaleTransform current || Math.Abs(current.ScaleX - _scale) > 0.0001)
+            {
+                child.RenderTransform = _scale < 1 ? new ScaleTransform(_scale, _scale) : new ScaleTransform(1, 1);
+            }
+
+            child.Arrange(new Rect(0, 0, finalSize.Width / _scale, finalSize.Height / _scale));
+        }
+
+        return finalSize;
     }
 }

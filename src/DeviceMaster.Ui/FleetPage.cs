@@ -58,6 +58,7 @@ public sealed class FleetPage
     private readonly StackPanel _localWarnings = new();
 
     private WebView2? _web;
+    private ThemeChoice _theme = ThemeChoice.System;
     private Uri? _start;
     private bool _started, _busy, _online, _offline;
     private int _retryIn;
@@ -84,14 +85,14 @@ public sealed class FleetPage
 
     public FrameworkElement Build()
     {
-        // full-bleed: the hub page brings its own padding, so undo the page host's margin
-        _root.Margin = new Thickness(-26, -22, -26, -16);
+        // full-bleed under the header: the hub page brings its own padding
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         // its own row: the view is a native window and would paint over anything layered on it
-        _noteText = new TextBlock { FontSize = 12, Foreground = Theme.Dim, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        _noteText = new TextBlock { FontSize = Theme.NoteSize, Foreground = Theme.Dim, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         var notePanel = new DockPanel();
-        var glyph = new TextBlock { Text = "⇄", FontSize = 13, Foreground = Theme.Warn, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        var glyph = Theme.Icon(Glyph.Fleet, 13, Theme.Warn);
+        glyph.Margin = new Thickness(0, 0, 8, 0);
         DockPanel.SetDock(glyph, Dock.Left);
         notePanel.Children.Add(glyph);
         notePanel.Children.Add(_noteText);
@@ -99,7 +100,7 @@ public sealed class FleetPage
         _note.Background = Theme.Card;
         _note.BorderBrush = Theme.Line;
         _note.BorderThickness = new Thickness(0, 0, 0, 1);
-        _note.Padding = new Thickness(16, 6, 16, 6);
+        _note.Padding = new Thickness(24, 6, 24, 6);
         _root.Children.Add(_note);
         Grid.SetRow(_webHost, 1);
         _root.Children.Add(_webHost);
@@ -555,8 +556,8 @@ public sealed class FleetPage
 
         var web = new WebView2
         {
-            // the page's own dark background before the first paint, not a white flash
-            DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x0f, 0x11, 0x15),
+            // the window's own background before the first paint, not a white flash
+            DefaultBackgroundColor = System.Drawing.Color.FromArgb(Theme.Bg.Color.R, Theme.Bg.Color.G, Theme.Bg.Color.B),
         };
         _web = web;
         _webHost.Child = web;
@@ -565,6 +566,7 @@ public sealed class FleetPage
         var environment = await CoreWebView2Environment.CreateAsync(browserExecutableFolder: null, userDataFolder: folder);
         await web.EnsureCoreWebView2Async(environment);
         var core = web.CoreWebView2;
+        ApplyColorScheme(); // the hub's page follows prefers-color-scheme: match the app's choice (#267)
 
         var s = core.Settings;
 #if DEBUG
@@ -828,7 +830,48 @@ public sealed class FleetPage
         }
     }
 
+    /// <summary>
+    /// The app's light/dark choice for the embedded hub page (#267): its pages follow prefers-color-scheme, which
+    /// WebView2 takes from Windows unless the profile says otherwise.
+    /// </summary>
+    public void SetColorScheme(ThemeChoice theme)
+    {
+        _theme = theme;
+        ApplyColorScheme();
+    }
+
+    private void ApplyColorScheme()
+    {
+        if (_web?.CoreWebView2 is not { } core)
+        {
+            return;
+        }
+
+        try
+        {
+            core.Profile.PreferredColorScheme = _theme switch
+            {
+                ThemeChoice.Light => CoreWebView2PreferredColorScheme.Light,
+                ThemeChoice.Dark => CoreWebView2PreferredColorScheme.Dark,
+                _ => CoreWebView2PreferredColorScheme.Auto,
+            };
+            _web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(Theme.Bg.Color.R, Theme.Bg.Color.G, Theme.Bg.Color.B);
+        }
+        catch (Exception ex)
+        {
+            MainWindow.LogLine($"fleet page: colour scheme — {ex.Message}");
+        }
+    }
+
     // ---------- the panel: connecting / offline, with this PC's own status ----------
+
+    /// <summary>What the header shows for the hub (#267): a word and its state colour.</summary>
+    public (string Word, System.Windows.Media.Brush Colour) ConnectionState =>
+        !_started ? ("Fleet hub not checked", Theme.Faint)
+        : _online && _source == FleetSource.Local ? ("On this PC's hub", Theme.Warn)
+        : _online ? ("Fleet hub online", Theme.Good)
+        : _offline ? ("Fleet hub offline", Theme.Warn)
+        : ("Connecting to the hub", Theme.Faint);
 
     private void ShowWeb()
     {
@@ -876,43 +919,45 @@ public sealed class FleetPage
 
     private UIElement BuildPanel()
     {
-        var column = new StackPanel { MaxWidth = 760, Margin = new Thickness(26, 22, 26, 16), VerticalAlignment = VerticalAlignment.Center };
+        // the hub's card and this PC's own figures, side by side across the window
+        var column = new Grid { Margin = new Thickness(24, 18, 24, 24), VerticalAlignment = VerticalAlignment.Top };
+        column.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        column.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+        column.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var card = Theme.CardShell("⇄", "Fleet", "the fleet hub's dashboard, the same page as on the phone and the wall display", out var body, out var head);
-        card.Padding = new Thickness(24, 20, 24, 22);
+        var card = Theme.CardShell(Glyph.Fleet, "Fleet", "the fleet hub's dashboard, the same page as on the phone and the wall display", out var body, out var head);
         _title = (TextBlock)((StackPanel)head.Children[1]).Children[0];
-        _message = new TextBlock { FontSize = 14, Foreground = Theme.Dim, TextWrapping = TextWrapping.Wrap };
+        _message = new TextBlock { FontSize = Theme.BodySize, Foreground = Theme.Dim, TextWrapping = TextWrapping.Wrap };
         body.Children.Add(_message);
-        _address = new TextBlock { FontSize = 13, FontFamily = Theme.Mono, Foreground = Theme.Dim, Margin = new Thickness(0, 10, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+        _address = new TextBlock { FontSize = Theme.DetailSize, FontFamily = Theme.Mono, Foreground = Theme.Dim, Margin = new Thickness(0, 10, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         body.Children.Add(_address);
 
         var actions = new DockPanel { Margin = new Thickness(0, 18, 0, 0), LastChildFill = true };
-        var retry = Theme.Btn("↻  Retry now", primary: true, () => _ = ConnectAsync());
+        var retry = Theme.Btn("Retry now", primary: true, () => _ = ConnectAsync(), Glyph.Refresh);
         DockPanel.SetDock(retry, Dock.Left);
         actions.Children.Add(retry);
         _downloadButton = Theme.Btn("Get WebView2", primary: false, () => OpenExternally(FleetEmbed.RuntimeDownloadUrl));
         _downloadButton.Margin = new Thickness(10, 0, 0, 0);
         DockPanel.SetDock(_downloadButton, Dock.Left);
         actions.Children.Add(_downloadButton);
-        _countdown = new TextBlock { FontSize = 12.5, Foreground = Theme.Faint, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
+        _countdown = new TextBlock { FontSize = Theme.DetailSize, Foreground = Theme.Faint, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
         actions.Children.Add(_countdown);
         body.Children.Add(actions);
         column.Children.Add(card);
 
         // this PC keeps working without the hub: its own figures, so the app stays useful offline
-        _localCard = Theme.CardShell("⌂", "This PC", "fan control runs here whether or not the hub is up", out var local, out var localHead);
-        _localCard.Margin = new Thickness(0, 16, 0, 0);
-        _localCard.Padding = new Thickness(24, 20, 24, 22);
-        var open = Theme.Btn("Open this PC's dashboard", primary: false, _openLocalDashboard);
+        _localCard = Theme.CardShell(Glyph.Home, "This PC", "fan control runs here whether or not the hub is up", out var local, out var localHead);
+        Grid.SetColumn(_localCard, 2);
+        var open = Theme.Btn("Open this PC's dashboard", primary: false, _openLocalDashboard, compact: true);
         DockPanel.SetDock(open, Dock.Right);
         localHead.LastChildFill = false;
         localHead.Children.Add(open);
-        _localState = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 12), TextWrapping = TextWrapping.Wrap };
+        _localState = new TextBlock { FontSize = Theme.DetailSize, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 12), TextWrapping = TextWrapping.Wrap };
         local.Children.Add(_localState);
         var figures = new UniformGrid { Columns = 3 };
         figures.Children.Add(Figure("CPU", out _cpu, out _cpuSub));
         figures.Children.Add(Figure("GPU", out _gpu, out _gpuSub));
-        figures.Children.Add(Figure("FANS", out _fans, out _fansSub));
+        figures.Children.Add(Figure("Fans", out _fans, out _fansSub));
         local.Children.Add(figures);
         local.Children.Add(_localWarnings);
         column.Children.Add(_localCard);
@@ -924,10 +969,10 @@ public sealed class FleetPage
     private static StackPanel Figure(string label, out TextBlock value, out TextBlock sub)
     {
         var tile = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
-        tile.Children.Add(new TextBlock { Text = label, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Theme.Faint });
-        value = new TextBlock { Text = "—", FontSize = 32, FontWeight = FontWeights.Bold, Foreground = Theme.Text, Margin = new Thickness(0, 2, 0, 0) };
+        tile.Children.Add(new TextBlock { Text = label, FontSize = Theme.DetailSize, Foreground = Theme.Dim });
+        value = new TextBlock { Text = "—", FontFamily = Theme.DisplayFont, FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, Margin = new Thickness(0, 2, 0, 0) };
         tile.Children.Add(value);
-        sub = new TextBlock { FontSize = 12, Foreground = Theme.Dim };
+        sub = new TextBlock { FontSize = Theme.NoteSize, Foreground = Theme.Faint };
         tile.Children.Add(sub);
         return tile;
     }
@@ -963,7 +1008,7 @@ public sealed class FleetPage
         _localWarnings.Children.Clear();
         foreach (var warning in (status?.Warnings ?? []).Take(3))
         {
-            _localWarnings.Children.Add(new TextBlock { Text = "⚠  " + warning, Foreground = Theme.Warn, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
+            _localWarnings.Children.Add(Theme.WarningLine(warning));
         }
     }
 }

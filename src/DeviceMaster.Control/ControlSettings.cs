@@ -308,6 +308,10 @@ public sealed class ControlSettings : IJsonOnDeserialized
         return true;
     }
 
+    /// <summary>The Windows app's colours (#267): follow Windows (default), light or dark. Machine-only.</summary>
+    [JsonConverter(typeof(ThemeChoiceJsonConverter))]
+    public ThemeChoice Theme { get; set; } = ThemeChoice.System;
+
     /// <summary>Fleet hub address the Fleet page embeds (#33, #201), e.g. https://devicemaster.&lt;tailnet&gt;.ts.net. Machine-only.</summary>
     public string HubUrl { get; set; } = "";
 

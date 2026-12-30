@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using DeviceMaster.Control;
 using DeviceMaster.Core.Curves;
@@ -68,22 +69,22 @@ public sealed class MainWindow : Window
     private int _downloadDots;
 
     // fan control card
-    private readonly TextBlock _controlStatus = new() { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, Margin = new Thickness(0, 14, 0, 10) };
-    private readonly StackPanel _fanRows = new() { Visibility = Visibility.Collapsed };
+    private readonly TextBlock _controlStatus = new() { FontSize = Theme.DetailSize, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, Margin = new Thickness(0, 14, 0, 10) };
+    private readonly System.Windows.Controls.Primitives.UniformGrid _fanRows = new() { Columns = 2, Visibility = Visibility.Collapsed };
     private readonly StackPanel _fanWarnings = new();
-    private readonly TextBlock _fanSummary = new() { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _fanSummary = new() { FontSize = Theme.DetailSize, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, VerticalAlignment = VerticalAlignment.Center };
     private TextBlock _fanExpandLink = null!;
     private TextBlock _fanForgetLink = null!;
     private bool _fansExpanded;
     private Border _fanDot = null!;
     private TextBlock _fanBadge = null!;
 
-    // hardware page — summary count up top, then pills auto-grouped by family, three per row
+    // hardware page — summary count up top, then pills auto-grouped by family, as many per row as fit
     private readonly StackPanel _hardwareRows = new();
-    private readonly TextBlock _hwSummary = new() { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _hwSummary = new() { FontSize = Theme.DetailSize, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, VerticalAlignment = VerticalAlignment.Center };
     private TextBlock _hwForgetLink = null!;
     private List<string> _lastHardwareKeys = [];
-    private readonly TextBlock _conflictSummary = new() { FontSize = 12, Foreground = Theme.Warn, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
+    private readonly TextBlock _conflictSummary = new() { FontSize = Theme.DetailSize, Foreground = Theme.Warn, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
     private Border _rescanButton = null!;
 
     // Button Art tab
@@ -104,25 +105,34 @@ public sealed class MainWindow : Window
         Title = $"DeviceMaster v{AppVersion}";
         Width = 1480;
         Height = 860;
-        MinWidth = 1280;
-        MinHeight = 720;
+        MinWidth = 1100;
+        MinHeight = 640;
         WindowState = WindowState.Maximized; // full screen by default (owner preference)
+        ApplyTheme(); // light, dark or following Windows, before anything is built (#267)
         Background = Theme.Bg;
         if (LoadAppIcon(256) is { } appIcon)
         {
-            Icon = appIcon; // taskbar + title bar use this instead of Windows' cached copy of the exe icon
+            Icon = appIcon; // taskbar uses this instead of Windows' cached copy of the exe icon
         }
+
+        // the app draws its own 34 px title bar (DESIGN.md); Windows keeps resizing, snapping and the caption drag
+        WindowChrome.SetWindowChrome(this, new WindowChrome
+        {
+            CaptionHeight = TitleBarHeight,
+            ResizeBorderThickness = new Thickness(6),
+            GlassFrameThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(0),
+            UseAeroCaptionButtons = false,
+        });
+
+        // one font, with figures of equal width so changing numbers don't jitter (both inherit to every child)
+        FontFamily = Theme.Font;
+        FontSize = Theme.BodySize;
+        Foreground = Theme.Text;
+        System.Windows.Documents.Typography.SetNumeralAlignment(this, FontNumeralAlignment.Tabular);
         // Snap element positions and text baselines to whole device pixels so borders and glyph
         // edges don't blur across half-pixel boundaries (inherits to every child control).
         UseLayoutRounding = true;
-        try
-        {
-            Resources.Add(typeof(System.Windows.Controls.Primitives.ScrollBar), Theme.DarkScrollBarStyle());
-        }
-        catch
-        {
-            // worst case: default scrollbars
-        }
 
         Grid.SetIsSharedSizeScope(_fanRows, true);
         Content = BuildLayout();
@@ -133,6 +143,7 @@ public sealed class MainWindow : Window
         }
 
         _uiReady = true;
+        UpdateHeaderState();
 
         CreateTrayIcon();
 
@@ -142,8 +153,10 @@ public sealed class MainWindow : Window
             UpdateControlStatus();
             if (_downloading)
             {
-                _checkLabel.Text = $"↻  Updating to {_pendingUpdate?.Tag}" + new string('.', 1 + _downloadDots++ % 3);
+                _checkLabel.Text = $"Updating to {_pendingUpdate?.Tag}" + new string('.', 1 + _downloadDots++ % 3);
             }
+
+            UpdateHeaderState();
         };
         timer.Start();
         StartWatchdog();
@@ -166,129 +179,100 @@ public sealed class MainWindow : Window
 
         SourceInitialized += (_, _) =>
         {
-            // dark title bar to match the theme
-            var handle = new WindowInteropHelper(this).Handle;
-            var dark = 1;
-            _ = DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int));
-
-            // Windows 11: title bar + border in the app's own colours instead of the system accent
-            // (COLORREF is 0x00BBGGRR). Earlier Windows ignores these attributes.
-            var caption = 0x00151110; // Theme.Bg #0f1115
-            var text = 0x00F2EEEC;    // Theme.Text #eceef2
-            var border = 0x00392F2A;  // Theme.Line #2a2f39
-            _ = DwmSetWindowAttribute(handle, 35, ref caption, sizeof(int));
-            _ = DwmSetWindowAttribute(handle, 36, ref text, sizeof(int));
-            _ = DwmSetWindowAttribute(handle, 34, ref border, sizeof(int));
+            ApplyWindowFrameColours();
+            UpdateMaximizedLayout();
         };
+
+        // follow Windows' light/dark app mode and high contrast while the app runs
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
     }
 
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    // ---------- layout: left sidebar navigation + visibility-switched pages ----------
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    // ---------- theme: light, dark or following Windows (#267) ----------
+
+    private const string PersonalizeKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+
+    /// <summary>Windows' "apps use light theme" setting; null when it can't be read.</summary>
+    private static bool? WindowsAppsUseLight()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(PersonalizeKey);
+            return key?.GetValue("AppsUseLightTheme") is int value ? value != 0 : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void ApplyTheme()
+    {
+        Theme.Apply(ThemeChoices.UseDark(_controlSettings.Theme, WindowsAppsUseLight()));
+        ApplyWindowFrameColours();
+        _fleetPage?.SetColorScheme(_controlSettings.Theme); // the embedded hub page matches (#267)
+    }
+
+    /// <summary>Windows changed its app mode, accent or high contrast: follow it (only matters while following Windows, or for high contrast).</summary>
+    private void OnUserPreferenceChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e) =>
+        Dispatcher.BeginInvoke(ApplyTheme);
+
+    /// <summary>Dark or light system parts (menus) and, on Windows 11, the window border in the line colour.</summary>
+    private void ApplyWindowFrameColours()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var dark = Theme.IsDark ? 1 : 0;
+        _ = DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE
+        var line = Theme.Line.Color;
+        var border = line.R | (line.G << 8) | (line.B << 16); // COLORREF 0x00BBGGRR
+        _ = DwmSetWindowAttribute(handle, 34, ref border, sizeof(int)); // DWMWA_BORDER_COLOR
+        var round = 2;
+        _ = DwmSetWindowAttribute(handle, 33, ref round, sizeof(int)); // DWMWA_WINDOW_CORNER_PREFERENCE: round
+    }
+
+    // ---------- layout: own title bar, the header with the tab menu, visibility-switched pages ----------
+
+    private const double TitleBarHeight = 34;
+
+    /// <summary>The menu's tabs in order; Ctrl+1 … Ctrl+7 pick them, Ctrl+8 (or Ctrl+,) opens Settings.</summary>
+    private static readonly (string Key, string Label)[] Tabs =
+    [
+        ("fleet", "Fleet"), ("dashboard", "Dashboard"), ("cooling", "Cooling"), ("lighting", "Lighting"),
+        ("turzx", "Turzx"), ("buttonart", "Button Art"), ("devices", "Devices"),
+    ];
 
     private readonly Dictionary<string, UIElement> _pages = [];
-    private FleetPage _fleetPage = null!;
+    private FleetPage? _fleetPage;
     private readonly Dictionary<string, Border> _navButtons = [];
+    private Border _settingsButton = null!;
     private string _activePage = "fleet"; // home: the whole fleet (#201)
+    private Grid _root = null!;
+    private TextBlock _maxGlyph = null!;
+    private Border _hubDot = null!;
+    private TextBlock _hubWord = null!;
+    private StackPanel _updateState = null!;
+    private TextBlock _updateWord = null!;
 
     private UIElement BuildLayout()
     {
-        var root = new DockPanel();
-
-        // ---- sidebar ----
-        var sidebar = new Border
-        {
-            Width = 218,
-            Background = Theme.Card,
-            BorderBrush = Theme.Line,
-            BorderThickness = new Thickness(0, 0, 1, 0),
-        };
-        var side = new DockPanel { Margin = new Thickness(14, 18, 14, 16) };
-
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 22) };
-        brand.Children.Add(BuildLogoGlyph()); // the icon is its own rounded tile — no frame around it
-        var brandText = new StackPanel { Margin = new Thickness(11, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        brandText.Children.Add(new TextBlock { Text = "DeviceMaster", FontSize = 17, FontWeight = FontWeights.Bold, Foreground = Theme.Text });
-        brandText.Children.Add(new TextBlock { Text = "FAN · RGB · LCD", FontSize = 10.5, Foreground = Theme.Faint });
-        brand.Children.Add(brandText);
-        DockPanel.SetDock(brand, Dock.Top);
-        side.Children.Add(brand);
-
-        // ---- sidebar bottom: toggles (uniform styling), then updates at the very bottom ----
-        var bottom = new StackPanel();
-
-        static DockPanel ToggleRow(string text, UIElement toggle)
-        {
-            var row = new DockPanel { Margin = new Thickness(4, 0, 0, 14), LastChildFill = false };
-            row.Children.Add(new TextBlock
-            {
-                Text = text,
-                FontSize = 12.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.Text,
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            DockPanel.SetDock(toggle, Dock.Right);
-            row.Children.Add(toggle);
-            return row;
-        }
-
-        // movie mode: every LED and screen dark with one flick, restored on the way back
-        bottom.Children.Add(ToggleRow("🌙  Blackout Mode", Theme.Toggle(_controlSettings.BlackoutActive, SetBlackout)));
-
-        bottom.Children.Add(ToggleRow("Auto Start", Theme.Toggle(_controlSettings.StartWithWindows, on =>
-        {
-            _controlSettings.StartWithWindows = on;
-            TrySaveSettings();
-            ElevationBroker.SetStartWithWindows(on);
-        })));
-
-        bottom.Children.Add(ToggleRow("Start Hidden", Theme.Toggle(_controlSettings.StartHidden, on =>
-        {
-            _controlSettings.StartHidden = on;
-            TrySaveSettings();
-        })));
-
-        _checkButton = Theme.Btn("↻  Check for Updates", primary: false, () => _ = CheckForUpdatesAsync(auto: false));
-        _checkLabel = (TextBlock)_checkButton.Child;
-        _checkButton.HorizontalAlignment = HorizontalAlignment.Stretch;
-        bottom.Children.Add(_checkButton);
-
-        bottom.Children.Add(new TextBlock
-        {
-            Text = $"Version {AppVersion} · {VersionDate}",
-            FontSize = 10.5,
-            Foreground = Theme.Faint,
-            Margin = new Thickness(4, 10, 0, 0),
-        });
-        DockPanel.SetDock(bottom, Dock.Bottom);
-        side.Children.Add(bottom);
-
-        // ---- nav: the fleet first (the hub's own dashboard, #201), then this PC's own hardware ----
-        var nav = new StackPanel();
-        AddNav("fleet", "⇄", "Fleet");
-        nav.Children.Add(new TextBlock
-        {
-            Text = "THIS PC",
-            FontSize = 10.5,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = Theme.Faint,
-            Margin = new Thickness(12, 14, 0, 4),
-        });
-        AddNav("dashboard", "⌂", "Dashboard");
-        AddNav("cooling", "❄", "Cooling");
-        AddNav("lighting", "◈", "Lighting");
-        AddNav("turzx", "▤", "Turzx");
-        AddNav("buttonart", "⛶", "Button Art");
-        AddNav("devices", "⚙", "Devices");
-
-        void AddNav(string key, string glyph, string label)
-        {
-            var button = NavButton(key, glyph, label);
-            _navButtons[key] = button;
-            nav.Children.Add(button);
-        }
+        _root = new Grid { Background = Theme.Bg };
+        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(TitleBarHeight) });
+        _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _root.Children.Add(BuildTitleBar());
+        var header = BuildHeader();
+        Grid.SetRow(header, 1);
+        _root.Children.Add(header);
 
         _fleetPage = new FleetPage(
             () => _controlSettings.HubUrl,
@@ -297,115 +281,229 @@ public sealed class MainWindow : Window
             () => _controlSettings.SeenFanIds.Count,
             () => SelectPage("dashboard"),
             LocalFleetHubForPage);
+        _fleetPage.SetColorScheme(_controlSettings.Theme);
 
-        side.Children.Add(nav);
-        sidebar.Child = side;
-        DockPanel.SetDock(sidebar, Dock.Left);
-        root.Children.Add(sidebar);
-
-        // ---- pages (visibility-switched so live updates keep flowing) ----
-        var host = new Grid { Margin = new Thickness(26, 22, 26, 16) };
-        _pages["fleet"] = _fleetPage.Build(); // fills the page itself: the hub page never scrolls
-        _pages["dashboard"] = WrapPage(BuildDashboardPage());
+        // ---- pages (visibility-switched so live updates keep flowing); none of them scrolls ----
+        var host = new Grid();
+        Grid.SetRow(host, 2);
+        _pages["fleet"] = _fleetPage.Build(); // the hub's page, full-bleed: it brings its own padding
+        _pages["dashboard"] = FitPage(BuildDashboardPage());
         _pages["cooling"] = FitPage(BuildCoolingPage());
-        _pages["lighting"] = WrapPage(BuildLightingPage());
-        _pages["turzx"] = WrapPage(BuildTurzxPage());
-        _pages["buttonart"] = WrapPage(_buttonArtPage.Build());
-
-        _pages["devices"] = WrapPage(BuildDevicesPage());
+        _pages["lighting"] = FitPage(BuildLightingPage());
+        _pages["turzx"] = FitPage(BuildTurzxPage());
+        _pages["buttonart"] = FitPage(_buttonArtPage.Build());
+        _pages["devices"] = FitPage(BuildDevicesPage());
+        _pages["settings"] = FitPage(BuildSettingsPage());
         foreach (var (key, page) in _pages)
         {
             page.Visibility = key == _activePage ? Visibility.Visible : Visibility.Collapsed;
             host.Children.Add(page);
         }
 
-        root.Children.Add(host);
+        _root.Children.Add(host);
         RefreshNavStyles();
-        return root;
+        return _root;
 
-        static UIElement WrapPage(UIElement content) => new ScrollViewer
+        // 24 from the window's edges; a page too tall for the window is shrunk, never scrolled
+        static UIElement FitPage(UIElement content) => new FitPanel { Margin = new Thickness(24, 18, 24, 24), Child = content };
+    }
+
+    /// <summary>The 34 px title bar: icon, name and version on the left; minimize, maximize and close (46 wide) on the right.</summary>
+    private UIElement BuildTitleBar()
+    {
+        var bar = new DockPanel { LastChildFill = false, Background = Brushes.Transparent };
+        var close = CaptionButton(Glyph.Close, "Close", Close, isClose: true);
+        var max = CaptionButton(Glyph.Maximize, "Maximize", () =>
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized);
+        _maxGlyph = (TextBlock)max.Child;
+        var min = CaptionButton(Glyph.Minimize, "Minimize", () => WindowState = WindowState.Minimized);
+        foreach (var button in new[] { close, max, min })
         {
-            Content = content,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            DockPanel.SetDock(button, Dock.Right);
+            bar.Children.Add(button);
+        }
+
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        if (LoadAppIcon(32) is { } frame)
+        {
+            var icon = new Image { Source = frame, Width = 16, Height = 16, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+            left.Children.Add(icon);
+        }
+
+        left.Children.Add(new TextBlock { Text = "DeviceMaster", FontSize = Theme.NoteSize, Foreground = Theme.Dim, VerticalAlignment = VerticalAlignment.Center });
+        left.Children.Add(new TextBlock { Text = $"version {AppVersion}", FontSize = Theme.NoteSize, Foreground = Theme.Faint, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        DockPanel.SetDock(left, Dock.Left);
+        bar.Children.Add(left);
+        StateChanged += (_, _) => UpdateMaximizedLayout();
+        return bar;
+    }
+
+    private Border CaptionButton(string glyph, string tip, Action click, bool isClose = false)
+    {
+        var icon = Theme.Icon(glyph, 10, Theme.Text);
+        var button = new Border { Width = 46, Height = TitleBarHeight, Background = Brushes.Transparent, Child = icon, ToolTip = tip };
+        WindowChrome.SetIsHitTestVisibleInChrome(button, true);
+        button.MouseEnter += (_, _) =>
+        {
+            button.Background = isClose ? Theme.CloseHover : Theme.Hover;
+            icon.Foreground = isClose ? Brushes.White : Theme.Text;
         };
+        button.MouseLeave += (_, _) =>
+        {
+            button.Background = Brushes.Transparent;
+            icon.Foreground = Theme.Text;
+        };
+        button.MouseLeftButtonUp += (_, _) => click();
+        return button;
     }
 
     /// <summary>
-    /// The Cooling page never scrolls (#118): its two charts share whatever height the window leaves
-    /// after the title and the Fan Control row, so everything fits at any window size.
+    /// A maximized window with its own chrome reaches past the screen by the resize frame on every side: pad the content
+    /// by that much so nothing is cut off. Also swaps the maximize and restore icons.
     /// </summary>
-    private UIElement FitPage(FrameworkElement content)
+    private void UpdateMaximizedLayout()
     {
-        var viewer = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        viewer.SizeChanged += (_, _) => FitCoolingCharts(viewer, content);
-        if (content is Panel panel)
+        var maximized = WindowState == WindowState.Maximized;
+        _maxGlyph.Text = maximized ? Glyph.Restore : Glyph.Maximize;
+        var inset = 0.0;
+        if (maximized)
         {
-            content.Loaded += (_, _) =>
-            {
-                foreach (FrameworkElement child in panel.Children)
-                {
-                    child.SizeChanged += (_, _) => FitCoolingCharts(viewer, content); // "details" opened, the row wrapped
-                }
-            };
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var frame = GetSystemMetricsForDpi(32, (uint)dpi.PixelsPerInchX) + GetSystemMetricsForDpi(92, (uint)dpi.PixelsPerInchX); // SM_CXSIZEFRAME + SM_CXPADDEDBORDER
+            inset = frame / dpi.DpiScaleX;
         }
 
-        return viewer;
+        _root.Margin = new Thickness(inset);
     }
 
-    private void FitCoolingCharts(ScrollViewer viewer, FrameworkElement content)
+    /// <summary>
+    /// The header: the 38 px logo, the name with the version under it, then the menu as tabs in one rounded bar; on the
+    /// far right what the app is connected to and its state, and Settings in a capsule of its own.
+    /// </summary>
+    private UIElement BuildHeader()
     {
-        const double MinChart = 150;
-        if (viewer.ActualHeight <= 0 || content is not Panel panel)
+        var grid = new Grid { Margin = new Thickness(24, 6, 24, 0) };
+        foreach (var width in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        }
+
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        brand.Children.Add(BuildLogoGlyph()); // the icon is its own rounded tile: no frame around it
+        var brandText = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        brandText.Children.Add(new TextBlock { Text = "DeviceMaster", FontSize = Theme.AppNameSize, FontWeight = FontWeights.Bold, Foreground = Theme.Accent });
+        brandText.Children.Add(new TextBlock { Text = $"Version {AppVersion} · {VersionDate}", FontSize = Theme.NoteSize, Foreground = Theme.Faint });
+        brand.Children.Add(brandText);
+        grid.Children.Add(brand);
+
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal };
+        for (var i = 0; i < Tabs.Length; i++)
+        {
+            var (key, label) = Tabs[i];
+            var button = NavButton(key, label, $"Ctrl+{i + 1}");
+            _navButtons[key] = button;
+            tabs.Children.Add(button);
+        }
+
+        var menu = new Border
+        {
+            Margin = new Thickness(32, 0, 0, 0),
+            Padding = new Thickness(3),
+            CornerRadius = new CornerRadius(12),
+            Background = Theme.Card,
+            BorderBrush = Theme.Line,
+            BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = tabs,
+        };
+        Grid.SetColumn(menu, 1);
+        grid.Children.Add(menu);
+
+        // what the app is connected to, each as a dot and a word
+        var state = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24, 0, 0, 0) };
+        _updateState = Theme.StatusBadge("", Theme.Accent, out _, out _updateWord);
+        _updateState.Margin = new Thickness(0, 0, 22, 0);
+        _updateState.Visibility = Visibility.Collapsed;
+        state.Children.Add(_updateState);
+        var hub = Theme.StatusBadge("Fleet hub", Theme.Faint, out _hubDot, out _hubWord);
+        hub.Margin = new Thickness(0, 0, 22, 0);
+        state.Children.Add(hub);
+        state.Children.Add(Theme.StatusBadge("Fan control", Theme.Faint, out _fanDot, out _fanBadge));
+        Grid.SetColumn(state, 3);
+        grid.Children.Add(state);
+
+        _settingsButton = SettingsCapsule();
+        Grid.SetColumn(_settingsButton, 4);
+        grid.Children.Add(_settingsButton);
+
+        PreviewKeyDown += OnShortcutKey;
+        // a narrow window shrinks the header rather than cutting the menu off
+        return new FitPanel { Horizontal = true, Child = grid };
+    }
+
+    private Border SettingsCapsule()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(Theme.Icon(Glyph.Settings, 14));
+        row.Children.Add(new TextBlock { Text = "Settings", FontSize = Theme.DetailSize, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        var capsule = new Border
+        {
+            Height = 34,
+            Padding = new Thickness(14, 0, 16, 0),
+            Margin = new Thickness(20, 0, 0, 0),
+            CornerRadius = new CornerRadius(17),
+            BorderThickness = new Thickness(1),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "Ctrl+8",
+            Child = row,
+        };
+        capsule.MouseLeftButtonUp += (_, _) => SelectPage("settings");
+        capsule.MouseEnter += (_, _) => { if (_activePage != "settings") capsule.Background = Theme.Hover; };
+        capsule.MouseLeave += (_, _) => RefreshNavStyles();
+        return capsule;
+    }
+
+    /// <summary>Ctrl+1 … Ctrl+7 pick a tab; Ctrl+8 and Ctrl+, open Settings.</summary>
+    private void OnShortcutKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.Control)
         {
             return;
         }
 
-        // everything on the page except the two charts keeps its size; the charts get the rest
-        var used = panel.Children.OfType<FrameworkElement>().Sum(c => c.ActualHeight + c.Margin.Top + c.Margin.Bottom);
-        var others = used - _curveEditor.ActualHeight - _tempChart.ActualHeight;
-        var spare = Math.Max(viewer.ActualHeight - others - 2, 2 * MinChart);
-        var curve = Math.Max(MinChart, Math.Floor(spare * 0.5));
-        var history = Math.Max(MinChart, Math.Floor(spare - curve));
-        if (Math.Abs(_curveEditor.Height - curve) >= 1)
+        var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+        var number = key is >= System.Windows.Input.Key.D1 and <= System.Windows.Input.Key.D9 ? key - System.Windows.Input.Key.D1 + 1
+            : key is >= System.Windows.Input.Key.NumPad1 and <= System.Windows.Input.Key.NumPad9 ? key - System.Windows.Input.Key.NumPad1 + 1
+            : 0;
+        if (number >= 1 && number <= Tabs.Length)
         {
-            _curveEditor.Height = curve;
+            SelectPage(Tabs[number - 1].Key);
+            e.Handled = true;
         }
-
-        if (Math.Abs(_tempChart.Height - history) >= 1)
+        else if (number == Tabs.Length + 1 || key == System.Windows.Input.Key.OemComma)
         {
-            _tempChart.Height = history;
+            SelectPage("settings");
+            e.Handled = true;
         }
     }
 
-    private static readonly FontFamily NavGlyphFont = new("Segoe UI Symbol, Segoe UI Emoji, Segoe UI");
-
-    private Border NavButton(string key, string glyph, string label)
+    private Border NavButton(string key, string label, string shortcut)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        // glyphs come from different symbol fonts with different widths: centre each in a fixed
-        // box (same metrics as the web dashboard) so the icon column lines up
-        row.Children.Add(new TextBlock
-        {
-            Text = glyph,
-            FontSize = 16,
-            Width = 24,
-            Margin = new Thickness(0, 0, 8, 0),
-            TextAlignment = TextAlignment.Center,
-            FontFamily = NavGlyphFont,
-            Foreground = Theme.Dim,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        row.Children.Add(new TextBlock { Text = label, FontSize = 13.5, Foreground = Theme.Dim, VerticalAlignment = VerticalAlignment.Center });
         var button = new Border
         {
-            Padding = new Thickness(12, 10, 12, 10),
-            Margin = new Thickness(0, 2, 0, 2),
-            CornerRadius = new CornerRadius(10),
+            Height = 32,
+            Padding = new Thickness(16, 0, 16, 0),
+            CornerRadius = new CornerRadius(9),
             Background = Brushes.Transparent,
             Cursor = System.Windows.Input.Cursors.Hand,
-            Child = row,
+            ToolTip = shortcut,
+            Child = new TextBlock { Text = label, FontSize = Theme.DetailSize, VerticalAlignment = VerticalAlignment.Center },
         };
         button.MouseLeftButtonUp += (_, _) => SelectPage(key);
+        button.MouseEnter += (_, _) => { if (key != _activePage) button.Background = Theme.Hover; };
+        button.MouseLeave += (_, _) => { if (key != _activePage) button.Background = Brushes.Transparent; };
         return button;
     }
 
@@ -420,22 +518,50 @@ public sealed class MainWindow : Window
         RefreshNavStyles();
     }
 
+    /// <summary>The page on show has the gradient with dark semibold text; the others are secondary text.</summary>
     private void RefreshNavStyles()
     {
         foreach (var (key, button) in _navButtons)
         {
             var selected = key == _activePage;
-            button.Background = selected ? Theme.Card2 : Brushes.Transparent;
-            var row = (StackPanel)button.Child;
-            ((TextBlock)row.Children[0]).Foreground = selected ? Theme.Accent2 : Theme.Dim;
-            ((TextBlock)row.Children[1]).Foreground = selected ? Theme.Text : Theme.Dim;
-            ((TextBlock)row.Children[1]).FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+            button.Background = selected ? Theme.Grad : Brushes.Transparent;
+            var label = (TextBlock)button.Child;
+            label.Foreground = selected ? Theme.Ink : Theme.Dim;
+            label.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+
+        var settings = _activePage == "settings";
+        _settingsButton.Background = settings ? Theme.Grad : Theme.Raised;
+        _settingsButton.BorderBrush = settings ? Brushes.Transparent : Theme.Line2;
+        var row = (StackPanel)_settingsButton.Child;
+        ((TextBlock)row.Children[0]).Foreground = settings ? Theme.Ink : Theme.Accent;
+        ((TextBlock)row.Children[1]).Foreground = settings ? Theme.Ink : Theme.Text;
+        ((TextBlock)row.Children[1]).FontWeight = settings ? FontWeights.SemiBold : FontWeights.Normal;
+    }
+
+    /// <summary>The header's connection state, refreshed every second: the fleet hub, and an update while one installs.</summary>
+    private void UpdateHeaderState()
+    {
+        if (_fleetPage is null)
+        {
+            return;
+        }
+
+        var (word, colour) = _fleetPage.ConnectionState;
+        _hubWord.Text = word;
+        _hubDot.Background = colour;
+
+        var updating = _downloading || (_checkBusy && _pendingUpdate is not null);
+        _updateState.Visibility = updating ? Visibility.Visible : Visibility.Collapsed;
+        if (updating)
+        {
+            _updateWord.Text = _checkLabel.Text;
         }
     }
 
     // ---------- pages ----------
 
-    private readonly TextBlock _dashStatus = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, Margin = new Thickness(2, 0, 0, 14) };
+    private TextBlock _dashStatus = null!;
 
     private TextBlock _tileFans = null!, _tileFansSub = null!;
     private TextBlock _tileDuty = null!, _tileDutySub = null!;
@@ -446,46 +572,82 @@ public sealed class MainWindow : Window
     private TextBlock _cpuPower = null!, _cpuPowerSub = null!, _cpuRam = null!, _cpuRamSub = null!;
     private TextBlock _gpuTemp = null!, _gpuTempSub = null!, _gpuLoad = null!, _gpuLoadSub = null!;
     private TextBlock _gpuPower = null!, _gpuPowerSub = null!, _gpuVram = null!, _gpuVramSub = null!;
-    private readonly StackPanel _dashWarnings = new() { Margin = new Thickness(2, 12, 0, 0) };
+    private readonly StackPanel _dashWarnings = new();
 
-    private readonly System.Windows.Controls.Primitives.UniformGrid _dashFanGrid = new() { Columns = 4 };
+    private readonly System.Windows.Controls.Primitives.UniformGrid _dashFanGrid = new() { Columns = 4, VerticalAlignment = VerticalAlignment.Top };
 
     private UIElement BuildDashboardPage()
     {
-        var page = new StackPanel(); // full width — the dashboard fills the window
-        page.Children.Add(PageTitle("Dashboard", "the whole machine at a glance"));
-        page.Children.Add(_dashStatus);
+        // CPU | GPU on top, the fans below them taking the rest of the window
+        var page = new Grid();
+        page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
-        tiles.Children.Add(StatTile("FANS", out _tileFans, out _tileFansSub));
-        tiles.Children.Add(StatTile("DUTY", out _tileDuty, out _tileDutySub));
-        page.Children.Add(tiles);
-
-        // CPU | GPU, side by side
-        var processors = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 4, 0, 0) };
-        var cpuCard = Theme.CardShell("▦", "CPU", "—", out var cpuBody, out var cpuHead);
+        var processors = EqualColumns(2);
+        var cpuCard = Theme.CardShell(Glyph.Cpu, "CPU", "", out var cpuBody, out var cpuHead);
         _cpuName = CardSubtitle(cpuHead);
         cpuBody.Children.Add(MiniStatRow(
-            MiniStat("TEMPERATURE", out _cpuTemp, out _cpuTempSub), MiniStat("LOAD", out _cpuLoad, out _cpuLoadSub),
-            MiniStat("POWER", out _cpuPower, out _cpuPowerSub), MiniStat("RAM", out _cpuRam, out _cpuRamSub)));
-        cpuCard.Margin = new Thickness(0, 0, 12, 16);
-        processors.Children.Add(cpuCard);
-        var gpuCard = Theme.CardShell("▤", "GPU", "—", out var gpuBody, out var gpuHead);
+            MiniStat("Temperature", out _cpuTemp, out _cpuTempSub), MiniStat("Load", out _cpuLoad, out _cpuLoadSub),
+            MiniStat("Power", out _cpuPower, out _cpuPowerSub), MiniStat("RAM", out _cpuRam, out _cpuRamSub)));
+        AddColumn(processors, cpuCard, 0);
+        var gpuCard = Theme.CardShell(Glyph.Gpu, "GPU", "", out var gpuBody, out var gpuHead);
         _gpuName = CardSubtitle(gpuHead);
         gpuBody.Children.Add(MiniStatRow(
-            MiniStat("TEMPERATURE", out _gpuTemp, out _gpuTempSub), MiniStat("LOAD", out _gpuLoad, out _gpuLoadSub),
-            MiniStat("POWER", out _gpuPower, out _gpuPowerSub), MiniStat("VRAM", out _gpuVram, out _gpuVramSub)));
-        gpuCard.Margin = new Thickness(0, 0, 12, 16);
-        processors.Children.Add(gpuCard);
+            MiniStat("Temperature", out _gpuTemp, out _gpuTempSub), MiniStat("Load", out _gpuLoad, out _gpuLoadSub),
+            MiniStat("Power", out _gpuPower, out _gpuPowerSub), MiniStat("VRAM", out _gpuVram, out _gpuVramSub)));
+        AddColumn(processors, gpuCard, 1);
         page.Children.Add(processors);
 
-        var fanCard = Theme.CardShell("✻", "Fans right now", "every fan with its live speed", out var fanBody, out _);
-        fanCard.Margin = new Thickness(0, 4, 12, 0);
-        fanBody.Children.Add(_dashFanGrid);
+        // the fans: speed and how many report on the left, every fan with its live speed beside them
+        var fanCard = Theme.CardShell(Glyph.Cooling, "Fans", "", out _, out var fanHead);
+        _dashStatus = CardSubtitle(fanHead);
+        fanCard.Margin = new Thickness(0, 18, 0, 0);
+        var fanBody = new Grid();
+        fanBody.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
+        fanBody.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var figures = new StackPanel();
+        var duty = MiniStat("Speed", out _tileDuty, out _tileDutySub);
+        duty.Margin = new Thickness(0, 0, 0, 10);
+        figures.Children.Add(duty);
+        var reporting = MiniStat("Reporting", out _tileFans, out _tileFansSub);
+        reporting.Margin = new Thickness(0);
+        figures.Children.Add(reporting);
+        fanBody.Children.Add(figures);
+        var list = new StackPanel { Margin = new Thickness(18, 0, 0, 0) };
+        list.Children.Add(_dashFanGrid);
+        list.Children.Add(_dashWarnings);
+        Grid.SetColumn(list, 1);
+        fanBody.Children.Add(list);
+        Theme.Fill(fanCard, fanBody);
+        Grid.SetRow(fanCard, 1);
         page.Children.Add(fanCard);
-
-        page.Children.Add(_dashWarnings);
         return page;
+    }
+
+    /// <summary><paramref name="count"/> equal columns that share the width, 18 apart.</summary>
+    private static Grid EqualColumns(int count) => Columns(Enumerable.Repeat(1.0, count).ToArray());
+
+    /// <summary>Columns that share the width in these proportions, 18 apart.</summary>
+    private static Grid Columns(params double[] stars)
+    {
+        var grid = new Grid();
+        for (var i = 0; i < stars.Length; i++)
+        {
+            if (i > 0)
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            }
+
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(stars[i], GridUnitType.Star) });
+        }
+
+        return grid;
+    }
+
+    private static void AddColumn(Grid columns, UIElement card, int index)
+    {
+        Grid.SetColumn(card, index * 2);
+        columns.Children.Add(card);
     }
 
     /// <summary>The subtitle line CardShell puts under the title (for live text such as the CPU name).</summary>
@@ -493,7 +655,7 @@ public sealed class MainWindow : Window
 
     private static System.Windows.Controls.Primitives.UniformGrid MiniStatRow(params Border[] stats)
     {
-        var row = new System.Windows.Controls.Primitives.UniformGrid { Columns = stats.Length };
+        var row = new System.Windows.Controls.Primitives.UniformGrid { Columns = stats.Length, Rows = 1, Margin = new Thickness(-5, 0, -5, 0) };
         foreach (var stat in stats)
         {
             row.Children.Add(stat);
@@ -502,20 +664,29 @@ public sealed class MainWindow : Window
         return row;
     }
 
-    /// <summary>A stat inside a card: same type scale as StatTile, on the inset colour.</summary>
+    /// <summary>A figure in a card: the label, the number large, a note under it; an inset tile.</summary>
     private static Border MiniStat(string label, out TextBlock value, out TextBlock sub)
     {
         var stack = new StackPanel();
-        stack.Children.Add(new TextBlock { Text = label, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Theme.Faint });
-        value = new TextBlock { Text = "—", FontSize = 30, FontWeight = FontWeights.Bold, Foreground = Theme.Text, Margin = new Thickness(0, 4, 0, 2) };
+        stack.Children.Add(new TextBlock { Text = label, FontSize = Theme.DetailSize, Foreground = Theme.Dim });
+        value = new TextBlock
+        {
+            Text = "—",
+            FontFamily = Theme.DisplayFont,
+            FontSize = 32,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Theme.Text,
+            Margin = new Thickness(0, 2, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
         stack.Children.Add(value);
-        sub = new TextBlock { Text = "", FontSize = 11.5, Foreground = Theme.Faint };
+        sub = new TextBlock { Text = "", FontSize = Theme.NoteSize, Foreground = Theme.Faint, TextTrimming = TextTrimming.CharacterEllipsis };
         stack.Children.Add(sub);
         return new Border
         {
-            Margin = new Thickness(0, 0, 10, 0),
-            Padding = new Thickness(16, 13, 16, 13),
-            CornerRadius = new CornerRadius(11),
+            Margin = new Thickness(5, 0, 5, 0),
+            Padding = new Thickness(16, 12, 16, 12),
+            CornerRadius = new CornerRadius(12),
             Background = Theme.Inset,
             BorderBrush = Theme.Line,
             BorderThickness = new Thickness(1),
@@ -531,7 +702,7 @@ public sealed class MainWindow : Window
         {
             Text = value,
             Foreground = valueBrush,
-            FontSize = 13,
+            FontSize = Theme.DetailSize,
             FontWeight = FontWeights.SemiBold,
             Margin = new Thickness(10, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
@@ -541,8 +712,8 @@ public sealed class MainWindow : Window
         row.Children.Add(new TextBlock
         {
             Text = name,
-            Foreground = Theme.Text,
-            FontSize = 13,
+            Foreground = Theme.Dim,
+            FontSize = Theme.DetailSize,
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
         });
@@ -550,7 +721,7 @@ public sealed class MainWindow : Window
         {
             Margin = new Thickness(0, 0, 8, 8),
             Padding = new Thickness(14, 10, 14, 10),
-            CornerRadius = new CornerRadius(9),
+            CornerRadius = new CornerRadius(10),
             Background = Theme.Inset,
             BorderBrush = Theme.Line,
             BorderThickness = new Thickness(1),
@@ -558,98 +729,79 @@ public sealed class MainWindow : Window
         };
     }
 
-    internal static TextBlock PageTitle(string title, string subtitle)
-    {
-        var block = new TextBlock { Margin = new Thickness(2, 0, 0, 18) };
-        block.Inlines.Add(new System.Windows.Documents.Run(title) { FontSize = 24, FontWeight = FontWeights.Bold, Foreground = Theme.Text });
-        block.Inlines.Add(new System.Windows.Documents.Run($"   {subtitle}") { FontSize = 12.5, Foreground = Theme.Faint });
-        return block;
-    }
-
-    private static Border StatTile(string label, out TextBlock value, out TextBlock sub)
-    {
-        var stack = new StackPanel();
-        stack.Children.Add(new TextBlock { Text = label, FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = Theme.Faint });
-        value = new TextBlock { Text = "—", FontSize = 36, FontWeight = FontWeights.Bold, Foreground = Theme.Text, Margin = new Thickness(0, 4, 0, 2) };
-        stack.Children.Add(value);
-        sub = new TextBlock { Text = "", FontSize = 11.5, Foreground = Theme.Faint };
-        stack.Children.Add(sub);
-        return new Border
-        {
-            Margin = new Thickness(0, 0, 12, 12),
-            Padding = new Thickness(20, 16, 20, 16),
-            CornerRadius = new CornerRadius(14),
-            Background = Theme.Card,
-            BorderBrush = Theme.Line,
-            BorderThickness = new Thickness(1),
-            Child = stack,
-        };
-    }
-
     private FrameworkElement BuildCoolingPage()
     {
-        var page = new StackPanel();
-        page.Children.Add(PageTitle("Cooling", "fan duty or curve"));
+        // the fan control row on top; the curve and the temperature history side by side, filling the rest
+        var page = new Grid();
+        page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         page.Children.Add(BuildFanCard());
 
-        var curve = BuildCurveCard();
-        curve.Margin = new Thickness(0, 16, 0, 0);
-        page.Children.Add(curve);
-
-        var history = BuildHistoryCard();
-        history.Margin = new Thickness(0, 16, 0, 0);
-        page.Children.Add(history);
+        var charts = EqualColumns(2);
+        charts.Margin = new Thickness(0, 18, 0, 0);
+        AddColumn(charts, BuildCurveCard(), 0);
+        AddColumn(charts, BuildHistoryCard(), 1);
+        Grid.SetRow(charts, 1);
+        page.Children.Add(charts);
         RefreshFanModeUi();
         return page;
     }
 
     private UIElement BuildLightingPage()
     {
-        var page = new StackPanel { MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left };
-        page.Children.Add(PageTitle("Lighting", "a static colour or an effect across every LED"));
-        page.Children.Add(BuildRgbCard());
+        // the colour on the left, the switch and brightness on the right: the full width
+        var page = Columns(3, 2);
+        AddColumn(page, BuildRgbColourCard(), 0);
+        AddColumn(page, BuildRgbControlCard(), 1);
         return page;
     }
 
     // ---------- Turzx 8.8" screen page ----------
 
-    private readonly WrapPanel _turzxButtons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
+    private static readonly (LcdMode Mode, string Label)[] TurzxModes = [(LcdMode.Off, "Off"), (LcdMode.Metrics, "On")];
+    private DmSegmented _turzxModeBar = null!;
+    private DmSegmented _turzxOrientationBar = null!;
     private readonly TextBlock _turzxStatus = new()
     {
-        FontSize = 12,
+        FontSize = Theme.DetailSize,
         Foreground = Theme.Dim,
-        Margin = new Thickness(0, 14, 0, 0),
+        Margin = new Thickness(0, 12, 0, 0),
         TextWrapping = TextWrapping.Wrap,
     };
+    private Border _turzxDot = null!;
+    private TextBlock _turzxWord = null!;
     private DmSlider _turzxBrightnessSlider = null!;
     private TextBlock _turzxBrightnessLabel = null!;
 
     private UIElement BuildTurzxPage()
     {
-        var page = new StackPanel();
-        page.Children.Add(PageTitle("Turzx Screen", "the 8.8\" ultrawide serial display"));
+        var page = Columns(3, 2);
 
-        var card = Theme.CardShell("▤", "Turzx 8.8\"", "backlight and brightness — On shows the CPU · FPS · GPU dashboard", out var body, out _);
-        card.HorizontalAlignment = HorizontalAlignment.Left;
-        card.MaxWidth = 560;
-
-        RebuildTurzxButtons();
-        body.Children.Add(_turzxButtons);
-
-        var brightPanel = new StackPanel { Orientation = Orientation.Horizontal };
-        brightPanel.Children.Add(Theme.SmallLabel("Brightness"));
-        var initialBrightness = Math.Clamp(_controlSettings.TurzxBrightness, 0, 100);
-        _turzxBrightnessSlider = new DmSlider(0, 100, initialBrightness, 300);
-        _turzxBrightnessLabel = new TextBlock
+        var card = Theme.CardShell(Glyph.Screen, "Turzx screen", "the 8.8\" ultrawide serial display", out var body, out _);
+        _turzxModeBar = new DmSegmented(TurzxModes.Select(m => m.Label).ToList(), -1, partWidth: 72);
+        _turzxModeBar.SelectionChanged += index =>
         {
-            Text = $"{initialBrightness}%",
-            FontSize = 13,
-            Foreground = Theme.Accent2,
-            FontWeight = FontWeights.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
-            MinWidth = 40,
+            _controlSettings.TurzxScreen = TurzxModes[index].Mode;
+            RebuildTurzxButtons();
+            UpdateTurzxStatus(_loop?.Status);
+            TrySaveSettings();
+            _loop?.Apply(_controlSettings);
         };
+        RebuildTurzxButtons();
+        body.Children.Add(Theme.SettingRow("Screen", "On shows the CPU, FPS and GPU dashboard.", _turzxModeBar));
+
+        _turzxOrientationBar = new DmSegmented(["Landscape", "Flipped"], _controlSettings.TurzxRotation == 180 ? 1 : 0, partWidth: 96);
+        _turzxOrientationBar.SelectionChanged += index =>
+        {
+            _controlSettings.TurzxRotation = index == 1 ? 180 : 0;
+            TrySaveSettings();
+            _loop?.Apply(_controlSettings);
+        };
+        body.Children.Add(Theme.SettingRow("Orientation", "Flipped turns the picture upside down.", _turzxOrientationBar));
+
+        var initialBrightness = Math.Clamp(_controlSettings.TurzxBrightness, 0, 100);
+        _turzxBrightnessSlider = new DmSlider(0, 100, initialBrightness, 0);
+        _turzxBrightnessLabel = SliderValue($"{initialBrightness}%");
         _turzxBrightnessSlider.ValueChanged += _ =>
         {
             _controlSettings.TurzxBrightness = (int)Math.Round(_turzxBrightnessSlider.Value);
@@ -657,106 +809,106 @@ public sealed class MainWindow : Window
             TrySaveSettings();
             _loop?.Apply(_controlSettings);
         };
-        brightPanel.Children.Add(_turzxBrightnessSlider);
-        brightPanel.Children.Add(_turzxBrightnessLabel);
-        body.Children.Add(Theme.InsetRow(brightPanel));
+        body.Children.Add(SliderRow("Brightness", _turzxBrightnessSlider, _turzxBrightnessLabel));
+        AddColumn(page, card, 0);
 
-        var orientDrop = new DmDropdown(new[] { "Landscape", "Landscape (flipped)" }, _controlSettings.TurzxRotation == 180 ? 1 : 0, 170);
-        orientDrop.SelectionChanged += index =>
-        {
-            _controlSettings.TurzxRotation = index == 1 ? 180 : 0;
-            TrySaveSettings();
-            _loop?.Apply(_controlSettings);
-        };
-        body.Children.Add(TurzxLabeledRow("Orientation", orientDrop));
-
-        body.Children.Add(_turzxStatus);
+        var statusCard = Theme.CardShell(Glyph.Info, "Status", "what the screen is doing now", out var statusBody, out _);
+        var badge = Theme.StatusBadge("", Theme.Faint, out _turzxDot, out _turzxWord);
+        _turzxWord.FontSize = Theme.BodySize;
+        _turzxWord.FontWeight = FontWeights.SemiBold;
+        statusBody.Children.Add(badge);
+        statusBody.Children.Add(_turzxStatus);
         UpdateTurzxStatus(_loop?.Status);
-
-        page.Children.Add(card);
+        AddColumn(page, statusCard, 1);
         return page;
     }
 
-    private static Border TurzxLabeledRow(string label, UIElement control)
-    {
-        var panel = new DockPanel { LastChildFill = false };
-        var text = Theme.SmallLabel(label);
-        DockPanel.SetDock(text, Dock.Left);
-        DockPanel.SetDock(control, Dock.Right);
-        panel.Children.Add(text);
-        panel.Children.Add(control);
-        return Theme.InsetRow(panel);
-    }
-
-    private void RebuildTurzxButtons()
-    {
-        _turzxButtons.Children.Clear();
-        foreach (var (mode, label) in new[]
-        {
-            (LcdMode.Off, "Off"),
-            (LcdMode.Metrics, "On"),
-        })
-        {
-            var selected = _controlSettings.TurzxScreen == mode;
-            var button = new Border
-            {
-                Padding = new Thickness(14, 7, 14, 7),
-                Margin = new Thickness(0, 0, 8, 0),
-                CornerRadius = new CornerRadius(9),
-                Background = selected ? Theme.Card2 : Theme.Inset,
-                BorderBrush = selected ? Theme.Accent : Theme.Line2,
-                BorderThickness = new Thickness(selected ? 2 : 1),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                Child = new TextBlock
-                {
-                    Text = label,
-                    FontSize = 12.5,
-                    FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal,
-                    Foreground = selected ? Theme.Text : Theme.Dim,
-                },
-            };
-            var chosen = mode;
-            button.MouseLeftButtonUp += (_, _) =>
-            {
-                _controlSettings.TurzxScreen = chosen;
-                RebuildTurzxButtons();
-                UpdateTurzxStatus(_loop?.Status);
-                TrySaveSettings();
-                _loop?.Apply(_controlSettings);
-            };
-            _turzxButtons.Children.Add(button);
-        }
-    }
+    private void RebuildTurzxButtons() =>
+        _turzxModeBar.Select(Array.FindIndex(TurzxModes, m => m.Mode == _controlSettings.TurzxScreen));
 
     private void UpdateTurzxStatus(ControlStatus? status)
     {
         if (status?.TurzxInfo is { } info)
         {
+            var connected = info.StartsWith("Connected", StringComparison.Ordinal);
             _turzxStatus.Text = info;
-            _turzxStatus.Foreground = info.StartsWith("Connected", StringComparison.Ordinal) ? Theme.Good : Theme.Dim;
+            _turzxWord.Text = connected ? "Connected" : "Not connected";
+            _turzxDot.Background = connected ? Theme.Good : Theme.Warn;
         }
         else if (_controlSettings.TurzxScreen == LcdMode.Unmanaged)
         {
-            _turzxStatus.Text = "Not managed — choose Off, On, Black or White to take control of the screen.";
-            _turzxStatus.Foreground = Theme.Dim;
+            _turzxStatus.Text = "DeviceMaster leaves the screen alone. Choose Off or On to take control of it.";
+            _turzxWord.Text = "Not managed";
+            _turzxDot.Background = Theme.Faint;
         }
         else
         {
-            _turzxStatus.Text = "Searching for the Turzx screen…";
-            _turzxStatus.Foreground = Theme.Dim;
+            _turzxStatus.Text = "Looking for the Turzx screen…";
+            _turzxWord.Text = "Searching";
+            _turzxDot.Background = Theme.Faint;
         }
     }
 
-    private UIElement BuildDevicesPage()
+    private UIElement BuildDevicesPage() => BuildHardwareCard();
+
+    // ---------- Settings page (#267): what used to sit at the foot of the sidebar, and the theme ----------
+
+    private DmSegmented _themeBar = null!;
+
+    private UIElement BuildSettingsPage()
     {
-        // full width: the inventory wraps into as many columns as the monitor fits
-        var page = new StackPanel();
-        page.Children.Add(PageTitle("Devices", "everything detected, with its unique id"));
-        page.Children.Add(BuildHardwareCard());
+        var page = EqualColumns(3);
+
+        var general = Theme.CardShell(Glyph.Settings, "General", "how DeviceMaster starts and runs", out var generalBody, out _);
+        generalBody.Children.Add(Theme.SettingRow("Start with Windows", null, Theme.Toggle(_controlSettings.StartWithWindows, on =>
+        {
+            _controlSettings.StartWithWindows = on;
+            TrySaveSettings();
+            ElevationBroker.SetStartWithWindows(on);
+        })));
+        generalBody.Children.Add(Theme.SettingRow("Start hidden", "When it starts with Windows, it stays in the tray.", Theme.Toggle(_controlSettings.StartHidden, on =>
+        {
+            _controlSettings.StartHidden = on;
+            TrySaveSettings();
+        })));
+        // movie mode: every LED and screen dark with one flick, restored on the way back
+        generalBody.Children.Add(Theme.SettingRow("Blackout", "Every LED and screen dark. Switch it off to bring them back.",
+            Theme.Toggle(_controlSettings.BlackoutActive, SetBlackout)));
+        AddColumn(page, general, 0);
+
+        var appearance = Theme.CardShell(Glyph.Personalize, "Appearance", "light, dark or the same as Windows", out var appearanceBody, out _);
+        _themeBar = new DmSegmented(["Follow Windows", "Light", "Dark"], (int)_controlSettings.Theme, partWidth: 0);
+        _themeBar.SelectionChanged += index =>
+        {
+            _controlSettings.Theme = (ThemeChoice)index;
+            TrySaveSettings();
+            ApplyTheme();
+        };
+        appearanceBody.Children.Add(Theme.SettingRow("Theme", "Follow Windows switches with Windows' own light or dark mode.", _themeBar, below: true));
+        AddColumn(page, appearance, 1);
+
+        var updates = Theme.CardShell(Glyph.Sync, "Updates", "new releases install by themselves", out var updatesBody, out _);
+        updatesBody.Children.Add(new TextBlock { Text = $"Version {AppVersion}", FontFamily = Theme.DisplayFont, FontSize = Theme.PageTitleSize, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text });
+        updatesBody.Children.Add(new TextBlock { Text = $"Released {VersionDate}", FontSize = Theme.DetailSize, Foreground = Theme.Dim, Margin = new Thickness(0, 2, 0, 0) });
+        updatesBody.Children.Add(new TextBlock
+        {
+            Text = "DeviceMaster looks for a new release every 15 minutes and installs it when the PC isn't busy with a game.",
+            FontSize = Theme.NoteSize,
+            Foreground = Theme.Faint,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 12, 0, 16),
+        });
+        _checkButton = Theme.Btn(CheckForUpdatesText, primary: true, () => _ = CheckForUpdatesAsync(auto: false), Glyph.Sync);
+        _checkButton.HorizontalAlignment = HorizontalAlignment.Left;
+        _checkLabel = Theme.ButtonLabel(_checkButton);
+        updatesBody.Children.Add(_checkButton);
+        AddColumn(page, updates, 2);
         return page;
     }
 
-    private const double LogoSize = 44;
+    private const string CheckForUpdatesText = "Check for updates";
+
+    private const double LogoSize = 38;
 
     private UIElement BuildLogoGlyph()
     {
@@ -767,7 +919,7 @@ public sealed class MainWindow : Window
             return image;
         }
 
-        return new TextBlock { Text = "✻", FontSize = 30, Foreground = Theme.AccentGrad(), VerticalAlignment = VerticalAlignment.Center };
+        return Theme.Icon(Glyph.Devices, 30);
     }
 
     /// <summary>
@@ -793,28 +945,13 @@ public sealed class MainWindow : Window
     // the curve source and the curve editor — the web dashboard's Cooling page mirrors these. There is
     // no fixed mode (#116): a constant speed is a curve with both points at the same duty
     private TextBlock _fanSubtitle = null!;
-    private StackPanel _sourceRow = null!;
-    private readonly StackPanel _sourceChips = new() { Orientation = Orientation.Horizontal };
-    private readonly TextBlock _curveReadout = new() { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Theme.Accent2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+    private DmSegmented _sourceBar = null!;
+    private readonly TextBlock _curveReadout = new() { FontSize = Theme.DetailSize, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
     private readonly CurveEditor _curveEditor = new();
     private TextBlock _curveSubtitle = null!;
 
     private static readonly (CurveSource Source, string Label)[] CurveSources =
         [(CurveSource.Cpu, "CPU"), (CurveSource.Gpu, "GPU"), (CurveSource.Hottest, "CPU/GPU")];
-
-    /// <summary>A row of pill buttons, the selected one filled (same look as the web's segmented control).</summary>
-    private static void FillChips(StackPanel host, IReadOnlyList<string> labels, int selected, Action<int> onPick)
-    {
-        host.Children.Clear();
-        for (var i = 0; i < labels.Count; i++)
-        {
-            var index = i;
-            var chip = Theme.Btn(labels[i], primary: i == selected, () => onPick(index));
-            chip.Margin = new Thickness(0, 0, 6, 0);
-            chip.Padding = new Thickness(14, 6, 14, 6);
-            host.Children.Add(chip);
-        }
-    }
 
     /// <summary>"Cpu" → "CPU" etc. for display (status carries the enum name).</summary>
     private static string SourceLabel(string sourceName) =>
@@ -822,34 +959,25 @@ public sealed class MainWindow : Window
 
     private void RefreshFanModeUi()
     {
-        FillChips(_sourceChips, CurveSources.Select(s => s.Label).ToList(),
-            Array.FindIndex(CurveSources, s => s.Source == _controlSettings.Source), i =>
-            {
-                if (_controlSettings.SetSource(CurveSources[i].Source))
-                {
-                    RefreshFanModeUi();
-                    OnControlSettingChanged();
-                }
-            });
+        _sourceBar.Select(Array.FindIndex(CurveSources, s => s.Source == _controlSettings.Source));
 
         var sourceLabel = CurveSources.FirstOrDefault(s => s.Source == _controlSettings.Source).Label ?? "CPU/GPU";
-        _fanSubtitle.Text = $"curve on {sourceLabel.ToLowerInvariant()} · every fan in the system";
+        _fanSubtitle.Text = $"Curve on {sourceLabel} · every fan in the system";
         _curveSubtitle.Text = (_controlSettings.Source == CurveSource.Hottest ? "Hotter of CPU and GPU" : sourceLabel)
-            + " temperature → fan duty · drag a point to change it";
+            + " temperature → fan speed · drag a point to change it";
         _curveEditor.SetCurve(_controlSettings.CurvePoints);
     }
 
     private Border BuildCurveCard()
     {
-        var card = Theme.CardShell("〜", "Fan Curve", "", out var body, out var head);
+        var card = Theme.CardShell(Glyph.Curve, "Fan curve", "", out _, out var head);
         _curveSubtitle = CardSubtitle(head);
-        var reset = Theme.Btn("↺  Reset", primary: false, () =>
+        var reset = Theme.Btn("Reset", primary: false, () =>
         {
             _controlSettings.SetCurve(CurveRules.Default);
             RefreshFanModeUi();
             OnControlSettingChanged();
-        });
-        reset.VerticalAlignment = VerticalAlignment.Top;
+        }, Glyph.Undo, compact: true);
         DockPanel.SetDock(reset, Dock.Right);
         head.Children.Add(reset);
 
@@ -860,14 +988,14 @@ public sealed class MainWindow : Window
                 OnControlSettingChanged();
             }
         };
-        body.Children.Add(_curveEditor);
+        Theme.Fill(card, _curveEditor);
         return card;
     }
 
     // temperature history card (#113): ~10 minutes of CPU/GPU readings from the 1 Hz status refresh
     private readonly TemperatureHistory _tempHistory = TemperatureHistory.OneHour();
     private readonly TemperatureChart _tempChart = new();
-    private readonly StackPanel _historyRangeChips = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+    private DmSegmented _historyRangeBar = null!;
     private static readonly (TimeSpan Window, string Label)[] HistoryRanges =
         [(TimeSpan.FromMinutes(1), "1m"), (TimeSpan.FromMinutes(5), "5m"), (TimeSpan.FromMinutes(10), "10m"),
          (TimeSpan.FromMinutes(15), "15m"), (TimeSpan.FromMinutes(30), "30m"), (TimeSpan.FromHours(1), "1h")];
@@ -875,36 +1003,24 @@ public sealed class MainWindow : Window
 
     private Border BuildHistoryCard()
     {
-        var card = Theme.CardShell("◔", "Temperature History", "CPU and GPU over the last hour", out var body, out var head);
-        DockPanel.SetDock(_historyRangeChips, Dock.Right);
-        head.Children.Add(_historyRangeChips);
-        // legend centred across the whole header row: overlay the head in a Grid so the title and the
-        // range chips (different widths) can't pull it off-centre
-        var headParent = (Panel)head.Parent;
-        var headIndex = headParent.Children.IndexOf(head);
-        headParent.Children.RemoveAt(headIndex);
-        var headRow = new Grid { Margin = head.Margin };
-        head.Margin = new Thickness(0);
-        _tempChart.Legend.Margin = new Thickness(0);
-        _tempChart.Legend.HorizontalAlignment = HorizontalAlignment.Center;
-        headRow.Children.Add(head);
-        headRow.Children.Add(_tempChart.Legend);
-        headParent.Children.Insert(headIndex, headRow);
-        RefreshHistoryRangeChips();
-        _tempChart.IsVisibleChanged += (_, _) => RedrawTemperatureHistory();
-        body.Children.Add(_tempChart);
-        return card;
-    }
+        var card = Theme.CardShell(Glyph.History, "Temperature history", "", out _, out var head);
+        // the legend, with the current readings, is the line under the title
+        var titles = (StackPanel)head.Children[1];
+        _tempChart.Legend.Margin = new Thickness(0, 2, 0, 0);
+        titles.Children.Add(_tempChart.Legend);
 
-    private void RefreshHistoryRangeChips()
-    {
-        FillChips(_historyRangeChips, HistoryRanges.Select(r => r.Label).ToList(),
-            Array.FindIndex(HistoryRanges, r => r.Window == _historyWindow), i =>
-            {
-                _historyWindow = HistoryRanges[i].Window;
-                RefreshHistoryRangeChips();
-                RedrawTemperatureHistory();
-            });
+        _historyRangeBar = new DmSegmented(HistoryRanges.Select(r => r.Label).ToList(),
+            Array.FindIndex(HistoryRanges, r => r.Window == _historyWindow), partWidth: 34, compact: true);
+        _historyRangeBar.SelectionChanged += i =>
+        {
+            _historyWindow = HistoryRanges[i].Window;
+            RedrawTemperatureHistory();
+        };
+        DockPanel.SetDock(_historyRangeBar, Dock.Right);
+        head.Children.Add(_historyRangeBar);
+        _tempChart.IsVisibleChanged += (_, _) => RedrawTemperatureHistory();
+        Theme.Fill(card, _tempChart);
+        return card;
     }
 
     private void RedrawTemperatureHistory()
@@ -917,25 +1033,31 @@ public sealed class MainWindow : Window
 
     private Border BuildFanCard()
     {
-        // one row (#113): title, Follows + live readout, CPU/GPU, fans reporting + links, status
-        // badge at the right; wraps on a narrow window
-        var card = Theme.CardShell("✻", "Fan Control", "every fan in the system", out var body, out var head);
+        // one row (#113): title, Follows + live readout, CPU/GPU, fans reporting + links; wraps on a narrow window.
+        // The running/failsafe state is in the header.
+        var card = Theme.CardShell(Glyph.Cooling, "Fan control", "", out var body, out var head);
         _fanSubtitle = CardSubtitle(head);
         head.Margin = new Thickness(0);
         head.LastChildFill = true;
-        var badge = Theme.StatusBadge("Off", Theme.Faint, out _fanDot, out _fanBadge);
-        badge.Margin = new Thickness(16, 0, 0, 0);
-        DockPanel.SetDock(badge, Dock.Right);
-        head.Children.Add(badge);
 
-        var controls = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 0, 0) };
-        var itemMargin = new Thickness(0, 4, 28, 4);
+        var controls = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(32, 0, 0, 0) };
+        var itemMargin = new Thickness(0, 4, 32, 4);
 
-        _sourceRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = itemMargin, VerticalAlignment = VerticalAlignment.Center };
-        _sourceRow.Children.Add(Theme.SmallLabel("Follows"));
-        _sourceRow.Children.Add(_sourceChips);
-        _sourceRow.Children.Add(_curveReadout);
-        controls.Children.Add(_sourceRow);
+        var sourceRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = itemMargin, VerticalAlignment = VerticalAlignment.Center };
+        sourceRow.Children.Add(Theme.SmallLabel("Follows"));
+        _sourceBar = new DmSegmented(CurveSources.Select(s => s.Label).ToList(),
+            Array.FindIndex(CurveSources, s => s.Source == _controlSettings.Source), partWidth: 64, compact: true);
+        _sourceBar.SelectionChanged += i =>
+        {
+            if (_controlSettings.SetSource(CurveSources[i].Source))
+            {
+                RefreshFanModeUi();
+                OnControlSettingChanged();
+            }
+        };
+        sourceRow.Children.Add(_sourceBar);
+        sourceRow.Children.Add(_curveReadout);
+        controls.Children.Add(sourceRow);
 
         _controlStatus.Margin = itemMargin;
         _controlStatus.VerticalAlignment = VerticalAlignment.Center;
@@ -944,7 +1066,7 @@ public sealed class MainWindow : Window
         // rolled-up by default: one "N/N fans" line; details expand below the row on demand
         var summaryRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = itemMargin, VerticalAlignment = VerticalAlignment.Center };
         summaryRow.Children.Add(_fanSummary);
-        _fanForgetLink = LinkText("forget missing", () =>
+        _fanForgetLink = LinkText("Forget missing", () =>
         {
             var status = _loop?.Status;
             var present = (status?.Devices ?? [])
@@ -954,17 +1076,17 @@ public sealed class MainWindow : Window
         });
         _fanForgetLink.Visibility = Visibility.Collapsed;
         summaryRow.Children.Add(_fanForgetLink);
-        _fanExpandLink = LinkText("▸  details", () =>
+        _fanExpandLink = LinkText("Show details", () =>
         {
             _fansExpanded = !_fansExpanded;
             _fanRows.Visibility = _fansExpanded ? Visibility.Visible : Visibility.Collapsed;
-            _fanExpandLink.Text = _fansExpanded ? "▾  hide" : "▸  details";
+            _fanExpandLink.Text = _fansExpanded ? "Hide details" : "Show details";
         });
         summaryRow.Children.Add(_fanExpandLink);
         controls.Children.Add(summaryRow);
-        head.Children.Add(controls); // fills the space between the title and the badge
+        head.Children.Add(controls); // fills the space beside the title
 
-        _fanRows.Margin = new Thickness(0, 12, 0, 0);
+        _fanRows.Margin = new Thickness(0, 14, -8, 0);
         body.Children.Add(_fanRows);
         body.Children.Add(_fanWarnings); // warnings stay visible even when collapsed
         return card;
@@ -972,55 +1094,58 @@ public sealed class MainWindow : Window
 
     private static TextBlock LinkText(string text, Action onClick)
     {
-        var block = new TextBlock
-        {
-            Text = text,
-            FontSize = 12,
-            Foreground = Theme.Accent2,
-            Cursor = System.Windows.Input.Cursors.Hand,
-            Margin = new Thickness(14, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        block.MouseLeftButtonUp += (_, _) => onClick();
+        var block = Theme.Link(text, onClick);
+        block.Margin = new Thickness(16, 0, 0, 0);
         return block;
     }
 
-    /// <summary>A 0–100 brightness slider with a live "%" label, in an inset row.</summary>
     /// <summary>Label column width shared by stacked slider rows, so their bars line up end to end.</summary>
-    private const double SliderLabelWidth = 76;
+    private const double SliderLabelWidth = 84;
 
-    private static Border BrightnessRow(int initial, Action<int> onChange, double? labelWidth = null, Action<Action<int>>? exposeSetter = null)
+    private static TextBlock SliderValue(string text) => new()
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal };
-        var caption = Theme.SmallLabel("Brightness");
-        if (labelWidth is { } w)
-        {
-            caption.Width = w;
-        }
+        Text = text,
+        FontSize = Theme.DetailSize,
+        Foreground = Theme.Text,
+        FontWeight = FontWeights.SemiBold,
+        VerticalAlignment = VerticalAlignment.Center,
+        TextAlignment = TextAlignment.Right,
+        Margin = new Thickness(14, 0, 0, 0),
+        MinWidth = 58,
+    };
 
-        panel.Children.Add(caption);
+    /// <summary>A slider row: the label, the slider taking the width, the value on the right.</summary>
+    private static Border SliderRow(string label, DmSlider slider, TextBlock value)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(SliderLabelWidth) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var caption = new TextBlock { Text = label, FontSize = Theme.BodySize, Foreground = Theme.Text, VerticalAlignment = VerticalAlignment.Center };
+        grid.Children.Add(caption);
+        Grid.SetColumn(slider, 1);
+        grid.Children.Add(slider);
+        Grid.SetColumn(value, 2);
+        grid.Children.Add(value);
+        var row = Theme.InsetRow(grid);
+        row.MinHeight = 52;
+        return row;
+    }
+
+    /// <summary>A 0–100 brightness slider row with a live "%" value.</summary>
+    private static Border BrightnessRow(int initial, Action<int> onChange, Action<Action<int>>? exposeSetter = null)
+    {
         var value = Math.Clamp(initial, 0, 100);
-        var slider = new DmSlider(0, 100, value, 300);
-        var label = new TextBlock
-        {
-            Text = $"{value}%",
-            FontSize = 13,
-            Foreground = Theme.Accent2,
-            FontWeight = FontWeights.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
-            MinWidth = 40,
-        };
+        var slider = new DmSlider(0, 100, value, 0);
+        var label = SliderValue($"{value}%");
         slider.ValueChanged += _ =>
         {
             var v = (int)Math.Round(slider.Value);
             label.Text = $"{v}%";
             onChange(v);
         };
-        panel.Children.Add(slider);
-        panel.Children.Add(label);
         exposeSetter?.Invoke(v => { slider.Value = v; label.Text = $"{Math.Clamp(v, 0, 100)}%"; });
-        return Theme.InsetRow(panel);
+        return SliderRow("Brightness", slider, label);
     }
 
     private void TrySaveSettings()
@@ -1035,9 +1160,9 @@ public sealed class MainWindow : Window
         }
     }
 
-    // lighting card
-    private readonly WrapPanel _swatchPanel = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _rgbStatus = new() { FontSize = 12, Foreground = Theme.Dim, Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.Wrap };
+    // lighting cards
+    private readonly WrapPanel _swatchPanel = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
+    private readonly TextBlock _rgbStatus = new() { FontSize = Theme.DetailSize, Foreground = Theme.Dim, Margin = new Thickness(2, 6, 0, 0), TextWrapping = TextWrapping.Wrap };
 
     // fully saturated primaries — pastel tones look washed out on LEDs
     // the one shared colour list (Core ColorPalette): the same colours on every DeviceMaster surface
@@ -1045,39 +1170,32 @@ public sealed class MainWindow : Window
         DeviceMaster.Core.Lighting.ColorPalette.All;
 
     /// <summary>
-    /// One lighting swatch. Selected = a tick in contrasting ink plus a white ring with a gap, so it
-    /// shows on every colour (a coloured border vanished on red). Same footprint either way, so the
-    /// row doesn't shift when the selection moves.
+    /// One lighting swatch, in the real LED colour. Selected = a tick in contrasting ink plus a ring in the text colour
+    /// with a gap, so it shows on every colour. Same footprint either way, so the row doesn't shift when the selection moves.
     /// </summary>
-    private static Border Swatch(Brush fill, bool selected, Brush ink, string idleGlyph, string tooltip, Action onPick)
+    private static Border Swatch(Brush fill, bool selected, Brush ink, string? idleGlyph, string tooltip, Action onPick)
     {
         var tile = new Border
         {
-            Width = 26,
-            Height = 26,
-            CornerRadius = new CornerRadius(7),
+            Width = 40,
+            Height = 40,
+            CornerRadius = new CornerRadius(10),
             Background = fill,
             BorderBrush = selected ? Brushes.Transparent : Theme.Line2,
             BorderThickness = new Thickness(1),
-            Child = new TextBlock
-            {
-                Text = selected ? "✓" : idleGlyph,
-                FontSize = selected ? 16 : 13,
-                FontWeight = selected ? FontWeights.Black : FontWeights.Normal,
-                Foreground = selected ? ink : Theme.Dim,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            },
+            Child = selected
+                ? Theme.Icon(Glyph.Check, 18, ink)
+                : idleGlyph is null ? null : Theme.Icon(idleGlyph, 16, Theme.Dim),
         };
         var ring = new Border
         {
-            Width = 34,
-            Height = 34,
-            CornerRadius = new CornerRadius(10),
+            Width = 50,
+            Height = 50,
+            CornerRadius = new CornerRadius(13),
             BorderBrush = selected ? Theme.Text : Brushes.Transparent,
             BorderThickness = new Thickness(2),
-            Padding = new Thickness(2),
-            Margin = new Thickness(0, 0, 4, 0),
+            Padding = new Thickness(3),
+            Margin = new Thickness(0, 0, 8, 8),
             Cursor = System.Windows.Input.Cursors.Hand,
             ToolTip = tooltip,
             Child = tile,
@@ -1086,26 +1204,12 @@ public sealed class MainWindow : Window
         return ring;
     }
 
-    private Border BuildRgbCard()
+    private Border BuildRgbColourCard()
     {
-        var card = Theme.CardShell("◈", "Lighting Control", "a static colour or an effect · every LED in the system", out var body, out var head);
+        var card = Theme.CardShell(Glyph.Lighting, "Colour", "a static colour or an effect across every LED", out var body, out _);
 
-        var toggle = Theme.Toggle(_controlSettings.RgbEnabled, on =>
-        {
-            _controlSettings.RgbEnabled = on;
-            OnControlSettingChanged();
-        });
-        toggle.HorizontalAlignment = HorizontalAlignment.Right;
-        DockPanel.SetDock(toggle, Dock.Right);
-        head.Children.Add(toggle);
-
-        var effectRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
-        effectRow.Children.Add(Theme.SmallLabel("Effect"));
-        // a dropdown, not chips: the effect list keeps growing (#214)
-        _effectDrop = new DmDropdown(Enum.GetValues<RgbEffect>().Select(RainbowEffect.DisplayName), (int)_controlSettings.RgbEffect, 170)
-        {
-            CornerRadius = new CornerRadius(10), // rounded rectangles, like the web pages (#209)
-        };
+        // a dropdown, not a pick-one bar: the effect list keeps growing (#214)
+        _effectDrop = new DmDropdown(Enum.GetValues<RgbEffect>().Select(RainbowEffect.DisplayName), (int)_controlSettings.RgbEffect, 180);
         _effectDrop.SelectionChanged += i =>
         {
             _controlSettings.RgbEffect = (RgbEffect)i;
@@ -1118,15 +1222,14 @@ public sealed class MainWindow : Window
             RebuildSwatches();
             OnControlSettingChanged();
         };
-        effectRow.Children.Add(_effectDrop);
-        body.Children.Add(effectRow);
+        body.Children.Add(Theme.SettingRow("Effect", null, _effectDrop));
 
         RebuildSwatches();
         body.Children.Add(_swatchPanel);
 
         // effect speed 1–5, shown only while a moving effect is picked
-        _rgbSpeedSlider = new DmSlider(RainbowEffect.MinSpeed, RainbowEffect.MaxSpeed, _controlSettings.RgbSpeed, 300, step: 1);
-        var speedLabel = new TextBlock { FontSize = 13, Foreground = Theme.Accent2, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), MinWidth = 60 };
+        _rgbSpeedSlider = new DmSlider(RainbowEffect.MinSpeed, RainbowEffect.MaxSpeed, _controlSettings.RgbSpeed, 0, step: 1);
+        var speedLabel = SliderValue("");
         void ShowSpeed() => speedLabel.Text = SpeedName(_controlSettings.RgbSpeed);
         ShowSpeed();
         _rgbSpeedSlider.ValueChanged += _ =>
@@ -1135,24 +1238,27 @@ public sealed class MainWindow : Window
             ShowSpeed();
             OnControlSettingChanged();
         };
-        var speedPanel = new StackPanel { Orientation = Orientation.Horizontal };
-        var speedCaption = Theme.SmallLabel("Speed");
-        speedCaption.Width = SliderLabelWidth; // same label column as Brightness: the bars line up
-        speedPanel.Children.Add(speedCaption);
-        speedPanel.Children.Add(_rgbSpeedSlider);
-        speedPanel.Children.Add(speedLabel);
-        _rgbSpeedRow = Theme.InsetRow(speedPanel);
-        _rgbSpeedRow.Margin = new Thickness(0, 14, 0, 4); // clear of the swatches above
+        _rgbSpeedRow = SliderRow("Speed", _rgbSpeedSlider, speedLabel);
         body.Children.Add(_rgbSpeedRow);
         RefreshRgbEffectUi();
+        return card;
+    }
 
-        var rgbBrightness = BrightnessRow(_controlSettings.RgbBrightness, v =>
+    private Border BuildRgbControlCard()
+    {
+        var card = Theme.CardShell(Glyph.Power, "Lighting control", "every LED in the system", out var body, out _);
+        var toggle = Theme.Toggle(_controlSettings.RgbEnabled, on =>
+        {
+            _controlSettings.RgbEnabled = on;
+            OnControlSettingChanged();
+        });
+        body.Children.Add(Theme.SettingRow("Control the lighting", "Off: every device keeps its own colours.", toggle));
+
+        body.Children.Add(BrightnessRow(_controlSettings.RgbBrightness, v =>
         {
             _controlSettings.RgbBrightness = v;
             OnControlSettingChanged(); // saves + re-applies the (now dimmed) color to every LED
-        }, SliderLabelWidth, set => _setRgbBrightness = set);
-        rgbBrightness.Margin = new Thickness(0, 14, 0, 4); // separate it from the swatches above
-        body.Children.Add(rgbBrightness);
+        }, set => _setRgbBrightness = set));
         body.Children.Add(_rgbStatus);
         UpdateRgbStatusText();
         return card;
@@ -1187,7 +1293,7 @@ public sealed class MainWindow : Window
         // "lights out" tile — actively paints every LED black (≠ the toggle, which stops
         // writing and lets devices fall back to their own effects)
         _swatchPanel.Children.Add(Swatch(
-            new SolidColorBrush(Color.FromRgb(10, 10, 14)), _controlSettings.RgbOff, Theme.Text, "⊘",
+            new SolidColorBrush(Color.FromRgb(10, 10, 14)), _controlSettings.RgbOff, Brushes.White, Glyph.Blocked,
             "Lights out — every LED off", () =>
             {
                 _controlSettings.RgbOff = true;
@@ -1202,7 +1308,7 @@ public sealed class MainWindow : Window
             var selected = !_controlSettings.RgbOff && _controlSettings.RgbEffect == RgbEffect.Static
                 && _controlSettings.RgbR == c.R && _controlSettings.RgbG == c.G && _controlSettings.RgbB == c.B;
             _swatchPanel.Children.Add(Swatch(
-                new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B)), selected, c.DarkInk ? Brushes.Black : Brushes.White, "",
+                new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B)), selected, c.DarkInk ? Brushes.Black : Brushes.White, null,
                 c.Name, () =>
                 {
                     _controlSettings.RgbOff = false;
@@ -1254,13 +1360,13 @@ public sealed class MainWindow : Window
 
     private Border BuildHardwareCard()
     {
-        var card = Theme.CardShell("⚙", "Detected hardware", "every device with its unique id", out var body, out var head);
-        _rescanButton = Theme.Btn("↻  Rescan", primary: false, () => _ = RefreshDevicesAsync());
+        var card = Theme.CardShell(Glyph.Devices, "Detected hardware", "every device with its unique id", out var body, out var head);
+        _rescanButton = Theme.Btn("Rescan", primary: false, () => _ = RefreshDevicesAsync(), Glyph.Refresh, compact: true);
         DockPanel.SetDock(_rescanButton, Dock.Right);
         head.Children.Add(_rescanButton);
 
-        var summaryRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-        _hwForgetLink = LinkText("forget missing", () =>
+        var summaryRow = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+        _hwForgetLink = LinkText("Forget missing", () =>
         {
             _controlSettings.SeenDeviceIds.RemoveAll(id => !_lastHardwareKeys.Contains(id));
             TrySaveSettings();
@@ -1277,47 +1383,43 @@ public sealed class MainWindow : Window
         return card;
     }
 
-    /// <summary>Compact two-per-row chip for the hardware inventory.</summary>
+    /// <summary>Compact chip for the hardware inventory.</summary>
     private static Border HardwarePill(string name, string? id, string tag)
     {
         var stack = new StackPanel();
-        var top = new DockPanel { LastChildFill = false };
-        var title = new TextBlock
-        {
-            Text = name,
-            Foreground = Theme.Text,
-            FontSize = 11.5,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 210,
-        };
-        DockPanel.SetDock(title, Dock.Left);
-        top.Children.Add(title);
+        var top = new DockPanel { LastChildFill = true };
         var badge = new TextBlock
         {
             Text = tag,
             Foreground = Theme.Dim,
-            FontSize = 10,
-            FontWeight = FontWeights.SemiBold,
+            FontSize = Theme.NoteSize,
             Margin = new Thickness(8, 0, 0, 0),
         };
         DockPanel.SetDock(badge, Dock.Right);
         top.Children.Add(badge);
+        top.Children.Add(new TextBlock
+        {
+            Text = name,
+            Foreground = Theme.Text,
+            FontSize = Theme.DetailSize,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
         stack.Children.Add(top);
         stack.Children.Add(new TextBlock
         {
             Text = id ?? "?",
             Foreground = Theme.Faint,
             FontFamily = Theme.Mono,
-            FontSize = 10,
+            FontSize = Theme.NoteSize,
             TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(0, 2, 0, 0),
         });
 
         return new Border
         {
-            Margin = new Thickness(0, 0, 6, 6),
-            Padding = new Thickness(10, 7, 10, 7),
-            CornerRadius = new CornerRadius(9),
+            Margin = new Thickness(0, 0, 8, 8),
+            Padding = new Thickness(12, 8, 12, 8),
+            CornerRadius = new CornerRadius(10),
             Background = Theme.Inset,
             BorderBrush = Theme.Line,
             BorderThickness = new Thickness(1),
@@ -1332,7 +1434,7 @@ public sealed class MainWindow : Window
         {
             Text = text,
             Foreground = Theme.Dim,
-            FontSize = 12.5,
+            FontSize = Theme.DetailSize,
             Margin = new Thickness(2, 6, 0, 6),
         };
         block.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1.0, 0.3, TimeSpan.FromMilliseconds(700))
@@ -1352,7 +1454,7 @@ public sealed class MainWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "DeviceId" });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "DeviceValue" });
 
-        row.Children.Add(new TextBlock { Text = name, Foreground = Theme.Text, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = name, Foreground = Theme.Text, FontSize = Theme.DetailSize, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
 
         if (id is { Length: > 0 })
         {
@@ -1361,7 +1463,7 @@ public sealed class MainWindow : Window
                 Text = id,
                 Foreground = Theme.Faint,
                 FontFamily = Theme.Mono,
-                FontSize = 11,
+                FontSize = Theme.NoteSize,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(12, 1, 14, 0),
             };
@@ -1373,14 +1475,16 @@ public sealed class MainWindow : Window
         {
             Text = value,
             Foreground = valueBrush,
-            FontSize = 12.5,
+            FontSize = Theme.DetailSize,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right,
         };
         Grid.SetColumn(right, 2);
         row.Children.Add(right);
-        return Theme.InsetRow(row);
+        var inset = Theme.InsetRow(row);
+        inset.Margin = new Thickness(0, 0, 8, 8); // two per line
+        return inset;
     }
 
     // ---------- system tray ----------
@@ -1445,6 +1549,7 @@ public sealed class MainWindow : Window
     private void PrepareExit()
     {
         _exitRequested = true;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         if (_trayIcon is not null)
         {
             _trayIcon.Visible = false;
@@ -1683,7 +1788,7 @@ public sealed class MainWindow : Window
                 {
                     Text = "Link chain devices appear once fan control has started…",
                     Foreground = Theme.Faint,
-                    FontSize = 11,
+                    FontSize = Theme.NoteSize,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(2, 4, 0, 7),
                 });
@@ -1764,11 +1869,11 @@ public sealed class MainWindow : Window
 
                 _hardwareRows.Children.Add(new TextBlock
                 {
-                    Text = $"{group}  ·  {members.Count}",
-                    FontSize = 11.5,
+                    Text = $"{group} · {members.Count}",
+                    FontSize = Theme.DetailSize,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = group == "Missing" ? Theme.Warn : Theme.Dim,
-                    Margin = new Thickness(2, 10, 0, 6),
+                    Margin = new Thickness(2, 12, 0, 8),
                 });
                 var wrap = new WrapPanel();
                 foreach (var pill in members)
@@ -1782,12 +1887,12 @@ public sealed class MainWindow : Window
 
             if (pills.Count == 0)
             {
-                _hardwareRows.Children.Add(new TextBlock { Text = "No supported devices found.", Foreground = Theme.Dim, FontSize = 12.5 });
+                _hardwareRows.Children.Add(new TextBlock { Text = "No supported devices found.", Foreground = Theme.Dim, FontSize = Theme.BodySize });
             }
 
             if (conflicts.Count > 0)
             {
-                _conflictSummary.Text = "⚠  Vendor software is running and may fight over devices: "
+                _conflictSummary.Text = "Vendor software is running and may fight over devices: "
                     + string.Join(", ", conflicts.Select(c => c.Name).Distinct());
                 _conflictSummary.Visibility = Visibility.Visible;
             }
@@ -1799,46 +1904,13 @@ public sealed class MainWindow : Window
         catch (Exception ex)
         {
             _hardwareRows.Children.Clear();
-            _hardwareRows.Children.Add(new TextBlock { Text = $"Scan failed: {ex.Message}", Foreground = Theme.Danger, FontSize = 12.5, TextWrapping = TextWrapping.Wrap });
+            _hardwareRows.Children.Add(new TextBlock { Text = $"Scan failed: {ex.Message}", Foreground = Theme.Danger, FontSize = Theme.BodySize, TextWrapping = TextWrapping.Wrap });
         }
         finally
         {
             _rescanButton.IsHitTestVisible = true;
             _rescanButton.Opacity = 1.0;
-            FitMinSizeToContent();
         }
-    }
-
-    /// <summary>
-    /// Raises the window minimum height until the card grid — the detected-hardware list is
-    /// the tallest column — fits without the outer ScrollViewer scrolling, capped to the
-    /// monitor work area. Re-run after every hardware refresh because the list length
-    /// depends on what's plugged in.
-    /// </summary>
-    private void FitMinSizeToContent()
-    {
-        _ = Dispatcher.InvokeAsync(() =>
-        {
-            if (Content is not FrameworkElement root)
-            {
-                return;
-            }
-
-            var contentWidth = root.ActualWidth > 0 ? root.ActualWidth : Width;
-            root.Measure(new Size(contentWidth, double.PositiveInfinity));
-
-            // window chrome (title bar + resize frame) from the current arrangement;
-            // before first show fall back to the standard caption height
-            var chrome = ActualHeight > 0 && root.ActualHeight > 0
-                ? Math.Max(ActualHeight - root.ActualHeight, 0)
-                : SystemParameters.WindowCaptionHeight + 2 * SystemParameters.ResizeFrameHorizontalBorderHeight;
-
-            MinHeight = Math.Min(root.DesiredSize.Height + chrome, SystemParameters.WorkArea.Height);
-            if (WindowState == WindowState.Normal && Height < MinHeight)
-            {
-                Height = MinHeight;
-            }
-        }, DispatcherPriority.Loaded);
     }
 
     private static string? Shorten(string? id) =>
@@ -2158,6 +2230,7 @@ public sealed class MainWindow : Window
         RefreshRgbEffectUi();
         RebuildSwatches();
         RebuildTurzxButtons();
+        _turzxOrientationBar.Select(_controlSettings.TurzxRotation == 180 ? 1 : 0);
         UpdateRgbStatusText();
     }
 
@@ -2262,7 +2335,7 @@ public sealed class MainWindow : Window
                 if (!_showingStartupSearch)
                 {
                     _showingStartupSearch = true;
-                    SetBadge("Starting", Theme.Accent2);
+                    SetBadge("Fans starting", Theme.Faint);
                     _controlStatus.Text = "Starting fan control…";
                     _controlStatus.Foreground = Theme.Dim;
                     _fanSummary.Text = "Searching for fans…";
@@ -2277,7 +2350,7 @@ public sealed class MainWindow : Window
             }
 
             _showingStartupSearch = false;
-            SetBadge("Off", Theme.Faint);
+            SetBadge("Fan control off", Theme.Faint);
             _controlStatus.Text = "Control off — devices follow their own hardware/firmware curves.";
             _controlStatus.Foreground = Theme.Dim;
             _fanSummary.Text = "";
@@ -2292,13 +2365,13 @@ public sealed class MainWindow : Window
         var temp = status.SourceTemperatureC is { } t ? $"{t:F1} °C" : "—";
         if (status.FailsafeActive)
         {
-            SetBadge("FAILSAFE", Theme.Danger);
+            SetBadge("Failsafe: fans at 100%", Theme.Danger);
             _controlStatus.Text = $"{status.SourceName} unavailable — all fans at 100%";
             _controlStatus.Foreground = Theme.Warn;
         }
         else
         {
-            SetBadge("Running", Theme.Good);
+            SetBadge("Fan control running", Theme.Good);
             _curveReadout.Text = $"{temp} → {status.TargetDutyPercent}%";
             _controlStatus.Text =
                 $"CPU {(status.CpuTemperatureC is { } ct ? $"{ct:F0} °C" : "—")}"
@@ -2345,7 +2418,7 @@ public sealed class MainWindow : Window
         foreach (var device in fans)
         {
             var rpm = device.Rpm is { } r ? $"{r} rpm" : "no rpm";
-            var brush = device.Rpm is null ? Theme.Faint : Theme.Accent2;
+            var brush = device.Rpm is null ? Theme.Faint : Theme.Text;
             _fanRows.Children.Add(DeviceRow($"{device.Family} · {device.Name}", device.Id, $"{rpm} @ {device.AppliedDutyPercent}%", brush));
         }
 
@@ -2357,7 +2430,7 @@ public sealed class MainWindow : Window
         _fanWarnings.Children.Clear();
         foreach (var warning in status.Warnings)
         {
-            _fanWarnings.Children.Add(new TextBlock { Text = "⚠  " + warning, Foreground = Theme.Warn, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 0, 0) });
+            _fanWarnings.Children.Add(Theme.WarningLine(warning));
         }
 
         if (_trayIcon is not null)
@@ -2372,7 +2445,7 @@ public sealed class MainWindow : Window
     private void SetBadge(string text, Brush color)
     {
         _fanBadge.Text = text;
-        _fanBadge.Foreground = color;
+        _fanBadge.Foreground = color == Theme.Danger ? Theme.Danger : Theme.Text; // a failsafe reads red as well
         _fanDot.Background = color;
     }
 
@@ -2401,9 +2474,9 @@ public sealed class MainWindow : Window
         }
 
         _dashStatus.Text = status.FailsafeActive
-            ? $"{status.SourceName} unavailable — FAILSAFE, all fans at 100%"
-            : $"Curve on {SourceLabel(status.SourceName)} → fans {status.TargetDutyPercent}%";
-        _dashStatus.Foreground = status.FailsafeActive ? Theme.Warn : Theme.Text;
+            ? $"{status.SourceName} unavailable — failsafe, all fans at 100%"
+            : $"Following the curve on {SourceLabel(status.SourceName)}";
+        _dashStatus.Foreground = status.FailsafeActive ? Theme.Warn : Theme.Dim;
 
         UpdateProcessorSections(status);
 
@@ -2413,7 +2486,7 @@ public sealed class MainWindow : Window
         _tileFansSub.Text = silent > 0 ? $"{silent} without rpm" : "all reporting";
 
         _tileDuty.Text = $"{status.TargetDutyPercent}%";
-        _tileDutySub.Text = "from curve";
+        _tileDutySub.Text = "from the curve";
 
         _dashFanGrid.Children.Clear();
         foreach (var fan in fans)
@@ -2422,13 +2495,13 @@ public sealed class MainWindow : Window
             _dashFanGrid.Children.Add(FanPill(
                 $"{fan.Family} · {name}",
                 fan.Rpm is { } r ? $"{r} rpm" : "no rpm",
-                fan.Rpm is null ? Theme.Faint : Theme.Accent2));
+                fan.Rpm is null ? Theme.Faint : Theme.Text));
         }
 
         _dashWarnings.Children.Clear();
         foreach (var warning in status.Warnings)
         {
-            _dashWarnings.Children.Add(new TextBlock { Text = "⚠  " + warning, Foreground = Theme.Warn, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 2) });
+            _dashWarnings.Children.Add(Theme.WarningLine(warning));
         }
     }
 
@@ -2483,7 +2556,7 @@ public sealed class MainWindow : Window
             _checkBusy = true;
             _checkButton.IsHitTestVisible = false;
             _checkButton.Opacity = 0.7;
-            _checkLabel.Text = "↻  Checking…";
+            _checkLabel.Text = "Checking…";
         }
 
         var info = await Updater.CheckLatestAsync();
@@ -2509,7 +2582,7 @@ public sealed class MainWindow : Window
             _pendingUpdate = info;
             _checkBusy = true;
             _checkButton.IsHitTestVisible = false;
-            _checkLabel.Text = $"↻  Updating to {info.Tag}…";
+            _checkLabel.Text = $"Updating to {info.Tag}…";
             await StartUpdateAsync(auto);
             return;
         }
@@ -2517,7 +2590,7 @@ public sealed class MainWindow : Window
         if (!auto)
         {
             // brief feedback in the button itself, then revert
-            _checkLabel.Text = info is null ? $"⚠  {Updater.LastError}" : "✓  Up to date";
+            _checkLabel.Text = info is null ? Updater.LastError : "Up to date";
             await Task.Delay(3000);
             RestoreCheckButton();
         }
@@ -2528,7 +2601,7 @@ public sealed class MainWindow : Window
         _checkBusy = false;
         _checkButton.IsHitTestVisible = true;
         _checkButton.Opacity = 1.0;
-        _checkLabel.Text = "↻  Check for Updates";
+        _checkLabel.Text = CheckForUpdatesText;
     }
 
     private async Task StartUpdateAsync(bool auto = false)
@@ -2555,7 +2628,7 @@ public sealed class MainWindow : Window
             if (Updater.LastDownloadDefinite) Updater.BlockedTag = _pendingUpdate.Tag;
             var verdict = Updater.LastDownloadDefinite ? "blocked" : "not installed yet (will retry)";
             LogLine($"auto-update: {_pendingUpdate.Tag} {verdict}: {Updater.LastDownloadError}");
-            _checkLabel.Text = $"⚠  Update {_pendingUpdate.Tag} {verdict}: {Updater.LastDownloadError}";
+            _checkLabel.Text = $"Update {_pendingUpdate.Tag} {verdict}: {Updater.LastDownloadError}";
             await Task.Delay(5000);
             RestoreCheckButton();
             return;
@@ -2572,7 +2645,7 @@ public sealed class MainWindow : Window
                 return;
             }
 
-            _checkLabel.Text = "⚠  Download failed — opening releases page";
+            _checkLabel.Text = "Download failed — opening the releases page";
             Process.Start(new ProcessStartInfo(_pendingUpdate.PageUrl) { UseShellExecute = true });
             await Task.Delay(3000);
             RestoreCheckButton();
@@ -2580,7 +2653,7 @@ public sealed class MainWindow : Window
         }
 
         _downloading = false;
-        _checkLabel.Text = $"↻  Installing {_pendingUpdate.Tag}…";
+        _checkLabel.Text = $"Installing {_pendingUpdate.Tag}…";
         // re-check right before running it, off the UI thread (WinVerifyTrust can block on the network)
         var path = installerPath;
         var tag = _pendingUpdate.Version;
@@ -2590,7 +2663,7 @@ public sealed class MainWindow : Window
             if (definite) Updater.BlockedTag = _pendingUpdate.Tag;
             LogLine($"auto-update: {_pendingUpdate.Tag} {(definite ? "blocked" : "not installed yet (will retry)")}: {why}");
             try { System.IO.File.Delete(installerPath); } catch { /* best effort */ }
-            _checkLabel.Text = $"⚠  Update {_pendingUpdate.Tag} {(definite ? "blocked" : "not installed yet")}: {why}";
+            _checkLabel.Text = $"Update {_pendingUpdate.Tag} {(definite ? "blocked" : "not installed yet")}: {why}";
             await Task.Delay(5000);
             RestoreCheckButton();
             return;
@@ -2613,7 +2686,7 @@ public sealed class MainWindow : Window
             _updateInstalling = false;
             ElevationBroker.SetWatchdogFile(WindowsWatchdog.UpdatingFile, null);
             LogLine($"auto-update: {_pendingUpdate.Tag} not installed — couldn't start the installer hand-off: {ex.Message}");
-            _checkLabel.Text = $"⚠  Update {_pendingUpdate.Tag} not installed yet: couldn't start the installer";
+            _checkLabel.Text = $"Update {_pendingUpdate.Tag} not installed yet: couldn't start the installer";
             await Task.Delay(5000);
             RestoreCheckButton();
             return;
