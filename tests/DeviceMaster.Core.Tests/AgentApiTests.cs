@@ -286,15 +286,24 @@ public sealed class AgentUpdateCheckTests : IDisposable
 
     private sealed class Host(bool selfUpdating) : IAgentHost
     {
-        public int Requests;
-        public bool? LastNow;
+        // Written on the listener's thread, read on the test's: keep both under one lock.
+        private readonly Lock _gate = new();
+        private int _requests;
+        private bool? _lastNow;
+
+        public int Requests { get { lock (_gate) { return _requests; } } }
+        public bool? LastNow { get { lock (_gate) { return _lastNow; } } }
         public ControlStatus Status { get; } = new();
         public FleetProfile ReadProfile() => new();
         public bool ApplyProfile(FleetProfile profile) => false;
         public bool RequestUpdateCheck(bool now)
         {
-            Requests++;
-            LastNow = now;
+            lock (_gate)
+            {
+                _requests++;
+                _lastNow = now;
+            }
+
             return selfUpdating;
         }
     }
@@ -367,12 +376,17 @@ public sealed class AgentUpdateCheckTests : IDisposable
     {
         var host = new Host(selfUpdating: true);
         var url = Serve(host);
-        await Post(url);
+        // #283: this failed now and then with LastNow still null, so say what the first request got back.
+        await AssertAccepted(await Post(url));
         Assert.False(host.LastNow); // the 15-minute path (still waits while gaming)
-        var response = await Post(url, now: true);
-        Assert.Equal(System.Net.HttpStatusCode.Accepted, response.StatusCode);
+        await AssertAccepted(await Post(url, now: true));
         Assert.True(host.LastNow); // #110: Check for Updates, installs at once
     }
+
+    private static async Task AssertAccepted(HttpResponseMessage response) =>
+        Assert.True(response.StatusCode == System.Net.HttpStatusCode.Accepted,
+            $"expected 202, got {(int)response.StatusCode} {response.ReasonPhrase} from {response.RequestMessage?.RequestUri}: "
+            + await response.Content.ReadAsStringAsync());
 
     [Fact]
     public async Task ContainersSayItIsNotForThem() =>
