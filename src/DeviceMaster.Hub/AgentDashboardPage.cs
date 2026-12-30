@@ -149,6 +149,7 @@ th { text-align:left; color:var(--dim); font-weight:600; font-size:12px; padding
   position:sticky; top:0; background:var(--card); }
 th button { all:unset; display:flex; align-items:center; gap:4px; width:100%; box-sizing:border-box; padding:7px 10px; cursor:pointer; }
 th.num button { justify-content:flex-end; }
+th .hd { display:block; padding:7px 10px; }
 th button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:4px; }
 th .arrow { font-size:10px; }
 td { height:32px; padding:0 10px; border-bottom:1px solid var(--line); color:var(--text); font-variant-numeric:tabular-nums; }
@@ -271,7 +272,7 @@ td.dim { color:var(--dim); }
   <section class="page" id="page-devices">
     <div class="dashstatus"><span id="devCount2">…</span>, every fan this machine reports</div>
     <div class="card">
-      <table class="blocks" id="devTable"><thead><tr><th data-k="hub"><button>Hub</button></th><th data-k="channel"><button>Channel</button></th><th data-k="name"><button>Device</button></th><th class="num" data-k="rpm"><button>RPM</button></th><th class="num" data-k="duty"><button>Duty (%)</button></th><th data-k="type"><button>Type</button></th></tr></thead>
+      <table class="blocks" id="devTable"><thead><tr><th data-k="hub"><button>Hub</button></th><th data-k="channel"><button>Channel</button></th><th data-k="name"><button>Device</button></th><th class="num" data-k="rpm"><button>RPM</button></th><th class="num"><span class="hd">Duty (%)</span></th><th><span class="hd">Type</span></th></tr></thead>
       <tbody id="devices2"></tbody></table>
     </div>
   </section>
@@ -448,7 +449,7 @@ $("rgbColor").oninput = updateRgbPreview; $("rgbBright").oninput = updateRgbPrev
 /* ---- live refresh ---- */
 /* the fan table sorts by a click on a heading, fastest fans first until then (design guide: largest first) */
 let devSort = { k: "rpm", desc: true }, lastStatus = null;
-const devKeys = { hub: d => d.HubSerial || "", channel: d => d.Channel, name: d => d.Name || "", rpm: d => d.Rpm, duty: () => 0, type: () => "fan" };
+const devKeys = { hub: d => d.HubSerial || "", channel: d => d.Channel, name: d => d.Name || "", rpm: d => d.Rpm }; // duty and type are the same on every row: not sortable
 function sortedDevices(ds){
   const key = devKeys[devSort.k] || devKeys.rpm, dir = devSort.desc ? -1 : 1;
   return [...ds].sort((a, b) => {
@@ -458,7 +459,7 @@ function sortedDevices(ds){
   });
 }
 function paintDevSort(){
-  document.querySelectorAll("#devTable th").forEach(th => {
+  document.querySelectorAll("#devTable th[data-k]").forEach(th => {
     const on = th.dataset.k === devSort.k, b = th.querySelector("button");
     th.setAttribute("aria-sort", on ? (devSort.desc ? "descending" : "ascending") : "none");
     b.querySelector(".arrow")?.remove();
@@ -467,7 +468,7 @@ function paintDevSort(){
 }
 document.querySelectorAll("#devTable th button").forEach(b => b.onclick = () => {
   const k = b.parentElement.dataset.k;
-  devSort = devSort.k === k ? { k, desc: !devSort.desc } : { k, desc: k === "rpm" || k === "duty" };
+  devSort = devSort.k === k ? { k, desc: !devSort.desc } : { k, desc: k === "rpm" };
   paintDevSort();
   if (lastStatus) $("devices2").innerHTML = deviceRows(lastStatus, true);
 });
