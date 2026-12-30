@@ -61,6 +61,13 @@ input[type=range] { flex:1; min-width:0; height:44px; accent-color:var(--accent)
 input[type=range]:disabled { opacity:.4; }
 .val { font-size:13px; font-weight:600; color:var(--text); min-width:40px; text-align:right; font-variant-numeric:tabular-nums; }
 .note { font-size:12px; color:var(--faint); margin-top:10px; text-align:center; }
+.err { display:flex; align-items:center; gap:10px; margin-top:6px; padding:4px 4px 4px 12px; border-radius:10px; font-size:13px; font-weight:600;
+  color:var(--badtext); background:color-mix(in srgb, var(--bad) 14%, var(--card)); border:1px solid color-mix(in srgb, var(--bad) 45%, var(--card)); }
+.err[hidden] { display:none; } .err span { flex:1; min-width:0; }
+.err button { min-height:44px; padding:0 14px; border-radius:10px; border:1px solid var(--line2); background:var(--raised); color:var(--text); font:inherit; font-weight:600; cursor:pointer; }
+.err button:hover { background:var(--hover); } .err button:active { background:var(--pressed); }
+#dm-banner { margin:0 0 10px; }
+.skel { height:190px; }
 .empty { color:var(--faint); font-size:14px; padding:14px; text-align:center; background:var(--card); border:1px solid var(--line); border-radius:15px; }
 @media (min-width:760px) {
   body { padding:20px 24px; }
@@ -70,7 +77,7 @@ input[type=range]:disabled { opacity:.4; }
 </style>
 </head>
 <body>
-<header><a class="back" href="/">‹ Fleet</a><h1>Screens</h1><span class="sub" id="sub">loading…</span></header>
+<header><a class="back" href="/">‹ Fleet</a><h1>Screens</h1><span class="sub" id="sub"></span></header>
 <div class="list" id="list"></div>
 <div class="note" id="note" hidden></div>
 <script>
@@ -107,7 +114,7 @@ function valuesFor(name){
   return r;
 }
 // no fleet state file: the override path can't be written, a machine's own settings still can
-const canWrite = name => { const m = byName(name); return !!m && m.Online && (!managed() || !!(settings && settings.writable)); };
+const canWrite = name => { const m = byName(name); return hubUp() && !!m && m.Online && (!managed() || !!(settings && settings.writable)); };
 const describe = v => v.TurzxScreen === "Off" ? "Off" : v.TurzxScreen === "Metrics" ? `Dashboard · ${v.TurzxBrightness ?? 100}%`
   : v.TurzxScreen === "Unmanaged" || v.TurzxScreen == null ? "left alone" : `${v.TurzxScreen} · ${v.TurzxBrightness ?? 100}%`;
 const hashName = () => { try { return location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : null; } catch { return null; } };
@@ -121,15 +128,13 @@ async function opWrite(url, opts){
   const send = () => fetch(url, Object.assign({}, opts, { credentials: "same-origin" }));
   let r = await send();
   if (r.status === 403) { const j = await r.clone().json().catch(() => null);
-    if (j && j.needToken) { const t = (prompt("Hub operator token (in the hub's operator-token file / startup log):", "") || "").trim();
-      // #244: the token goes to the server once, for an HttpOnly session cookie; the page never keeps it
-      if (t) { const s = await fetch("/api/session", { method:"POST", credentials:"same-origin",
-          headers:{ "Authorization": "Bearer " + t, "Content-Type":"application/json" }, body:"{}" }).catch(() => null);
-        if (s && s.ok) r = await send(); } } } // refused: the caller shows the 403's error
+    // #244: the token goes to the server once, for an HttpOnly session cookie; the page never keeps it
+    if (j && j.needToken && await dmSignIn()) r = await send(); } // refused: the caller shows the 403's error
   return r;
 }
 try { sessionStorage.removeItem("dm-op-token"); } catch (e) {} // a token kept there before #244
 // one screen's setting, always with a JSON body so the request carries a Content-Length (#49)
+const failed = {}; // a screen whose last change didn't go through: { text, v } for its card's Try again
 async function send(name, v){
   pending[name] = { v, until: Date.now() + 8000 };
   update();
@@ -138,7 +143,9 @@ async function send(name, v){
     ? await opWrite(`/api/fleet/machines/${enc}/screens`, { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(v) })
     : await opWrite(`/m/${enc}/config.json`, { method:"POST", headers:{"Content-Type":"application/json"},
         body: JSON.stringify({ turzxScreen: MODE_NUM[v.TurzxScreen] ?? 4, turzxBrightness: v.TurzxBrightness ?? 100 }) });
-  if (!r.ok) { delete pending[name]; const e = await r.json().catch(() => ({})); alert(e.error || `Not saved (${r.status})`); }
+  // design guide: only the card that failed shows the error, with Try again; the other cards keep working
+  if (!r.ok) { delete pending[name]; const e = await r.json().catch(() => ({})); failed[name] = { text: `Not changed: ${e.error || "the hub answered " + r.status}`, v }; }
+  else delete failed[name];
   await refresh();
   setTimeout(() => loadPreview(name, true), 2500); // show the change once the screen has drawn it, past the hub's cache
 }
@@ -152,6 +159,7 @@ function card(m){
     <div class="pv"><img alt="What ${N}'s screen shows" hidden><span class="ph">loading…</span></div>
     <div class="ctl"><div class="segbar" role="group" aria-label="Screen">${modes}</div>
       <span class="bri"><input type="range" min="0" max="100" data-act="bri" aria-label="Brightness"><span class="val"></span></span></div>
+    <div class="err" role="alert" hidden><span></span><button data-act="retry">Try again</button></div>
   </section>`;
 }
 function update(){
@@ -170,6 +178,8 @@ function update(){
     range.value = b; range.disabled = !ok || v.TurzxScreen === "Off";
     el.querySelector(".val").textContent = b + "%";
     el.classList.toggle("hl", hashName() === name);
+    const err = el.querySelector(".err"), f = failed[name];
+    if (f) { if (err.firstChild.textContent !== f.text) err.firstChild.textContent = f.text; } err.hidden = !f;
   }
 }
 let renderLater = false;
@@ -182,7 +192,8 @@ function render(){
     shownKey = key;
     cards.forEach(el => watcher.unobserve(el)); cards.clear();
     const host = document.getElementById("list");
-    host.innerHTML = list.length ? list.map(card).join("") : `<div class="empty">No server reports a Turzx screen yet.</div>`;
+    host.innerHTML = list.length ? list.map(card).join("")
+      : `<div class="empty">Each server with a Turzx screen shows up here once DeviceMaster on it reports to this hub.</div>`;
     host.querySelectorAll(".scr").forEach(el => { cards.set(el.dataset.m, el); watcher.observe(el); });
   }
   update();
@@ -226,6 +237,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) visi
 // ---- controls ----
 const nameOf = el => { const c = el.closest(".scr"); return c ? c.dataset.m : null; };
 document.addEventListener("click", e => {
+  const t = e.target.closest && e.target.closest("button[data-act=retry]");
+  if (t) { const name = nameOf(t); if (name != null && failed[name]) send(name, failed[name].v); return; }
   const b = e.target.closest && e.target.closest("button[data-act=mode]");
   if (!b || b.disabled) return;
   const name = nameOf(b);
@@ -242,13 +255,28 @@ document.addEventListener("change", e => {
 document.addEventListener("pointerdown", e => { if (e.target.type === "range") editing = true; });
 document.addEventListener("pointerup", () => setTimeout(() => { editing = false; if (renderLater) render(); }, 400));
 window.addEventListener("hashchange", () => { scrolled = false; render(); });
+let lastSeen = 0, loadedOnce = false;
+function hubUp(){ return Date.now() - lastSeen < 6000; } // a missed poll or two is fine; then the controls wait for the hub
 async function refresh(){
   try {
     const [m, s] = await Promise.all([fetch("/api/fleet/machines"), fetch("/api/fleet/settings")]);
+    if (!m.ok || !s.ok) throw new Error();
     machines = await m.json(); settings = await s.json();
+    lastSeen = Date.now(); loadedOnce = true; dmBanner("offline", null);
     render();
-  } catch { document.getElementById("sub").textContent = "hub not answering"; }
+    return true;
+  } catch {
+    // design guide, offline: the last data stays, with the time it is from; the controls need the hub, so they wait
+    dmBanner("offline", { rank: 2, fix: refresh, text: lastSeen
+      ? `The hub isn't answering. Showing what it reported at ${new Date(lastSeen).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})}.`
+      : "The hub isn't answering yet." });
+    if (loadedOnce) update(); // its controls need the hub: disabled until it answers again
+    return false;
+  }
 }
+// design guide, loading: nothing for 300 ms, then blocks in the shape of the cards; after 10 s, say what it waits for
+setTimeout(() => { if (!loadedOnce) document.getElementById("list").innerHTML = `<div class="dm-skel skel"></div><div class="dm-skel skel"></div>`; }, 300);
+setTimeout(() => { if (!loadedOnce) document.getElementById("sub").textContent = "waiting for the hub to list its servers…"; }, 10000);
 refresh(); setInterval(refresh, 2000);
 </script>
 </body>

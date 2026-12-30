@@ -515,7 +515,7 @@ public sealed class ButtonArtPage
         }
     }
 
-    private void OnCreateClicked()
+    private async void OnCreateClicked()
     {
         if (_source is null)
         {
@@ -542,12 +542,13 @@ public sealed class ButtonArtPage
         var path = Path.Combine(_destFolder, name + ".png");
         if (File.Exists(path))
         {
-            var choice = MessageBox.Show(
-                $"\"{name}.png\" already exists in that folder. Overwrite it?",
-                "Overwrite file?",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-            if (choice != MessageBoxResult.Yes)
+            // design guide: replacing a file destroys it, so the in-window dialog's action is solid red, focus on Cancel
+            var replace = await Dialog.Ask(
+                $"Replace {name}.png?",
+                $"A file with that name is already in {_destFolder}. Creating this one replaces it, and the old picture can't be brought back.",
+                $"Replace {name}.png",
+                destroy: true);
+            if (!replace)
             {
                 return;
             }

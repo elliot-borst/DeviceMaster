@@ -48,7 +48,10 @@ public static class Theme
     public static readonly SolidColorBrush Orange = new();
     public static readonly SolidColorBrush Danger = new();
 
-    public static readonly SolidColorBrush CloseHover = Frozen(0xC4, 0x2B, 0x1C);
+    /// <summary>Solid red: the close button on hover and the destroy button in a dialog (design guide).</summary>
+    public static readonly SolidColorBrush SolidRed = Frozen(0xC4, 0x2B, 0x1C);
+    /// <summary>Text on solid red.</summary>
+    public static readonly SolidColorBrush OnSolidRed = Frozen(0xFF, 0xFF, 0xFF);
 
     private static readonly GradientStop GradFrom = new(Color.FromRgb(0x22, 0xD3, 0xEE), 0);
     private static readonly GradientStop GradTo = new(Color.FromRgb(0xA8, 0x55, 0xF7), 1);
