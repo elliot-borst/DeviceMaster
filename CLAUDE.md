@@ -105,3 +105,10 @@ Every change goes through a **feature branch and a pull request**. Nobody (perso
    review or veto any time; a PR the owner comments on waits for them.
 5. **Exception: unattended scheduled jobs** (nightly compose-git-sync, Watches runs, generated pages) keep pushing
    straight to `main`. Everything a person or chat agent does goes through a PR.
+
+## Design
+
+Before changing how this project looks (an app UI, a web page, a report, a dashboard, styled CLI output), read
+`DESIGN.md` in the shared private repo [DesignMaster](https://github.com/elliot-borst/DesignMaster) first, then this
+repo's own [`DESIGN.md`](DESIGN.md) for anything specific to this project. This holds even if the project has no UI
+today: the day it gets one, it follows DesignMaster.
