@@ -1,7 +1,7 @@
 # DeviceMaster
 
 Custom Windows app replacing Corsair iCUE, Lian Li L-Connect, and Turzx software — raw
-HID/WinUSB/serial to the hardware. C#/.NET (`net9.0-windows`), Serilog, HidSharp, LHM.
+HID/WinUSB/serial to the hardware. C#/.NET (`net10.0-windows`), Serilog, HidSharp, LHM.
 
 ## Non-negotiable safety rules
 

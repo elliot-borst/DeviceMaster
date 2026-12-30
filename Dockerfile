@@ -16,15 +16,15 @@
 #       -v /usr/bin/nvidia-smi:/usr/bin/nvidia-smi:ro
 #
 # NOTE: the headless app shares its device sessions and safety code with the Windows app but
-# is built for the linux-x64 RID. The shared projects target net9.0-windows (API-surface only —
+# is built for the linux-x64 RID. The shared projects target net10.0-windows (API-surface only —
 # the executable never calls Windows APIs). LCD frames render via SkiaSharp (System.Drawing
-# is Windows-only on .NET 9); the SkiaSharp native library ships in the published app.
+# is Windows-only on .NET 10); the SkiaSharp native library ships in the published app.
 
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405 AS build
 ARG TARGETARCH
 WORKDIR /src
 COPY . .
-# EnableWindowsTargeting: building the net9.0-windows TFM on a non-Windows build host.
+# EnableWindowsTargeting: building the net10.0-windows TFM on a non-Windows build host.
 RUN dotnet publish src/DeviceMaster.App.Headless/DeviceMaster.App.Headless.csproj \
     -c Release -r linux-$TARGETARCH --self-contained true \
     -p:EnableWindowsTargeting=true \
