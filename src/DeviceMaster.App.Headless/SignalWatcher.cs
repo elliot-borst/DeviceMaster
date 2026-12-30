@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace DeviceMaster.App.Headless;
 
 /// <summary>
-/// SIGTERM/SIGINT trap via libc sigaction. The net9.0-windows reference pack does not expose the
+/// SIGTERM/SIGINT trap via libc sigaction. The net10.0-windows reference pack does not expose the
 /// POSIX-only <c>PosixSignalRegistration</c> API, but this executable only ever runs on Linux,
 /// so a direct libc call is the right tool. The handler flips a flag; the 1 Hz loop and the main
 /// thread both observe it (stop latency &lt;= 1 s). No libc calls happen inside the handler itself.

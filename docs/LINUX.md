@@ -30,7 +30,7 @@ designed to run in a Docker container on a server.
   temperature source is readable — the loop treats that as the failsafe trigger).
 - `src/DeviceMaster.App.Headless` — the CLI and `HeadlessLoop` (the 1 Hz daemon).
 - `src/DeviceMaster.Lcd.Skia` — the Turzx dashboard rendered with SkiaSharp (System.Drawing
-  is Windows-only on .NET 9).
+  is Windows-only on .NET 10).
 
 All of it reuses the shared device sessions (`LinkHub`, `EneRgbDevice`)
 and safety code (`SafetyGuard`, `SensorValidity`, `KnownDeviceRegistry`) from the Windows
@@ -53,7 +53,7 @@ dotnet test  -p:EnableWindowsTargeting=true
 docker build -t devicemaster:headless .
 ```
 
-The shared projects target `net9.0-windows` (compile-time API surface only). The headless
+The shared projects target `net10.0-windows` (compile-time API surface only). The headless
 executable never calls Windows APIs and runs on Linux unchanged — this is intentional so the
 whole solution stays one TFM family.
 

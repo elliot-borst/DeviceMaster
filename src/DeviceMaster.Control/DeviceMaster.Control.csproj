@@ -2,7 +2,7 @@
 
   <ItemGroup>
     <!-- solid-frame JPEG generation for the LCD screens (Windows-only app) -->
-    <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
+    <PackageReference Include="System.Drawing.Common" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>

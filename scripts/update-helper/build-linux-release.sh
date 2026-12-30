@@ -10,17 +10,22 @@
 # built by scripts/linux-release/build-release-linux.sh, which signs the tarball with the Certum cert.
 set -eu
 COMMIT="${1:?commit}"
+MIN_RUNTIME=10.0.16 # the oldest .NET runtime a release may bundle (#261)
 OUT="${2:?out dir}"
 SRC=$(mktemp -d)
-trap 'docker run --rm -v "$SRC":/s mcr.microsoft.com/dotnet/sdk:9.0 rm -rf /s/repo >/dev/null 2>&1; rm -rf "$SRC"' EXIT
+trap 'docker run --rm -v "$SRC":/s mcr.microsoft.com/dotnet/sdk:10.0.405 rm -rf /s/repo >/dev/null 2>&1; rm -rf "$SRC"' EXIT
 git clone -q https://github.com/elliot-borst/DeviceMaster.git "$SRC/repo"
 git -C "$SRC/repo" checkout -q "$COMMIT"
 docker volume create dm-nuget >/dev/null
-docker run --rm --memory 4g --cpus 4 -v "$SRC/repo":/src -v dm-nuget:/root/.nuget/packages -w /src mcr.microsoft.com/dotnet/sdk:9.0 sh -c "
+docker run --rm --memory 4g --cpus 4 -v "$SRC/repo":/src -v dm-nuget:/root/.nuget/packages -w /src mcr.microsoft.com/dotnet/sdk:10.0.405 sh -c "
   git config --global --add safe.directory /src
   dotnet publish src/DeviceMaster.App.Headless/DeviceMaster.App.Headless.csproj -c Release -r linux-x64 --self-contained true \
     -p:EnableWindowsTargeting=true -p:PublishSingleFile=false -p:SourceRevisionId=$COMMIT -o /out -nologo -v q
   chmod 755 /out/DeviceMaster.App.Headless
+  # refuse to package a runtime older than the minimum (#261)
+  v=\$(grep -o '"version": *"[0-9.]*"' /out/DeviceMaster.App.Headless.runtimeconfig.json | head -1 | grep -o '[0-9][0-9.]*')
+  [ -n \"\$v\" ] && [ \"\$(printf '%s\n' $MIN_RUNTIME \"\$v\" | sort -V | head -1)\" = $MIN_RUNTIME ] || { echo \"bundled .NET runtime \$v is older than $MIN_RUNTIME\" >&2; exit 1; }
+  echo \"bundled .NET runtime \$v\"
   tar --owner=0 --group=0 -C /out -czf /src/DeviceMaster-linux-x64.tar.gz .
   cd /src && sha256sum DeviceMaster-linux-x64.tar.gz > DeviceMaster-linux-x64.tar.gz.sha256"
 mkdir -p "$OUT"

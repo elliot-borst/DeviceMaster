@@ -14,7 +14,7 @@
 # in on this machine's desktop. Token not reachable: warning and an unsigned build, or an error with
 # --require-signing. An unsigned Linux build has no .sig and updated fleet hosts will refuse to install it.
 #
-# Needs: git, a .NET 9 SDK (DOTNET, default ~/.dotnet-dm/dotnet), Wine with Inno Setup 6 (WINEPREFIX,
+# Needs: git, a .NET 10 SDK (10.0.405 or later) (DOTNET, default ~/.dotnet-dm/dotnet), Wine with Inno Setup 6 (WINEPREFIX,
 # default ~/.wine-dm, ISCC at C:\InnoSetup6\ISCC.exe), xvfb-run, osslsigncode, pkcs11-provider, opensc.
 set -euo pipefail
 COMMIT="${1:?usage: build-release-linux.sh <commit> <out dir> [--require-signing]}"
@@ -102,6 +102,12 @@ fi
   --self-contained true -p:EnableWindowsTargeting=true -p:PublishSingleFile=false -p:SourceRevisionId="$COMMIT" \
   -o "$WORK/linux" -nologo -v q
 chmod 755 "$WORK/linux/DeviceMaster.App.Headless"
+# refuse to package a runtime older than the minimum (#261)
+MIN_RUNTIME=10.0.16
+v=$(grep -o '"version": *"[0-9.]*"' "$WORK/linux/DeviceMaster.App.Headless.runtimeconfig.json" | head -1 | grep -o '[0-9][0-9.]*' || true)
+[ -n "$v" ] && [ "$(printf '%s\n' "$MIN_RUNTIME" "$v" | sort -V | head -1)" = "$MIN_RUNTIME" ] \
+  || { echo "bundled .NET runtime ${v:-unknown} is older than $MIN_RUNTIME" >&2; exit 1; }
+echo "bundled .NET runtime $v"
 tar --owner=0 --group=0 -C "$WORK/linux" -czf dist/DeviceMaster-linux-x64.tar.gz .
 (cd dist && sha256sum DeviceMaster-linux-x64.tar.gz > DeviceMaster-linux-x64.tar.gz.sha256)
 
