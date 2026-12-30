@@ -239,10 +239,9 @@ td.dim { color:var(--dim); }
       <div class="note">Every effect runs on every lighting device this machine drives (the same effects and speeds as the Windows app).</div>
     </div>
     <div class="card">
-      <div class="cardhead"><div class="tile">▣</div><div><div class="cardtitle">GPU RGB (ENE)</div><div class="cardsub">4090 Strix</div></div></div>
-      <div class="note">Driver-blocked at the hardware level (verified across three nvidia driver branches) — the purple on the card is the
-      ENE chip's non-volatile flash (last saved effect) and cannot be changed from this stack. The OpenRGB boot hook stays in place
-      and would take over automatically if a future driver exposes the bus.</div>
+      <div class="cardhead"><div class="tile">▣</div><div><div class="cardtitle">GPU RGB (ENE)</div><div class="cardsub">Graphics card lighting</div></div></div>
+      <div class="note">On Linux, some graphics drivers don't give access to the card's lighting controller. The card then keeps the
+      last effect saved in its own memory, and DeviceMaster can't change it from here.</div>
     </div>
   </section>
 
