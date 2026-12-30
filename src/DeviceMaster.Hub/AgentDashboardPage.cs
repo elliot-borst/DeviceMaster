@@ -143,11 +143,34 @@ input[type=color] { padding:3px 5px; width:52px; height:36px; cursor:pointer; }
 @keyframes rb { to { background-position:200% 0; } }
 @media (prefers-reduced-motion: reduce){ .preview.rainbow, .preview.gta6, .preview.christmas { animation:none; } }
 /* table */
+/* tables (design guide): words left, numbers right in tabular figures, headings at 12 that stay in view and sort */
 table { width:100%; border-collapse:collapse; font-size:13px; }
-th { text-align:left; color:var(--dim); font-weight:600; font-size:12px; padding:7px 10px; border-bottom:1px solid var(--line); }
-td { padding:8px 10px; border-bottom:1px solid var(--line); color:var(--text); font-variant-numeric:tabular-nums; }
+th { text-align:left; color:var(--dim); font-weight:600; font-size:12px; padding:0; border-bottom:1px solid var(--line);
+  position:sticky; top:0; background:var(--card); }
+th button { all:unset; display:flex; align-items:center; gap:4px; width:100%; box-sizing:border-box; padding:7px 10px; cursor:pointer; }
+th.num button { justify-content:flex-end; }
+th .hd { display:block; padding:7px 10px; }
+th button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:4px; }
+th .arrow { font-size:10px; }
+td { height:32px; padding:0 10px; border-bottom:1px solid var(--line); color:var(--text); font-variant-numeric:tabular-nums; }
+th.num, td.num { text-align:right; }
 tr:last-child td { border-bottom:0; }
 td.dim { color:var(--dim); }
+.unit-sm { display:none; }
+@media (pointer:coarse){ td { height:44px; } th button { min-height:44px; } }
+/* on a phone each row is a block: the device and its speed, then the rest in secondary text */
+@media (max-width:600px){
+  table.blocks thead { display:none; }
+  table.blocks tr { display:flex; flex-wrap:wrap; align-items:center; column-gap:12px; row-gap:2px; padding:8px 0; border-bottom:1px solid var(--line); }
+  table.blocks tr:last-child { border-bottom:0; }
+  table.blocks td { height:auto; padding:0; border:0; }
+  table.blocks td.lead { order:0; flex:1 0 55%; font-weight:600; }
+  table.blocks td.main { order:1; text-align:right; font-weight:600; }
+  table.blocks td.rest { order:2; text-align:left; color:var(--dim); font-size:12px; }
+  table.blocks td.rest .pill { font-size:11px; padding:0 6px; }
+  table.blocks td.rest::before { content:attr(data-k) " "; }
+  table.blocks .unit-sm { display:inline; }
+}
 .pill { display:inline-block; padding:2px 9px; border-radius:10px; font-size:12px; border:1px solid var(--line2); color:var(--dim); }
 .pill.fan { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 45%,var(--card)); }
 #dm-banner { margin:0 22px 16px; }
@@ -246,7 +269,7 @@ td.dim { color:var(--dim); }
   <section class="page" id="page-devices">
     <div class="dashstatus"><span id="devCount2">…</span>, every fan this machine reports</div>
     <div class="card">
-      <table><thead><tr><th>Hub</th><th>Channel</th><th>Device</th><th>RPM</th><th>Duty</th><th>Type</th></tr></thead>
+      <table class="blocks" id="devTable"><thead><tr><th data-k="hub"><button>Hub</button></th><th data-k="channel"><button>Channel</button></th><th data-k="name"><button>Device</button></th><th class="num" data-k="rpm"><button>RPM</button></th><th class="num"><span class="hd">Duty (%)</span></th><th><span class="hd">Type</span></th></tr></thead>
       <tbody id="devices2"></tbody></table>
     </div>
   </section>
@@ -419,14 +442,40 @@ function updateRgbPreview(){
 $("rgbColor").oninput = updateRgbPreview; $("rgbBright").oninput = updateRgbPreview;
 
 /* ---- live refresh ---- */
+/* the fan table sorts by a click on a heading, fastest fans first until then (design guide: largest first) */
+let devSort = { k: "rpm", desc: true }, lastStatus = null;
+const devKeys = { hub: d => d.HubSerial || "", channel: d => d.Channel, name: d => d.Name || "", rpm: d => d.Rpm }; // duty and type are the same on every row: not sortable
+function sortedDevices(ds){
+  const key = devKeys[devSort.k] || devKeys.rpm, dir = devSort.desc ? -1 : 1;
+  return [...ds].sort((a, b) => {
+    const x = key(a), y = key(b);
+    if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; // unknown last either way
+    return (typeof x === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric:true })) * dir;
+  });
+}
+function paintDevSort(){
+  document.querySelectorAll("#devTable th[data-k]").forEach(th => {
+    const on = th.dataset.k === devSort.k, b = th.querySelector("button");
+    th.setAttribute("aria-sort", on ? (devSort.desc ? "descending" : "ascending") : "none");
+    b.querySelector(".arrow")?.remove();
+    if (on) b.insertAdjacentHTML(th.classList.contains("num") ? "afterbegin" : "beforeend", `<span class="arrow" aria-hidden="true">${devSort.desc ? "▼" : "▲"}</span>`);
+  });
+}
+document.querySelectorAll("#devTable th button").forEach(b => b.onclick = () => {
+  const k = b.parentElement.dataset.k;
+  devSort = devSort.k === k ? { k, desc: !devSort.desc } : { k, desc: k === "rpm" };
+  paintDevSort();
+  if (lastStatus) $("devices2").innerHTML = deviceRows(lastStatus, true);
+});
+paintDevSort();
 function deviceRows(s, withDuty){
-  return (s.Devices||[]).map(d => {
+  return sortedDevices(s.Devices||[]).map(d => {
     const type = "fan";
-    const duty = withDuty && s.Mode !== 0 ? s.TargetDutyPercent + "%" : "";
-    return `<tr><td class="dim">${esc((d.HubSerial||"").slice(0,8))}…</td><td>${esc(d.Channel)}</td><td>${esc(d.Name||"—")}</td>
-      <td>${d.Rpm == null ? "—" : d.Rpm}</td>
-      ${withDuty ? `<td class="dim">${duty}</td>` : ""}
-      <td><span class="pill ${type}">${type}</span></td></tr>`;
+    const duty = withDuty && s.Mode !== 0 ? String(s.TargetDutyPercent) : "";
+    return `<tr><td class="dim rest" data-k="Hub">${esc((d.HubSerial||"").slice(0,8))}…</td><td class="rest" data-k="Channel">${esc(d.Channel)}</td><td class="lead">${esc(d.Name||"—")}</td>
+      <td class="num main">${d.Rpm == null ? "—" : `${d.Rpm}<span class="unit-sm"> RPM</span>`}</td>
+      ${withDuty ? `<td class="dim num rest" data-k="Duty (%)">${duty}</td>` : ""}
+      <td class="rest" data-k="Type"><span class="pill ${type}">${type}</span></td></tr>`;
   }).join("");
 }
 function deviceCounts(s){
@@ -475,9 +524,10 @@ function drawCurve(){
   const pw = W - L - R, ph = H - T - B, X = t => L + (t - lo) / (hi - lo) * pw, Y = d => T + (1 - d / 100) * ph;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   let g = `<defs><linearGradient id="cg" x1="0" x2="1"><stop offset="0" stop-color="#22D3EE"/><stop offset="1" stop-color="#A855F7"/></linearGradient></defs>`;
-  for (let d = 0; d <= 100; d += 10) g += `<line x1="${L}" x2="${L+pw}" y1="${Y(d)}" y2="${Y(d)}" stroke="var(--line)" opacity="${d % 50 ? .55 : 1}"/><text x="${L-6}" y="${Y(d)+4}" fill="var(--faint)" font-size="11" text-anchor="end">${d}%</text>`;
+  // grid (design guide): five duty lines, every 25%, and temperature labels without lines; as the Windows app draws it
+  for (let d = 0; d <= 100; d += 25) g += `<line x1="${L}" x2="${L+pw}" y1="${Y(d)}" y2="${Y(d)}" stroke="var(--line)"/><text x="${L-6}" y="${Y(d)+4}" fill="var(--dim)" font-size="12" text-anchor="end">${d}%</text>`;
   const step = 10;
-  for (let t = Math.ceil(lo/step)*step; t <= hi; t += step) g += `<line x1="${X(t)}" x2="${X(t)}" y1="${T}" y2="${T+ph}" stroke="var(--line)" opacity=".6"/><text x="${X(t)}" y="${T+ph+18}" fill="var(--faint)" font-size="11" text-anchor="middle">${t}°</text>`;
+  for (let t = Math.ceil(lo/step)*step; t <= hi; t += step) g += `<text x="${X(t)}" y="${T+ph+18}" fill="var(--dim)" font-size="12" text-anchor="middle">${t}°</text>`;
   if (curvePts.length) {
     const line = [[L, Y(curvePts[0][1])], ...curvePts.map(p => [X(p[0]), Y(p[1])]), [L+pw, Y(curvePts[curvePts.length-1][1])]];
     const pts = line.map(p => p.join(",")).join(" ");
@@ -571,6 +621,7 @@ function tick(){
     if (!curveDrag && $("page-cooling").classList.contains("active")) drawCurve();
 
     $("devCount2").textContent = deviceCounts(s);
+    lastStatus = s;
     $("devices2").innerHTML = deviceRows(s, true);
     return true;
   }).catch(() => { $("dot").className = "dot bad"; $("foot").textContent = "dashboard offline";

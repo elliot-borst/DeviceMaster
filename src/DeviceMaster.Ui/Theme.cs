@@ -48,6 +48,10 @@ public static class Theme
     public static readonly SolidColorBrush Orange = new();
     public static readonly SolidColorBrush Danger = new();
 
+    // chart series only (design guide): lines and dots, never text or states
+    public static readonly SolidColorBrush Chart1 = new();
+    public static readonly SolidColorBrush Chart2 = new();
+
     /// <summary>Solid red: the close button on hover and the destroy button in a dialog (design guide).</summary>
     public static readonly SolidColorBrush SolidRed = Frozen(0xC4, 0x2B, 0x1C);
     /// <summary>Text on solid red.</summary>
@@ -109,6 +113,7 @@ public static class Theme
             Set(Faint, "#7985AA"); Set(Accent, "#79B0FF"); Set(Hover, "#24304E"); Set(Ink, "#0A1228");
             Set(Pressed, "#1D263F"); Set(IconTile, "#1F2943");
             Set(Good, "#21CC6B"); Set(Warn, "#FFB83D"); Set(Orange, "#FF7A4D"); Set(Danger, "#FF5C5C");
+            Set(Chart1, "#275AF7"); Set(Chart2, "#C72B78");
             GradFrom.Color = Color.FromRgb(0x22, 0xD3, 0xEE);
             GradTo.Color = Color.FromRgb(0xA8, 0x55, 0xF7);
         }
@@ -119,6 +124,7 @@ public static class Theme
             Set(Faint, "#5F6A8A"); Set(Accent, "#2F5FC4"); Set(Hover, "#D8E1F5"); Set(Ink, "#0A1228");
             Set(Pressed, "#E5EBF9"); Set(IconTile, "#E1E8F8");
             Set(Good, "#0F6B38"); Set(Warn, "#735400"); Set(Orange, "#9A4000"); Set(Danger, "#B01E2C");
+            Set(Chart1, "#1A41BE"); Set(Chart2, "#920864");
             GradFrom.Color = Color.FromRgb(0x22, 0xD3, 0xEE);
             GradTo.Color = Color.FromRgb(0xA8, 0x55, 0xF7);
         }
@@ -147,6 +153,8 @@ public static class Theme
         GradFrom.Color = GradTo.Color = SystemColors.HighlightColor;
         GradHoverFrom.Color = GradHoverTo.Color = GradPressedFrom.Color = GradPressedTo.Color = SystemColors.HighlightColor;
         Good.Color = Warn.Color = Orange.Color = Danger.Color = SystemColors.WindowTextColor;
+        Chart1.Color = SystemColors.HighlightColor;
+        Chart2.Color = SystemColors.HotTrackColor;
     }
 
     private static void Set(SolidColorBrush brush, string hex) => brush.Color = Parse(hex);
