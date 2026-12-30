@@ -155,7 +155,7 @@ body.kiosk .when { display:flex; }
 .badge.warn { color:var(--warn); border-color:var(--warn-edge); } .badge.bad { color:var(--badtext); border-color:var(--bad-edge); background:var(--bad-fill); }
 .pwr { flex:none; width:44px; height:44px; border-radius:10px; background:var(--raised); border:1px solid var(--line2); color:var(--dim);
   font-size:20px; display:inline-flex; align-items:center; justify-content:center; padding:0; }
-.pwr.go { color:var(--good); border-color:var(--good-edge); } .pwr.dim { opacity:.3; cursor:default; }
+.pwr.go { color:var(--good); border-color:var(--good-edge); } .pwr.dim { opacity:.4; cursor:default; }
 .pwr.busy { width:auto; padding:0 .8em; border-radius:10px; font-size:13px; cursor:default; }
 .sub { font-size:clamp(11px,3.8cqmin,20px); color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .sub .bad { color:var(--badtext); font-weight:600; }

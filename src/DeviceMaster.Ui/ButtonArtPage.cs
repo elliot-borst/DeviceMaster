@@ -96,6 +96,7 @@ public sealed class ButtonArtPage
             Child = dropContent,
         };
         _dropZone.MouseLeftButtonUp += (_, _) => OnBrowseImageClicked();
+        Theme.Keyboard(_dropZone, OnBrowseImageClicked, 12);
         host.Children.Add(_dropZone);
 
         _cropHost = new Grid { Width = CanvasSize, Height = CanvasSize, Visibility = Visibility.Collapsed };

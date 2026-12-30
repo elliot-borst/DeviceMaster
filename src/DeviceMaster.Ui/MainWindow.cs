@@ -465,6 +465,7 @@ public sealed class MainWindow : Window
             Child = row,
         };
         capsule.MouseLeftButtonUp += (_, _) => SelectPage("settings");
+        Theme.Keyboard(capsule, () => SelectPage("settings"), 17);
         capsule.MouseEnter += (_, _) => { if (_activePage != "settings") capsule.Background = Theme.Hover; };
         capsule.MouseLeave += (_, _) => RefreshNavStyles();
         capsule.MouseLeftButtonDown += (_, _) => { if (_activePage != "settings") capsule.Background = Theme.Pressed; };
@@ -508,6 +509,7 @@ public sealed class MainWindow : Window
             Child = new TextBlock { Text = label, FontSize = Theme.DetailSize, VerticalAlignment = VerticalAlignment.Center },
         };
         button.MouseLeftButtonUp += (_, _) => SelectPage(key);
+        Theme.Keyboard(button, () => SelectPage(key), 9);
         button.MouseEnter += (_, _) => { if (key != _activePage) button.Background = Theme.Hover; };
         button.MouseLeave += (_, _) => { if (key != _activePage) button.Background = Brushes.Transparent; };
         button.MouseLeftButtonDown += (_, _) => { if (key != _activePage) button.Background = Theme.Pressed; };
@@ -1208,6 +1210,7 @@ public sealed class MainWindow : Window
             Child = tile,
         };
         ring.MouseLeftButtonUp += (_, _) => onPick();
+        Theme.Keyboard(ring, onPick, 13);
         return ring;
     }
 
@@ -1444,7 +1447,7 @@ public sealed class MainWindow : Window
             FontSize = Theme.DetailSize,
             Margin = new Thickness(2, 6, 0, 6),
         };
-        block.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1.0, 0.3, TimeSpan.FromMilliseconds(700))
+        if (SystemParameters.ClientAreaAnimation) block.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1.0, 0.3, TimeSpan.FromMilliseconds(700))
         {
             AutoReverse = true,
             RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever,
@@ -1687,7 +1690,7 @@ public sealed class MainWindow : Window
     private async Task RefreshDevicesAsync()
     {
         _rescanButton.IsHitTestVisible = false;
-        _rescanButton.Opacity = 0.5;
+        _rescanButton.IsEnabled = false;   // 40 % and out of the Tab order while it scans (design guide)
         if (_hardwareRows.Children.Count == 0)
         {
             _hwSummary.Text = "Scanning for devices…";
@@ -1916,7 +1919,7 @@ public sealed class MainWindow : Window
         finally
         {
             _rescanButton.IsHitTestVisible = true;
-            _rescanButton.Opacity = 1.0;
+            _rescanButton.IsEnabled = true;
         }
     }
 
@@ -2562,7 +2565,7 @@ public sealed class MainWindow : Window
         {
             _checkBusy = true;
             _checkButton.IsHitTestVisible = false;
-            _checkButton.Opacity = 0.7;
+            _checkButton.IsEnabled = false;
             _checkLabel.Text = "Checking…";
         }
 
@@ -2607,7 +2610,7 @@ public sealed class MainWindow : Window
     {
         _checkBusy = false;
         _checkButton.IsHitTestVisible = true;
-        _checkButton.Opacity = 1.0;
+        _checkButton.IsEnabled = true;
         _checkLabel.Text = CheckForUpdatesText;
     }
 

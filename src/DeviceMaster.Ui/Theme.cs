@@ -210,6 +210,7 @@ public static class Theme
             VerticalAlignment = VerticalAlignment.Center,
         };
         button.MouseLeftButtonUp += (_, _) => onClick();
+        Keyboard(button, onClick, 10);
         HoverPress(button, () => primary ? Grad : Raised, primary ? GradHover : Hover, primary ? GradPressed : Pressed);
         return button;
     }
@@ -266,9 +267,43 @@ public static class Theme
     public static System.Windows.Media.Effects.DropShadowEffect MenuShadow() =>
         new() { Color = Colors.Black, Opacity = 0.22, BlurRadius = 16, ShadowDepth = 4, Direction = 270 };
 
-    /// <summary>Something appears (design guide): it fades in over 167 ms; a panel or menu also slides into place over 200 ms.</summary>
+    /// <summary>Keyboard (design guide): Tab reaches it, Enter or Space clicks it, the focus ring shows only for the keyboard,
+    /// and while disabled it is at 40 % and can't be reached.</summary>
+    public static void Keyboard(FrameworkElement element, Action click, double radius)
+    {
+        element.Focusable = true;
+        element.FocusVisualStyle = FocusRing(radius);
+        element.KeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Enter or Key.Space) || !element.IsEnabled) return;
+            e.Handled = true;
+            click();
+        };
+        element.IsEnabledChanged += (_, _) => element.Opacity = element.IsEnabled ? 1 : 0.4;
+    }
+
+    private static readonly Dictionary<double, Style> FocusRings = new();
+
+    /// <summary>The focus ring (design guide): 2 px in the accent, 2 outside the control, following its corners.</summary>
+    public static Style FocusRing(double radius)
+    {
+        if (FocusRings.TryGetValue(radius, out var cached)) return cached;
+        var ring = new FrameworkElementFactory(typeof(Border));
+        ring.SetValue(FrameworkElement.MarginProperty, new Thickness(-4));
+        ring.SetValue(Border.BorderThicknessProperty, new Thickness(2));
+        ring.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius + 4));
+        ring.SetValue(Border.BorderBrushProperty, Accent);
+        var style = new Style(typeof(System.Windows.Controls.Control));
+        style.Setters.Add(new Setter(System.Windows.Controls.Control.TemplateProperty, new ControlTemplate(typeof(System.Windows.Controls.Control)) { VisualTree = ring }));
+        style.Seal();
+        return FocusRings[radius] = style;
+    }
+
+    /// <summary>Something appears (design guide): it fades in over 167 ms; a panel or menu also slides into place over 200 ms.
+    /// With Windows' animation effects off it appears at once.</summary>
     public static void Appear(FrameworkElement element, bool slide)
     {
+        if (!SystemParameters.ClientAreaAnimation) return;
         var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
         element.BeginAnimation(UIElement.OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(167)) { EasingFunction = ease });
         if (slide)
@@ -442,6 +477,7 @@ public static class Theme
             VerticalAlignment = VerticalAlignment.Center,
         };
         block.MouseLeftButtonUp += (_, _) => onClick();
+        Keyboard(block, onClick, 2);
         block.MouseEnter += (_, _) => block.TextDecorations = TextDecorations.Underline;
         block.MouseLeave += (_, _) => block.TextDecorations = null;
         return block;
@@ -492,12 +528,14 @@ public static class Theme
         }
 
         Render();
-        track.MouseLeftButtonUp += (_, _) =>
+        void Flip()
         {
             state = !state;
             Render();
             changed(state);
-        };
+        }
+        track.MouseLeftButtonUp += (_, _) => Flip();
+        Keyboard(track, Flip, 11);
         return track;
     }
 }
@@ -581,14 +619,16 @@ public sealed class DmSegmented : Border
             part.MouseEnter += (_, _) => { if (index != SelectedIndex) part.Background = Theme.Hover; };
             part.MouseLeave += (_, _) => { if (index != SelectedIndex) part.Background = Brushes.Transparent; };
             part.MouseLeftButtonDown += (_, _) => { if (index != SelectedIndex) part.Background = Theme.Pressed; };
-            part.MouseLeftButtonUp += (_, _) =>
+            void Pick()
             {
                 if (index != SelectedIndex)
                 {
                     Select(index);
                     SelectionChanged?.Invoke(index);
                 }
-            };
+            }
+            part.MouseLeftButtonUp += (_, _) => Pick();
+            Theme.Keyboard(part, Pick, 8);
             _parts.Add(part);
             grid.Children.Add(part);
         }
@@ -682,7 +722,20 @@ public sealed class DmDropdown : Border
         _popup.Closed += (_, _) => BorderBrush = Theme.Line2;
         RebuildList();
         MouseLeftButtonUp += (_, _) => _popup.IsOpen = !_popup.IsOpen;
+        // Keyboard (design guide): Enter or Space opens the list on the current choice, the arrows and Tab move through it,
+        // and Esc closes it and puts focus back on the drop-down.
+        Theme.Keyboard(this, () => _popup.IsOpen = !_popup.IsOpen, CornerRadius.TopLeft);
+        _popup.Opened += (_, _) => { if (IsKeyboardFocused) Dispatcher.BeginInvoke(() => _selectedRow?.Focus()); };
+        _popup.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            _popup.IsOpen = false;
+            Focus();
+        };
     }
+
+    private Border? _selectedRow;
 
     private string Current => _items.Count > 0 ? _items[SelectedIndex] : "";
 
@@ -701,6 +754,7 @@ public sealed class DmDropdown : Border
     private void RebuildList()
     {
         _list.Children.Clear();
+        _selectedRow = null;
         for (var i = 0; i < _items.Count; i++)
         {
             var index = i;
@@ -722,9 +776,11 @@ public sealed class DmDropdown : Border
             row.MouseEnter += (_, _) => row.Background = Theme.Hover;
             row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
             row.MouseLeftButtonDown += (_, _) => row.Background = Theme.Pressed;
-            row.MouseLeftButtonUp += (_, _) =>
+            void Pick()
             {
+                var keyboard = row.IsKeyboardFocused;
                 _popup.IsOpen = false;
+                if (keyboard) Focus();
                 if (SelectedIndex != index)
                 {
                     SelectedIndex = index;
@@ -732,7 +788,10 @@ public sealed class DmDropdown : Border
                     RebuildList();
                     SelectionChanged?.Invoke(index);
                 }
-            };
+            }
+            row.MouseLeftButtonUp += (_, _) => Pick();
+            Theme.Keyboard(row, Pick, 7);
+            if (index == SelectedIndex) _selectedRow = row;
             _list.Children.Add(row);
         }
     }
@@ -839,6 +898,27 @@ public sealed class DmSlider : Grid
             }
         };
         MouseLeftButtonUp += (_, _) => ReleaseMouseCapture();
+        // Keyboard (design guide): Tab reaches it, the arrows move it a step, Home and End to the ends.
+        Focusable = true;
+        FocusVisualStyle = Theme.FocusRing(6);
+        KeyDown += (_, e) =>
+        {
+            var to = e.Key switch
+            {
+                Key.Left or Key.Down => _value - Step,
+                Key.Right or Key.Up => _value + Step,
+                Key.Home => Minimum,
+                Key.End => Maximum,
+                _ => double.NaN,
+            };
+            if (double.IsNaN(to)) return;
+            e.Handled = true;
+            to = Math.Clamp(to, Minimum, Maximum);
+            if (Math.Abs(to - _value) < 0.001) return;
+            _value = to;
+            Render();
+            ValueChanged?.Invoke(_value);
+        };
     }
 
     public double Value
@@ -856,7 +936,8 @@ public sealed class DmSlider : Grid
         set
         {
             IsHitTestVisible = value;
-            Opacity = value ? 1.0 : 0.45;
+            Focusable = value;
+            Opacity = value ? 1.0 : 0.4;   // disabled: 40 % (design guide)
         }
     }
 
