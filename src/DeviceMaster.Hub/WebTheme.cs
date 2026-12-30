@@ -13,6 +13,8 @@ public static class WebTheme
   --bg:#0B0E16; --card:#141A2B; --raised:#171D33; --inset:#0F1322; --line:#232A45; --line2:#5667A1;
   --text:#E6ECFB; --dim:#94A0C2; --faint:#7985AA; --accent:#79B0FF;
   --grad:linear-gradient(90deg,#22D3EE,#A855F7); --ongrad:#0A1228;
+  --hover:#24304E; --pressed:#1D263F; --tile:#1F2943;
+  --gradh:linear-gradient(90deg,#41D9F0,#B46DF8); --gradp:linear-gradient(90deg,#60DFF3,#C085F9);
   --good:#21CC6B; --warn:#FFB83D; --bad:#FF5C5C; --badtext:#FF5C5C; --frozen:#a78bfa; --scrim:rgba(0,0,0,.6);
   --font:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
 /* touch screens: fields at 16, or iPhones zoom in (#275) */
@@ -20,18 +22,25 @@ public static class WebTheme
 @media (prefers-color-scheme: light) { :root:not([data-theme=dark]) { color-scheme:light;
   --bg:#E9EDF7; --card:#FFFFFF; --raised:#F1F4FC; --inset:#F4F6FC; --line:#D6DDEE; --line2:#7286B9;
   --text:#141A2B; --dim:#4A5573; --faint:#5F6A8A; --accent:#2F5FC4;
-  --good:#0F6B38; --warn:#735400; --bad:#B01E2C; --badtext:#B01E2C; --frozen:#7c3aed; --scrim:rgba(20,26,43,.45); } }
+  --good:#0F6B38; --warn:#735400; --bad:#B01E2C; --badtext:#B01E2C; --frozen:#7c3aed; --scrim:rgba(20,26,43,.45);
+  --hover:#D8E1F5; --pressed:#E5EBF9; --tile:#E1E8F8; } }
 :root[data-theme=light] { color-scheme:light;
   --bg:#E9EDF7; --card:#FFFFFF; --raised:#F1F4FC; --inset:#F4F6FC; --line:#D6DDEE; --line2:#7286B9;
   --text:#141A2B; --dim:#4A5573; --faint:#5F6A8A; --accent:#2F5FC4;
-  --good:#0F6B38; --warn:#735400; --bad:#B01E2C; --badtext:#B01E2C; --frozen:#7c3aed; --scrim:rgba(20,26,43,.45); }
+  --good:#0F6B38; --warn:#735400; --bad:#B01E2C; --badtext:#B01E2C; --frozen:#7c3aed; --scrim:rgba(20,26,43,.45);
+  --hover:#D8E1F5; --pressed:#E5EBF9; --tile:#E1E8F8; }
 /* one rounded bar with equal parts for picking one of a few; the picked part has the gradient */
 .segbar { display:inline-grid; grid-auto-flow:column; grid-auto-columns:1fr; background:var(--inset); border:1px solid var(--line2); border-radius:10px; overflow:hidden; }
 .segbar > button { min-width:0; border:0; border-radius:9px; background:transparent; color:var(--dim); font:inherit; padding:0 14px; cursor:pointer; white-space:nowrap; }
-.segbar > button:hover:not(.on):not(:disabled) { color:var(--text); background:var(--raised); }
+.segbar > button:hover:not(.on):not(:disabled) { color:var(--text); background:var(--hover); }
+.segbar > button:active:not(.on):not(:disabled) { background:var(--pressed); }
+.segbar > button.on:hover { background:var(--gradh); } .segbar > button.on:active { background:var(--gradp); }
 .segbar > button.on { background:var(--grad); color:var(--ongrad); font-weight:600; }
 .segbar > button:disabled { opacity:.5; cursor:default; }
 .segbar > button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+/* Motion (design guide): what appears fades in over 167 ms; a panel or menu also slides into place over 200 ms. */
+@keyframes dm-appear { from { opacity:0; } }
+@keyframes dm-slide { from { opacity:0; transform:translateY(-6px); } }
 
 """;
 

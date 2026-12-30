@@ -33,8 +33,12 @@ public static class Theme
     public static readonly SolidColorBrush Faint = new();
     /// <summary>Accent: links, icons, the app's name.</summary>
     public static readonly SolidColorBrush Accent = new();
-    /// <summary>A soft hover fill for tabs, menu rows and plain buttons.</summary>
+    /// <summary>The hover fill for buttons, rows, tabs and menu items (design guide).</summary>
     public static readonly SolidColorBrush Hover = new();
+    /// <summary>The fill while one of those is pressed (design guide).</summary>
+    public static readonly SolidColorBrush Pressed = new();
+    /// <summary>Behind a card's icon (design guide).</summary>
+    public static readonly SolidColorBrush IconTile = new();
     /// <summary>Text on the gradient.</summary>
     public static readonly SolidColorBrush Ink = new();
 
@@ -53,6 +57,16 @@ public static class Theme
     public static readonly LinearGradientBrush Grad = new(new GradientStopCollection { GradFrom, GradTo }, 0);
 
     public static LinearGradientBrush AccentGrad() => Grad;
+
+    private static readonly GradientStop GradHoverFrom = new(Color.FromRgb(0x41, 0xD9, 0xF0), 0);
+    private static readonly GradientStop GradHoverTo = new(Color.FromRgb(0xB4, 0x6D, 0xF8), 1);
+    private static readonly GradientStop GradPressedFrom = new(Color.FromRgb(0x60, 0xDF, 0xF3), 0);
+    private static readonly GradientStop GradPressedTo = new(Color.FromRgb(0xC0, 0x85, 0xF9), 1);
+
+    /// <summary>The gradient while the pointer is over it (design guide).</summary>
+    public static readonly LinearGradientBrush GradHover = new(new GradientStopCollection { GradHoverFrom, GradHoverTo }, 0);
+    /// <summary>The gradient while it is pressed (design guide).</summary>
+    public static readonly LinearGradientBrush GradPressed = new(new GradientStopCollection { GradPressedFrom, GradPressedTo }, 0);
 
     /// <summary>True while the dark palette is in use.</summary>
     public static bool IsDark { get; private set; } = true;
@@ -89,7 +103,8 @@ public static class Theme
         {
             Set(Bg, "#0B0E16"); Set(Card, "#141A2B"); Set(Raised, "#171D33"); Set(Inset, "#0F1322");
             Set(Line, "#232A45"); Set(Line2, "#5667A1"); Set(Text, "#E6ECFB"); Set(Dim, "#94A0C2");
-            Set(Faint, "#7985AA"); Set(Accent, "#79B0FF"); Set(Hover, "#1E2642"); Set(Ink, "#0A1228");
+            Set(Faint, "#7985AA"); Set(Accent, "#79B0FF"); Set(Hover, "#24304E"); Set(Ink, "#0A1228");
+            Set(Pressed, "#1D263F"); Set(IconTile, "#1F2943");
             Set(Good, "#21CC6B"); Set(Warn, "#FFB83D"); Set(Orange, "#FF7A4D"); Set(Danger, "#FF5C5C");
             GradFrom.Color = Color.FromRgb(0x22, 0xD3, 0xEE);
             GradTo.Color = Color.FromRgb(0xA8, 0x55, 0xF7);
@@ -98,10 +113,19 @@ public static class Theme
         {
             Set(Bg, "#E9EDF7"); Set(Card, "#FFFFFF"); Set(Raised, "#F1F4FC"); Set(Inset, "#F4F6FC");
             Set(Line, "#D6DDEE"); Set(Line2, "#7286B9"); Set(Text, "#141A2B"); Set(Dim, "#4A5573");
-            Set(Faint, "#5F6A8A"); Set(Accent, "#2F5FC4"); Set(Hover, "#E4E9F6"); Set(Ink, "#0A1228");
+            Set(Faint, "#5F6A8A"); Set(Accent, "#2F5FC4"); Set(Hover, "#D8E1F5"); Set(Ink, "#0A1228");
+            Set(Pressed, "#E5EBF9"); Set(IconTile, "#E1E8F8");
             Set(Good, "#0F6B38"); Set(Warn, "#735400"); Set(Orange, "#9A4000"); Set(Danger, "#B01E2C");
             GradFrom.Color = Color.FromRgb(0x22, 0xD3, 0xEE);
             GradTo.Color = Color.FromRgb(0xA8, 0x55, 0xF7);
+        }
+
+        if (!SystemParameters.HighContrast)
+        {
+            GradHoverFrom.Color = Color.FromRgb(0x41, 0xD9, 0xF0);
+            GradHoverTo.Color = Color.FromRgb(0xB4, 0x6D, 0xF8);
+            GradPressedFrom.Color = Color.FromRgb(0x60, 0xDF, 0xF3);
+            GradPressedTo.Color = Color.FromRgb(0xC0, 0x85, 0xF9);
         }
 
         Changed?.Invoke();
@@ -111,13 +135,14 @@ public static class Theme
     private static void ApplyHighContrast()
     {
         Bg.Color = Card.Color = Inset.Color = SystemColors.WindowColor;
-        Raised.Color = Hover.Color = SystemColors.ControlColor;
+        Raised.Color = Hover.Color = Pressed.Color = IconTile.Color = SystemColors.ControlColor;
         Line.Color = SystemColors.GrayTextColor;
         Line2.Color = Text.Color = Dim.Color = SystemColors.WindowTextColor;
         Faint.Color = SystemColors.GrayTextColor;
         Accent.Color = SystemColors.HotTrackColor;
         Ink.Color = SystemColors.HighlightTextColor;
         GradFrom.Color = GradTo.Color = SystemColors.HighlightColor;
+        GradHoverFrom.Color = GradHoverTo.Color = GradPressedFrom.Color = GradPressedTo.Color = SystemColors.HighlightColor;
         Good.Color = Warn.Color = Orange.Color = Danger.Color = SystemColors.WindowTextColor;
     }
 
@@ -185,26 +210,73 @@ public static class Theme
             VerticalAlignment = VerticalAlignment.Center,
         };
         button.MouseLeftButtonUp += (_, _) => onClick();
-        button.MouseEnter += (_, _) =>
-        {
-            if (primary)
-            {
-                button.Opacity = 0.88;
-            }
-            else
-            {
-                button.Background = Hover;
-            }
-        };
-        button.MouseLeave += (_, _) =>
-        {
-            button.Opacity = 1.0;
-            if (!primary)
-            {
-                button.Background = Raised;
-            }
-        };
+        HoverPress(button, () => primary ? Grad : Raised, primary ? GradHover : Hover, primary ? GradPressed : Pressed);
         return button;
+    }
+
+    /// <summary>
+    /// Hover and press (design guide): the fill changes at once, without an animation. <paramref name="rest"/> gives
+    /// the fill at rest; while <paramref name="skip"/> is true the element keeps its look (the picked tab).
+    /// </summary>
+    public static void HoverPress(Border element, Func<Brush> rest, Brush hover, Brush pressed, Func<bool>? skip = null)
+    {
+        var down = false;
+        void Show()
+        {
+            if (skip?.Invoke() == true)
+            {
+                return;
+            }
+
+            element.Background = !element.IsMouseOver ? rest() : down ? pressed : hover;
+        }
+
+        element.MouseEnter += (_, _) => Show();
+        element.MouseLeave += (_, _) => { down = false; Show(); };
+        element.MouseLeftButtonDown += (_, _) => { down = true; Show(); };
+        element.MouseLeftButtonUp += (_, _) => { down = false; Show(); };
+    }
+
+    /// <summary>
+    /// Tooltips (design guide): as menus, but radius 4 and text at 12: the raised colour, the strong line and a soft
+    /// shadow (4 down, 16 blur, black at 22 %).
+    /// </summary>
+    public static Style ToolTipStyle()
+    {
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.BackgroundProperty, Raised);
+        border.SetValue(Border.BorderBrushProperty, Line2);
+        border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+        border.SetValue(Border.PaddingProperty, new Thickness(8, 4, 8, 5));
+        border.SetValue(FrameworkElement.MarginProperty, new Thickness(12, 4, 12, 20));
+        border.SetValue(UIElement.EffectProperty, MenuShadow());
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        border.AppendChild(content);
+        var style = new Style(typeof(ToolTip));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, Text));
+        style.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
+        style.Setters.Add(new Setter(ToolTip.HasDropShadowProperty, false));
+        style.Setters.Add(new Setter(Control.OverridesDefaultStyleProperty, true));
+        style.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate(typeof(ToolTip)) { VisualTree = border }));
+        return style;
+    }
+
+    /// <summary>The soft shadow under menus, drop-down lists and tooltips (design guide).</summary>
+    public static System.Windows.Media.Effects.DropShadowEffect MenuShadow() =>
+        new() { Color = Colors.Black, Opacity = 0.22, BlurRadius = 16, ShadowDepth = 4, Direction = 270 };
+
+    /// <summary>Something appears (design guide): it fades in over 167 ms; a panel or menu also slides into place over 200 ms.</summary>
+    public static void Appear(FrameworkElement element, bool slide)
+    {
+        var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+        element.BeginAnimation(UIElement.OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(167)) { EasingFunction = ease });
+        if (slide)
+        {
+            var move = element.RenderTransform as TranslateTransform ?? new TranslateTransform();
+            element.RenderTransform = move;
+            move.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(-6, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+        }
     }
 
     /// <summary>The text of a button made by <see cref="Btn"/>.</summary>
@@ -232,7 +304,7 @@ public static class Theme
             Width = 34,
             Height = 34,
             CornerRadius = new CornerRadius(10),
-            Background = Inset,
+            Background = IconTile,
             BorderBrush = Line,
             BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center,
@@ -508,6 +580,7 @@ public sealed class DmSegmented : Border
 
             part.MouseEnter += (_, _) => { if (index != SelectedIndex) part.Background = Theme.Hover; };
             part.MouseLeave += (_, _) => { if (index != SelectedIndex) part.Background = Brushes.Transparent; };
+            part.MouseLeftButtonDown += (_, _) => { if (index != SelectedIndex) part.Background = Theme.Pressed; };
             part.MouseLeftButtonUp += (_, _) =>
             {
                 if (index != SelectedIndex)
@@ -582,23 +655,29 @@ public sealed class DmDropdown : Border
         Child = content;
 
         _list = new StackPanel { Margin = new Thickness(4) };
+        // The list (design guide): radius 8, the raised colour, the strong line and a soft shadow; the margin leaves
+        // room for the shadow, and the offset keeps the list under the field.
+        var listBox = new Border
+        {
+            Background = Theme.Raised,
+            BorderBrush = Theme.Line2,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Child = _list,
+            MinWidth = minWidth,
+            Margin = new Thickness(16, 4, 16, 24),
+            Effect = Theme.MenuShadow(),
+        };
         _popup = new Popup
         {
             PlacementTarget = this,
             Placement = PlacementMode.Bottom,
+            HorizontalOffset = -16,
             StaysOpen = false,
             AllowsTransparency = true,
-            Child = new Border
-            {
-                Background = Theme.Raised,
-                BorderBrush = Theme.Line2,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Child = _list,
-                MinWidth = minWidth,
-                Margin = new Thickness(0, 4, 0, 0),
-            },
+            Child = listBox,
         };
+        _popup.Opened += (_, _) => Theme.Appear(listBox, slide: true);
         _popup.Opened += (_, _) => BorderBrush = Theme.Accent;
         _popup.Closed += (_, _) => BorderBrush = Theme.Line2;
         RebuildList();
@@ -642,6 +721,7 @@ public sealed class DmDropdown : Border
             };
             row.MouseEnter += (_, _) => row.Background = Theme.Hover;
             row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
+            row.MouseLeftButtonDown += (_, _) => row.Background = Theme.Pressed;
             row.MouseLeftButtonUp += (_, _) =>
             {
                 _popup.IsOpen = false;

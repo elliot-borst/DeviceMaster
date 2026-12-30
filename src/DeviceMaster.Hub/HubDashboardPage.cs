@@ -75,8 +75,8 @@ body.kiosk .when { display:flex; }
 .swwrap { position:relative; flex:none; }
 .colourbtn { padding:0; width:44px; }
 .colourbtn i { width:22px; height:22px; border-radius:6px; display:inline-block; box-shadow:0 0 0 1px var(--line2) inset; }
-.swpop { position:absolute; top:calc(100% + 6px); left:0; z-index:7; background:var(--raised); border:1px solid var(--line2); border-radius:12px; padding:8px;
-  display:grid; grid-template-columns:repeat(3,44px); gap:6px; box-shadow:0 8px 24px rgba(0,0,0,.3); }
+.swpop { position:absolute; top:calc(100% + 6px); left:0; z-index:7; background:var(--raised); border:1px solid var(--line2); border-radius:8px; padding:8px;
+  display:grid; grid-template-columns:repeat(3,44px); gap:6px; box-shadow:0 4px 16px rgba(0,0,0,.22); animation:dm-slide 200ms cubic-bezier(0,0,0,1); }
 .swpop .sw { margin:0; width:44px; height:44px; }
 .bri { display:none; align-items:center; gap:.4em; color:var(--dim); }
 .bri input { width:9vw; accent-color:var(--accent); height:32px; } .bri b { min-width:3em; color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; }
@@ -89,7 +89,9 @@ body.kiosk .when { display:flex; }
 .empty { color:var(--faint); align-self:center; justify-self:center; }
 /* ---- a machine tile: sized by the grid, its type sized by the tile (container units) ---- */
 .tile { container:tile / size; background:var(--card); border:1px solid var(--line); border-radius:15px; min-width:0; min-height:0; overflow:hidden; cursor:pointer; }
-.tile:hover { border-color:var(--line2); }
+/* hover and press (design guide): at once; faint text on the hovered tile turns secondary */
+@media (hover:hover) { .tile:hover { background:var(--hover); --faint:var(--dim); } }
+.tile:active { background:var(--pressed); --faint:var(--dim); }
 .tile.bad { border-color:var(--bad-edge); box-shadow:0 0 0 1px var(--bad-edge) inset; } .tile.frozen { border-color:var(--frozen-edge); }
 .tile.off .mx, .tile.frozen .mx, .tile.off .st, .tile.frozen .st { opacity:.4; }
 /* #231: the name line on top, the numbers filling the middle, the disks a thin row at the bottom */
@@ -218,6 +220,9 @@ h2 { font-size:15.5px; font-weight:600; color:var(--dim); margin:22px 0 10px 2px
 .modal h3 { font-size:1.4em; font-weight:600; margin-bottom:8px; overflow-wrap:anywhere; } .modal p { color:var(--dim); margin-bottom:20px; }
 .modal .btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
 .modal .btns button { min-height:48px; padding:0 1.4em; border-radius:10px; background:var(--raised); border:1px solid var(--line2); font-weight:600; }
+@media (hover:hover) { .modal .btns button:not(.danger):hover, .pwr:not(.dim):not(.busy):hover, .back:hover { background:var(--hover); } }
+.modal .btns button:not(.danger):active, .pwr:not(.dim):not(.busy):active, .back:active { background:var(--pressed); }
+.modal .box { animation:dm-appear 167ms cubic-bezier(0,0,0,1); } .toast { animation:dm-appear 167ms cubic-bezier(0,0,0,1); }
 .modal .btns .danger { color:var(--badtext); border-color:var(--bad-edge); background:var(--bad-fill); } .modal .btns .go { color:var(--good); border-color:var(--good-edge); }
 .toast { position:fixed; left:50%; bottom:max(3vh, env(safe-area-inset-bottom)); transform:translateX(-50%); background:var(--raised); border:1px solid var(--line2); border-radius:10px;
   padding:10px 20px; display:none; z-index:10; max-width:92vw; text-align:center; }

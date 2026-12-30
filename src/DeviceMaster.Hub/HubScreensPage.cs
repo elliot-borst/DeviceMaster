@@ -34,7 +34,7 @@ body { background:var(--bg); color:var(--text); font:14px/1.4 var(--font); -webk
 header { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
 .back { display:inline-flex; align-items:center; min-height:44px; padding:0 14px 0 10px; border-radius:10px; border:1px solid var(--line2);
   background:var(--raised); color:var(--text); text-decoration:none; font-size:14px; }
-.back:hover { border-color:var(--accent); }
+.back:hover { background:var(--hover); } .back:active { background:var(--pressed); }
 h1 { font-size:28px; font-weight:600; line-height:1.2; }
 header .sub { margin-left:auto; font-size:13px; color:var(--dim); text-align:right; }
 .list { display:grid; gap:8px; }
