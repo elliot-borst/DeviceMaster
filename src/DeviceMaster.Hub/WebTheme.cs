@@ -36,11 +36,14 @@ public static class WebTheme
 .segbar > button:active:not(.on):not(:disabled) { background:var(--pressed); }
 .segbar > button.on:hover { background:var(--gradh); } .segbar > button.on:active { background:var(--gradp); }
 .segbar > button.on { background:var(--grad); color:var(--ongrad); font-weight:600; }
-.segbar > button:disabled { opacity:.5; cursor:default; }
-.segbar > button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.segbar > button:disabled { opacity:.4; cursor:default; }
+.segbar > button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 /* Motion (design guide): what appears fades in over 167 ms; a panel or menu also slides into place over 200 ms. */
+/* Keyboard focus (design guide): a 2 px ring in the accent, 2 outside, only for the keyboard. */
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @keyframes dm-appear { from { opacity:0; } }
 @keyframes dm-slide { from { opacity:0; transform:translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation:none !important; transition:none !important; } }
 
 """;
 

@@ -38,7 +38,7 @@ body { background:var(--bg); color:var(--text); font:14px/1.45 var(--font); }
   font:13px var(--font); padding:7px 16px; border-radius:9px; cursor:pointer; white-space:nowrap; }
 .navbtn:hover { background:var(--hover); color:var(--text); } .navbtn:active { background:var(--pressed); }
 .navbtn.active { background:var(--grad); color:var(--ongrad); font-weight:600; }
-.navbtn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.navbtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .headright { margin-left:auto; display:flex; align-items:center; gap:18px; }
 .state { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--dim); white-space:nowrap; }
 .dot { width:8px; height:8px; border-radius:50%; background:var(--faint); flex:none; }
