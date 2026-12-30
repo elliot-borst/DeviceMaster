@@ -44,31 +44,32 @@ public sealed class ButtonArtPage
 
     public UIElement Build()
     {
-        var page = new StackPanel { MaxWidth = 1000, HorizontalAlignment = HorizontalAlignment.Left };
-        page.Children.Add(MainWindow.PageTitle("Button Art", "crop artwork to fit your Stream Deck's LCD keys"));
-
-        var card = Theme.CardShell("⛶", "Crop & Export",
-            $"drag the square, then Create — output is {ExportSize}×{ExportSize} px",
+        // one card across the window: the artwork, the preview, then where to save it
+        var card = Theme.CardShell(Glyph.Crop, "Button art",
+            $"crop artwork for Stream Deck keys: drag the square, then Create ({ExportSize} × {ExportSize} px)",
             out var body, out _);
-        card.HorizontalAlignment = HorizontalAlignment.Left;
 
         var columns = new Grid();
         columns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 640 });
 
         var left = BuildImageColumn();
         Grid.SetColumn(left, 0);
         columns.Children.Add(left);
 
-        var right = BuildPreviewColumn();
-        right.Margin = new Thickness(28, 0, 0, 0);
-        Grid.SetColumn(right, 1);
+        var middle = BuildPreviewColumn();
+        middle.Margin = new Thickness(32, 0, 0, 0);
+        Grid.SetColumn(middle, 1);
+        columns.Children.Add(middle);
+
+        var right = BuildSaveSection();
+        right.Margin = new Thickness(32, 0, 0, 0);
+        Grid.SetColumn(right, 2);
         columns.Children.Add(right);
 
         body.Children.Add(columns);
-        body.Children.Add(BuildSaveSection());
-        page.Children.Add(card);
-        return page;
+        return card;
     }
 
     // ---------- left column: drop zone / crop canvas ----------
@@ -79,9 +80,9 @@ public sealed class ButtonArtPage
         var host = new Grid { Width = CanvasSize, Height = CanvasSize };
 
         var dropContent = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        dropContent.Children.Add(new TextBlock { Text = "⛶", FontSize = 40, Foreground = Theme.Faint, HorizontalAlignment = HorizontalAlignment.Center });
-        dropContent.Children.Add(new TextBlock { Text = "Drop an image here", FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, Margin = new Thickness(0, 10, 0, 2), HorizontalAlignment = HorizontalAlignment.Center });
-        dropContent.Children.Add(new TextBlock { Text = "or click to browse", FontSize = 12, Foreground = Theme.Faint, HorizontalAlignment = HorizontalAlignment.Center });
+        dropContent.Children.Add(Theme.Icon(Glyph.Photo, 40));
+        dropContent.Children.Add(new TextBlock { Text = "Drop an image here", FontSize = Theme.BodySize, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, Margin = new Thickness(0, 12, 0, 2), HorizontalAlignment = HorizontalAlignment.Center });
+        dropContent.Children.Add(new TextBlock { Text = "or click to browse", FontSize = Theme.NoteSize, Foreground = Theme.Faint, HorizontalAlignment = HorizontalAlignment.Center });
 
         _dropZone = new Border
         {
@@ -128,10 +129,10 @@ public sealed class ButtonArtPage
         column.Children.Add(host);
 
         var footer = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = false };
-        _fileHint = new TextBlock { FontSize = 11.5, Foreground = Theme.Faint, VerticalAlignment = VerticalAlignment.Center };
+        _fileHint = new TextBlock { FontSize = Theme.NoteSize, Foreground = Theme.Faint, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(_fileHint, Dock.Left);
         footer.Children.Add(_fileHint);
-        _swapButton = Theme.Btn("⤢  Choose different image", primary: false, OnBrowseImageClicked);
+        _swapButton = Theme.Btn("Choose another image", primary: false, OnBrowseImageClicked, Glyph.Photo, compact: true);
         _swapButton.Visibility = Visibility.Collapsed;
         DockPanel.SetDock(_swapButton, Dock.Right);
         footer.Children.Add(_swapButton);
@@ -171,7 +172,7 @@ public sealed class ButtonArtPage
 
         _cropSquare = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(40, 0xff, 0xb0, 0x8f)),
+            Background = new SolidColorBrush(Color.FromArgb(40, 0x79, 0xb0, 0xff)),
             BorderBrush = Theme.Accent,
             BorderThickness = new Thickness(2),
             Cursor = Cursors.SizeAll,
@@ -277,10 +278,9 @@ public sealed class ButtonArtPage
         var column = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
         column.Children.Add(new TextBlock
         {
-            Text = "PREVIEW",
-            FontSize = 10.5,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = Theme.Faint,
+            Text = "Preview",
+            FontSize = Theme.DetailSize,
+            Foreground = Theme.Dim,
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 0, 0, 10),
         });
@@ -290,7 +290,7 @@ public sealed class ButtonArtPage
         {
             Width = previewDisplay,
             Height = previewDisplay,
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(10),
             Background = Theme.Ink,
             BorderBrush = Theme.Line2,
             BorderThickness = new Thickness(1),
@@ -302,8 +302,8 @@ public sealed class ButtonArtPage
 
         column.Children.Add(new TextBlock
         {
-            Text = $"{ExportSize} × {ExportSize} px — Stream Deck (15-key / MK.2)",
-            FontSize = 11,
+            Text = $"{ExportSize} × {ExportSize} px, Stream Deck (15-key / MK.2)",
+            FontSize = Theme.NoteSize,
             Foreground = Theme.Faint,
             Margin = new Thickness(0, 10, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -316,63 +316,49 @@ public sealed class ButtonArtPage
 
     // ---------- save section ----------
 
-    private UIElement BuildSaveSection()
+    private FrameworkElement BuildSaveSection()
     {
-        var panel = new StackPanel { Margin = new Thickness(0, 22, 0, 0), MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
+        var panel = new StackPanel { MinWidth = 300 };
 
-        var folderRow = new DockPanel { LastChildFill = true };
-        var folderLabel = Theme.SmallLabel("Save to");
-        DockPanel.SetDock(folderLabel, Dock.Left);
-        folderRow.Children.Add(folderLabel);
-        var chooseFolder = Theme.Btn("Choose folder…", primary: false, OnChooseFolderClicked);
+        panel.Children.Add(FieldLabel("Save to"));
+        var folderRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 16) };
+        var chooseFolder = Theme.Btn("Choose folder…", primary: false, OnChooseFolderClicked, Glyph.Folder);
         chooseFolder.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(chooseFolder, Dock.Right);
         folderRow.Children.Add(chooseFolder);
-        _folderBox = new TextBox
-        {
-            Text = _destFolder,
-            IsReadOnly = true,
-            FontSize = 12,
-            Background = Theme.Inset,
-            Foreground = Theme.Dim,
-            BorderBrush = Theme.Line2,
-            Padding = new Thickness(8, 6, 8, 6),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        folderRow.Children.Add(_folderBox);
-        panel.Children.Add(Theme.InsetRow(folderRow));
+        var folderField = new DmField(readOnly: true);
+        _folderBox = folderField.Box;
+        _folderBox.Text = _destFolder;
+        folderRow.Children.Add(folderField);
+        panel.Children.Add(folderRow);
 
-        var nameRow = new DockPanel { LastChildFill = true };
-        var nameLabel = Theme.SmallLabel("File name");
-        DockPanel.SetDock(nameLabel, Dock.Left);
-        nameRow.Children.Add(nameLabel);
-        var suffix = new TextBlock { Text = ".png", FontSize = 12.5, Foreground = Theme.Faint, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+        panel.Children.Add(FieldLabel("File name"));
+        var nameRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 20) };
+        var suffix = new TextBlock { Text = ".png", FontSize = Theme.BodySize, Foreground = Theme.Faint, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         DockPanel.SetDock(suffix, Dock.Right);
         nameRow.Children.Add(suffix);
-        _nameBox = new TextBox
-        {
-            FontSize = 13,
-            Background = Theme.Inset,
-            Foreground = Theme.Text,
-            CaretBrush = Theme.Text,
-            BorderBrush = Theme.Line2,
-            Padding = new Thickness(8, 6, 8, 6),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        nameRow.Children.Add(_nameBox);
-        panel.Children.Add(Theme.InsetRow(nameRow));
+        var nameField = new DmField();
+        _nameBox = nameField.Box;
+        nameRow.Children.Add(nameField);
+        panel.Children.Add(nameRow);
 
-        var createRow = new DockPanel { Margin = new Thickness(0, 6, 0, 0), LastChildFill = false };
-        var createButton = Theme.Btn("✓  Create", primary: true, OnCreateClicked);
-        DockPanel.SetDock(createButton, Dock.Left);
-        createRow.Children.Add(createButton);
-        panel.Children.Add(createRow);
+        var createButton = Theme.Btn("Create", primary: true, OnCreateClicked, Glyph.Check);
+        createButton.HorizontalAlignment = HorizontalAlignment.Left;
+        panel.Children.Add(createButton);
 
-        _saveStatus = new TextBlock { FontSize = 12, Foreground = Theme.Dim, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap };
+        _saveStatus = new TextBlock { FontSize = Theme.DetailSize, Foreground = Theme.Dim, Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.Wrap };
         panel.Children.Add(_saveStatus);
 
         return panel;
     }
+
+    private static TextBlock FieldLabel(string text) => new()
+    {
+        Text = text,
+        FontSize = Theme.DetailSize,
+        Foreground = Theme.Dim,
+        Margin = new Thickness(0, 0, 0, 6),
+    };
 
     // ---------- image loading ----------
 
@@ -416,7 +402,7 @@ public sealed class ButtonArtPage
     private void SetDropHighlight(bool on)
     {
         _dropZone.BorderBrush = on ? Theme.Accent : Theme.Line2;
-        _dropZone.Background = on ? Theme.Card2 : Theme.Inset;
+        _dropZone.Background = on ? Theme.Hover : Theme.Inset;
     }
 
     private void OnBrowseImageClicked()

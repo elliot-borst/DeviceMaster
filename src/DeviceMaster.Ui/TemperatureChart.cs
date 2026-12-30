@@ -25,7 +25,7 @@ public sealed class TemperatureChart : Canvas
 
     public TemperatureChart()
     {
-        Height = 300;
+        MinHeight = 200; // fills its card
         ClipToBounds = true;
         SizeChanged += (_, _) => Redraw();
     }
@@ -33,7 +33,7 @@ public sealed class TemperatureChart : Canvas
     public TimeSpan Window => _window;
 
     /// <summary>CPU/GPU legend with the current readings, for the card header (#115); kept up to date on redraw.</summary>
-    public StackPanel Legend { get; } = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+    public StackPanel Legend { get; } = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0) };
 
     /// <summary>Shows the history's last <paramref name="window"/> ending at <paramref name="now"/>.</summary>
     public void Show(TemperatureHistory history, DateTimeOffset now, TimeSpan window)
@@ -125,10 +125,10 @@ public sealed class TemperatureChart : Canvas
 
     private static StackPanel LegendItem(string name, double? value, Brush brush)
     {
-        var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 0, 0, 0) };
+        var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 18, 0) };
         item.Children.Add(new Border { Width = 14, Height = 3, CornerRadius = new CornerRadius(1.5), Background = brush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) });
-        item.Children.Add(new TextBlock { Text = name, FontSize = 12, Foreground = Theme.Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-        item.Children.Add(new TextBlock { Text = value is { } v ? $"{v:0.0} °C" : "—", FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = brush, VerticalAlignment = VerticalAlignment.Center });
+        item.Children.Add(new TextBlock { Text = name, FontSize = Theme.DetailSize, Foreground = Theme.Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+        item.Children.Add(new TextBlock { Text = value is { } v ? $"{v:0.0} °C" : "—", FontSize = Theme.DetailSize, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, VerticalAlignment = VerticalAlignment.Center });
         return item;
     }
 
@@ -142,5 +142,5 @@ public sealed class TemperatureChart : Canvas
     }
 
     private void AddText(string text, double left, double top, double width, TextAlignment align) =>
-        Place(new TextBlock { Text = text, Width = width, TextAlignment = align, FontSize = 11, Foreground = Theme.Faint }, left, top);
+        Place(new TextBlock { Text = text, Width = width, TextAlignment = align, FontSize = Theme.NoteSize, Foreground = Theme.Faint }, left, top);
 }
