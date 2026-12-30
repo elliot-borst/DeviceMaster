@@ -10,19 +10,19 @@ public static class WebTheme
     /// <summary>The colour roles as CSS variables, dark first, light when the system asks for it or it's picked.</summary>
     public const string Css = """
 :root { color-scheme:dark;
-  --bg:#0B0E16; --card:#141A2B; --raised:#171D33; --inset:#0F1322; --line:#232A45; --line2:#323C5E;
-  --text:#E6ECFB; --dim:#94A0C2; --faint:#7682A8; --accent:#79B0FF;
+  --bg:#0B0E16; --card:#141A2B; --raised:#171D33; --inset:#0F1322; --line:#232A45; --line2:#5667A1;
+  --text:#E6ECFB; --dim:#94A0C2; --faint:#7985AA; --accent:#79B0FF;
   --grad:linear-gradient(90deg,#22D3EE,#A855F7); --ongrad:#0A1228;
-  --good:#34d399; --warn:#fbbf24; --bad:#ef4444; --badtext:#fca5a5; --frozen:#a78bfa; --scrim:rgba(0,0,0,.6);
+  --good:#21CC6B; --warn:#FFB83D; --bad:#FF5C5C; --badtext:#FF5C5C; --frozen:#a78bfa; --scrim:rgba(0,0,0,.6);
   --font:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif; }
 @media (prefers-color-scheme: light) { :root:not([data-theme=dark]) { color-scheme:light;
-  --bg:#E9EDF7; --card:#FFFFFF; --raised:#F1F4FC; --inset:#F4F6FC; --line:#D6DDEE; --line2:#B9C3DC;
+  --bg:#E9EDF7; --card:#FFFFFF; --raised:#F1F4FC; --inset:#F4F6FC; --line:#D6DDEE; --line2:#7286B9;
   --text:#141A2B; --dim:#4A5573; --faint:#5F6A8A; --accent:#2F5FC4;
-  --good:#15803d; --warn:#b45309; --bad:#dc2626; --badtext:#b91c1c; --frozen:#7c3aed; --scrim:rgba(20,26,43,.45); } }
+  --good:#0F6B38; --warn:#735400; --bad:#B01E2C; --badtext:#B01E2C; --frozen:#7c3aed; --scrim:rgba(20,26,43,.45); } }
 :root[data-theme=light] { color-scheme:light;
-  --bg:#E9EDF7; --card:#FFFFFF; --raised:#F1F4FC; --inset:#F4F6FC; --line:#D6DDEE; --line2:#B9C3DC;
+  --bg:#E9EDF7; --card:#FFFFFF; --raised:#F1F4FC; --inset:#F4F6FC; --line:#D6DDEE; --line2:#7286B9;
   --text:#141A2B; --dim:#4A5573; --faint:#5F6A8A; --accent:#2F5FC4;
-  --good:#15803d; --warn:#b45309; --bad:#dc2626; --badtext:#b91c1c; --frozen:#7c3aed; --scrim:rgba(20,26,43,.45); }
+  --good:#0F6B38; --warn:#735400; --bad:#B01E2C; --badtext:#B01E2C; --frozen:#7c3aed; --scrim:rgba(20,26,43,.45); }
 /* one rounded bar with equal parts for picking one of a few; the picked part has the gradient */
 .segbar { display:inline-grid; grid-auto-flow:column; grid-auto-columns:1fr; background:var(--inset); border:1px solid var(--line2); border-radius:10px; overflow:hidden; }
 .segbar > button { min-width:0; border:0; border-radius:9px; background:transparent; color:var(--dim); font:inherit; padding:0 14px; cursor:pointer; white-space:nowrap; }

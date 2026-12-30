@@ -78,7 +78,7 @@ main { padding:0 6px 24px 24px; min-width:0; } /* the cards' own 18 px right mar
 .segbar > button { min-height:32px; font-size:14px; }
 /* the effect dropdown (#214): a native <select>, a rounded rectangle like the fields */
 select.effsel { appearance:none; -webkit-appearance:none; border-radius:10px; min-height:32px; min-width:150px; padding:5px 2.2em 5px 12px; font:14px var(--font); cursor:pointer;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237682A8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .8em center/.75em, var(--inset); }
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237985AA' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .8em center/.75em, var(--inset); }
 select.effsel:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 select.effsel option { background:var(--raised); color:var(--text); }
 .readout { font-size:13px; font-weight:600; color:var(--text); margin-left:6px; font-variant-numeric:tabular-nums; }

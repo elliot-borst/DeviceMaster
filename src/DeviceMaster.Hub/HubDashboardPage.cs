@@ -56,13 +56,13 @@ body.v-dash { height:100vh; height:100dvh; overflow:hidden; user-select:none; -w
 .chip.on { background:var(--grad); color:var(--ongrad); border-color:transparent; }
 /* the effect dropdown (#214): a native <select> (the iPhone's own picker), shaped like the chips */
 select.effsel { appearance:none; -webkit-appearance:none; font:inherit; font-weight:600; cursor:pointer; padding-right:2.1em;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237682A8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--raised); }
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237985AA' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--raised); }
 select.effsel.on { background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%230A1228' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--grad); color:var(--ongrad); }
 select.effsel:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 select.effsel:focus { border-color:var(--accent); }
 select.effsel option { background:var(--raised); color:var(--text); }
 .seg select.effsel { min-height:44px; border-radius:10px; border:1px solid var(--line2); color:var(--text); padding-left:16px; font-size:14px;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237682A8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--inset); }
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237985AA' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--inset); }
 .seg select.effsel.on { background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%230A1228' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .75em center/.75em, var(--grad); border-color:transparent; color:var(--ongrad); }
 .when { display:none; align-items:baseline; gap:.6em; white-space:nowrap; }
 body.kiosk .when { display:flex; }

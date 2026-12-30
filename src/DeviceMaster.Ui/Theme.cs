@@ -88,18 +88,18 @@ public static class Theme
         else if (dark)
         {
             Set(Bg, "#0B0E16"); Set(Card, "#141A2B"); Set(Raised, "#171D33"); Set(Inset, "#0F1322");
-            Set(Line, "#232A45"); Set(Line2, "#323C5E"); Set(Text, "#E6ECFB"); Set(Dim, "#94A0C2");
-            Set(Faint, "#7682A8"); Set(Accent, "#79B0FF"); Set(Hover, "#1E2642"); Set(Ink, "#0A1228");
-            Set(Good, "#34D399"); Set(Warn, "#FBBF24"); Set(Orange, "#FB923C"); Set(Danger, "#F87171");
+            Set(Line, "#232A45"); Set(Line2, "#5667A1"); Set(Text, "#E6ECFB"); Set(Dim, "#94A0C2");
+            Set(Faint, "#7985AA"); Set(Accent, "#79B0FF"); Set(Hover, "#1E2642"); Set(Ink, "#0A1228");
+            Set(Good, "#21CC6B"); Set(Warn, "#FFB83D"); Set(Orange, "#FF7A4D"); Set(Danger, "#FF5C5C");
             GradFrom.Color = Color.FromRgb(0x22, 0xD3, 0xEE);
             GradTo.Color = Color.FromRgb(0xA8, 0x55, 0xF7);
         }
         else
         {
             Set(Bg, "#E9EDF7"); Set(Card, "#FFFFFF"); Set(Raised, "#F1F4FC"); Set(Inset, "#F4F6FC");
-            Set(Line, "#D6DDEE"); Set(Line2, "#B9C3DC"); Set(Text, "#141A2B"); Set(Dim, "#4A5573");
+            Set(Line, "#D6DDEE"); Set(Line2, "#7286B9"); Set(Text, "#141A2B"); Set(Dim, "#4A5573");
             Set(Faint, "#5F6A8A"); Set(Accent, "#2F5FC4"); Set(Hover, "#E4E9F6"); Set(Ink, "#0A1228");
-            Set(Good, "#047857"); Set(Warn, "#A16207"); Set(Orange, "#C2410C"); Set(Danger, "#C42B1C");
+            Set(Good, "#0F6B38"); Set(Warn, "#735400"); Set(Orange, "#9A4000"); Set(Danger, "#B01E2C");
             GradFrom.Color = Color.FromRgb(0x22, 0xD3, 0xEE);
             GradTo.Color = Color.FromRgb(0xA8, 0x55, 0xF7);
         }

@@ -142,9 +142,9 @@ public static class TurzxDashboard
     private static readonly SKColor Accent = SKColor.Parse("#ff7a45");
     private static readonly SKColor Cool = SKColor.Parse("#4f8cff");
     private static readonly SKColor Warm = SKColor.Parse("#d06cd8");
-    private static readonly SKColor Good = SKColor.Parse("#34d399");
-    private static readonly SKColor Warn = SKColor.Parse("#fbbf24");
-    private static readonly SKColor Danger = SKColor.Parse("#ef4444");
+    private static readonly SKColor Good = SKColor.Parse("#21cc6b");
+    private static readonly SKColor Warn = SKColor.Parse("#ffb83d");
+    private static readonly SKColor Danger = SKColor.Parse("#ff5c5c");
 
     // colours for the card names: the model in purple, devices in their maker's colour
     private static readonly SKColor ModelPurple = SKColor.Parse("#a970ff");
