@@ -20,53 +20,47 @@ public static class HubScreensPage
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0E16" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#E9EDF7" media="(prefers-color-scheme: light)">
 <title>Screens · DeviceMaster Fleet</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%234f8cff'/%3E%3Cstop offset='.5' stop-color='%23d06cd8'/%3E%3Cstop offset='1' stop-color='%23ff7a45'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='url(%23g)'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%2322D3EE'/%3E%3Cstop offset='1' stop-color='%23A855F7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='url(%23g)'/%3E%3C/svg%3E">
 <style>
-:root {
-  --bg:#0f1115; --card:#171a20; --card2:#1d2129; --line:#2a2f39; --line2:#3c4351;
-  --text:#eceef2; --dim:#a0a6b3; --faint:#6b7180; --accent:#ff7a45; --accent2:#ffb08f;
-  --good:#34d399; --warn:#fbbf24; --danger:#ef4444; --inset:#0c0e12;
-  --grad:linear-gradient(90deg,#4f8cff,#d06cd8,#ff7a45);
-}
+""" + WebTheme.Css + """
 * { box-sizing:border-box; margin:0; }
 html,body { min-height:100%; }
-body { background:var(--bg); color:var(--text); font:14px/1.4 "Segoe UI",system-ui,sans-serif; -webkit-tap-highlight-color:transparent;
+body { background:var(--bg); color:var(--text); font:14px/1.4 var(--font); -webkit-tap-highlight-color:transparent;
   padding:max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); }
 header { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
 .back { display:inline-flex; align-items:center; min-height:44px; padding:0 14px 0 10px; border-radius:10px; border:1px solid var(--line2);
-  background:var(--inset); color:var(--dim); text-decoration:none; font-size:13.5px; }
-.back:hover { color:var(--text); }
-h1 { font-size:21px; font-weight:700; }
-header .sub { margin-left:auto; font-size:12px; color:var(--faint); text-align:right; }
+  background:var(--raised); color:var(--text); text-decoration:none; font-size:14px; }
+.back:hover { border-color:var(--accent); }
+h1 { font-size:28px; font-weight:600; line-height:1.2; }
+header .sub { margin-left:auto; font-size:13px; color:var(--dim); text-align:right; }
 .list { display:grid; gap:8px; }
 .scr { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:8px 10px; min-width:0; scroll-margin:12px; }
 .scr.hl { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
 .top { display:flex; align-items:baseline; gap:8px; min-width:0; height:20px; }
-.top a { color:var(--text); text-decoration:none; font-weight:600; font-size:14.5px; white-space:nowrap; flex:none; }
-.top small { font-size:11.5px; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.top a { color:var(--text); text-decoration:none; font-weight:600; font-size:15.5px; white-space:nowrap; flex:none; }
+.top small { font-size:13px; color:var(--faint); font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .top small.warn { color:var(--warn); }
 .dot { width:8px; height:8px; border-radius:50%; background:var(--faint); flex:none; align-self:center; }
-.dot.ok { background:var(--good); } .dot.bad { background:var(--danger); }
+.dot.ok { background:var(--good); } .dot.bad { background:var(--bad); }
 /* the panel is 1920×480: the preview keeps that shape at the card's width */
-.pv { position:relative; margin-top:6px; aspect-ratio:4/1; border-radius:8px; overflow:hidden; background:#000; border:1px solid var(--line); }
+.pv { position:relative; margin-top:6px; aspect-ratio:4/1; border-radius:10px; overflow:hidden; background:#000; border:1px solid var(--line); }
 .pv img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:block; }
 .pv img[hidden] { display:none; }
-.pv .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--faint); font-size:12.5px; letter-spacing:.02em; }
+.pv .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#94A0C2; font-size:13px; }
 .pv .ph[hidden] { display:none; }
 .pv.stale img { opacity:.45; }
 .ctl { display:flex; align-items:center; gap:10px; margin-top:6px; }
-.seg { display:flex; gap:6px; flex:none; }
-.seg button { min-height:44px; min-width:44px; padding:0 14px; background:var(--inset); border:1px solid var(--line2); color:var(--dim);
-  font:13px "Segoe UI",sans-serif; border-radius:10px; cursor:pointer; }
-.seg button.on { background:var(--grad); border-color:transparent; color:#fff; font-weight:600; }
-.seg button:disabled { opacity:.5; cursor:default; }
+.segbar { flex:none; }
+.segbar > button { min-height:44px; min-width:44px; font-size:14px; }
 .bri { display:flex; align-items:center; gap:8px; flex:1; min-width:0; min-height:44px; }
 input[type=range] { flex:1; min-width:0; height:44px; accent-color:var(--accent); }
 input[type=range]:disabled { opacity:.4; }
-.val { font-size:13px; font-weight:600; color:var(--accent2); min-width:40px; text-align:right; font-variant-numeric:tabular-nums; }
+.val { font-size:13px; font-weight:600; color:var(--text); min-width:40px; text-align:right; font-variant-numeric:tabular-nums; }
 .note { font-size:12px; color:var(--faint); margin-top:10px; text-align:center; }
-.empty { color:var(--faint); font-size:13px; padding:14px; text-align:center; background:var(--card); border:1px solid var(--line); border-radius:15px; }
+.empty { color:var(--faint); font-size:14px; padding:14px; text-align:center; background:var(--card); border:1px solid var(--line); border-radius:15px; }
 @media (min-width:760px) {
   body { padding:20px 24px; }
   .list { grid-template-columns:repeat(auto-fill,minmax(460px,1fr)); }
@@ -79,6 +73,7 @@ input[type=range]:disabled { opacity:.4; }
 <div class="list" id="list"></div>
 <div class="note" id="note" hidden></div>
 <script>
+""" + WebTheme.Script + """
 // opened from the wall display (?kiosk=1, #200): back goes to /display, and it drifts back there after two idle minutes
 const kiosk = new URLSearchParams(location.search).has("kiosk"), home = kiosk ? "/display" : "/";
 document.querySelector(".back").href = home;
@@ -154,7 +149,7 @@ function card(m){
   return `<section class="scr" data-m="${N}">
     <div class="top"><span class="dot"></span><a href="${home}#m/${encodeURIComponent(m.Name)}">${N}</a><small></small></div>
     <div class="pv"><img alt="What ${N}'s screen shows" hidden><span class="ph">loading…</span></div>
-    <div class="ctl"><div class="seg">${modes}</div>
+    <div class="ctl"><div class="segbar" role="group" aria-label="Screen">${modes}</div>
       <span class="bri"><input type="range" min="0" max="100" data-act="bri" aria-label="Brightness"><span class="val"></span></span></div>
   </section>`;
 }
