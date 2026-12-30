@@ -214,20 +214,13 @@ h2 { font-size:15.5px; font-weight:600; color:var(--dim); margin:22px 0 10px 2px
 .bar i { display:block; height:100%; background:var(--accent); } .bar i.warn { background:var(--warn); } .bar i.bad { background:var(--bad); }
 .disk { margin-top:10px; } .disk .lbl { display:flex; gap:8px; font-size:13px; color:var(--dim); font-variant-numeric:tabular-nums; } .disk .lbl span { margin-left:auto; white-space:nowrap; }
 @media (max-width:760px) { .stats { grid-template-columns:repeat(2,1fr); } .ctl > label { min-width:0; width:100%; } .cmeta { margin-left:0; } .cards { grid-template-columns:1fr; } }
-/* ---- shared overlays ---- */
-.modal { position:fixed; inset:0; background:var(--scrim); display:none; align-items:center; justify-content:center; z-index:9; padding:16px; }
-.modal .box { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:24px; width:min(460px,100%); text-align:center; }
-.modal h3 { font-size:1.4em; font-weight:600; margin-bottom:8px; overflow-wrap:anywhere; } .modal p { color:var(--dim); margin-bottom:20px; }
-.modal .btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
-.modal .btns button { min-height:48px; padding:0 1.4em; border-radius:10px; background:var(--raised); border:1px solid var(--line2); font-weight:600; }
-@media (hover:hover) { .modal .btns button:not(.danger):hover, .pwr:not(.dim):not(.busy):hover, .back:hover { background:var(--hover); } }
-.modal .btns button:not(.danger):active, .pwr:not(.dim):not(.busy):active, .back:active { background:var(--pressed); }
-.modal .box { animation:dm-appear 167ms cubic-bezier(0,0,0,1); } .toast { animation:dm-appear 167ms cubic-bezier(0,0,0,1); }
-.modal .btns .danger { color:var(--badtext); border-color:var(--bad-edge); background:var(--bad-fill); } .modal .btns .go { color:var(--good); border-color:var(--good-edge); }
-.toast { position:fixed; left:50%; bottom:max(3vh, env(safe-area-inset-bottom)); transform:translateX(-50%); background:var(--raised); border:1px solid var(--line2); border-radius:10px;
-  padding:10px 20px; display:none; z-index:10; max-width:92vw; text-align:center; }
-.stale { position:fixed; left:50%; transform:translateX(-50%); top:max(6px, env(safe-area-inset-top)); font-size:13px; font-weight:600;
-  color:var(--bad); background:var(--card); border:1px solid var(--bad); padding:4px 12px; border-radius:10px; display:none; z-index:8; } /* never over the footer (#210) */
+@media (hover:hover) { .pwr:not(.dim):not(.busy):hover, .back:hover { background:var(--hover); } }
+.pwr:not(.dim):not(.busy):active, .back:active { background:var(--pressed); }
+/* ---- messages: dialogs, toasts and banners come from WebTheme (design guide) ---- */
+/* the banner floats over the top: the wall display fits without scrolling, and it must show on every view (DESIGN.md) */
+#dm-banner { position:fixed; left:50%; transform:translateX(-50%); top:max(6px, env(safe-area-inset-top)); z-index:28; width:max-content;
+  max-width:calc(100vw - 24px); box-shadow:var(--shadow); } /* never over the footer (#210) */
+.skel { width:100%; height:100%; min-height:120px; }
 </style>
 </head>
 <body class="v-dash">
@@ -246,9 +239,6 @@ h2 { font-size:15.5px; font-weight:600; color:var(--dim); margin:22px 0 10px 2px
   <main class="grid" id="grid"></main>
 </section>
 <section id="page"></section>
-<div class="stale" id="stale">hub not answering</div>
-<div class="modal" id="modal"><div class="box"><h3 id="mTitle"></h3><p id="mText"></p><div class="btns" id="mBtns"></div></div></div>
-<div class="toast" id="toast"></div>
 <script>
 """ + WebTheme.Script + """
 const $ = id => document.getElementById(id);
@@ -308,40 +298,40 @@ let lastTouch = Date.now();
 if (kiosk) setInterval(() => { if (view.kind !== "dash" && Date.now() - lastTouch > 120000) go("dash"); }, 5000);
 
 /* ---------------- shared: modal, toast, writes ---------------- */
-function closeModal(){ $("modal").style.display = "none"; }
 // the page's fixed buttons (#243: wired here, not inline)
-$("modal").addEventListener("click", function(e){ if (e.target === this) closeModal(); });
 $("fleetStatus").addEventListener("click", () => go("status"));
 $("navCooling").addEventListener("click", () => go("cooling"));
 $("navLighting").addEventListener("click", () => go("lighting"));
 $("navScreens").addEventListener("click", () => location.href = "/screens" + kioskQ);
-function modal(title, text, buttons){ // buttons: [label, class, fn]; built as DOM so no machine text is ever parsed as HTML
-  $("mTitle").textContent = title; $("mText").textContent = text;
-  const box = $("mBtns"); box.textContent = "";
-  [["Cancel", "", closeModal], ...buttons].forEach(([label, cls, fn]) => {
-    const b = document.createElement("button"); b.textContent = label; b.className = cls; b.onclick = () => { closeModal(); if (fn !== closeModal) fn(); }; box.appendChild(b); });
-  $("modal").style.display = "flex";
+// a dialog (WebTheme.dmDialog): buttons are [label, class, fn], class "danger" destroys (solid red, focus on Cancel),
+// "go" is the main action; Cancel is added last. Built as DOM, so no machine text is ever parsed as HTML.
+async function modal(title, text, buttons){
+  const actions = buttons.map(([label, cls, fn], i) => ({ label, value: i, destroy: cls === "danger", go: cls === "go" }));
+  const v = await dmDialog({ title, text, actions });
+  if (v != null) buttons[v][2]();
 }
-function toast(text){ const t = $("toast"); t.textContent = text; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 6000); }
+const toast = text => dmToast(text); // something is done; errors go in the banner (fail)
+// an action that didn't go through: it stays in the banner with Try again until it works (design guide: never a toast)
+function fail(key, text, retry){ dmBanner(key, { rank: 1, text, fix: retry }); }
 // operator token for writes (#145): asked for once when the hub says it's needed, then a sign-in cookie (#244)
 async function opWrite(url, opts){
   opts = opts || {};
   const send = () => fetch(url, Object.assign({}, opts, { credentials: "same-origin" }));
   let r = await send();
   if (r.status === 403) { const j = await r.clone().json().catch(() => null);
-    if (j && j.needToken) { const t = (prompt("Hub operator token (in the hub's operator-token file / startup log):", "") || "").trim();
-      // #244: the token goes to the server once, for an HttpOnly session cookie; the page never keeps it
-      if (t) { const s = await fetch("/api/session", { method:"POST", credentials:"same-origin",
-          headers:{ "Authorization": "Bearer " + t, "Content-Type":"application/json" }, body:"{}" }).catch(() => null);
-        if (s && s.ok) r = await send(); } } } // refused: the caller shows the 403's error
+    // #244: the token goes to the server once, for an HttpOnly session cookie; the page never keeps it
+    if (j && j.needToken && await dmSignIn()) r = await send(); } // refused: the caller shows the 403's error
   return r;
 }
 try { sessionStorage.removeItem("dm-op-token"); } catch (e) {} // a token kept there before #244
 async function put(url, body){
-  const r = await opWrite(url, { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
-  if (!r.ok) { const e = await r.json().catch(() => ({})); toast(e.error || `Not saved (${r.status})`); }
+  const r = await opWrite(url, { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) }).catch(() => null);
+  if (!r || !r.ok) { const e = r ? await r.json().catch(() => ({})) : {};
+    fail("put:" + url, `Not saved: ${e.error || (r ? "the hub answered " + r.status : "the hub isn't answering")}.`, () => put(url, body)); }
+  else dmBanner("put:" + url, null);
   editing = false;
   await refresh();
+  return !!(r && r.ok);
 }
 
 /* ---------------- power, DeviceMaster update, OS update ---------------- */
@@ -354,7 +344,7 @@ function powerMenu(name){
   const m = machines.find(x => x.Name === name) || {};
   if (!m.Online) return m.CanWake ? askPower(name, "on") : toast(`${name} can't be woken from here`);
   modal(`Power · ${name}`, "Restart or shut it down cleanly. You confirm on the next step.",
-    [["↻ Restart", "", () => askPower(name, "reboot")], ["⏻ Shut down", "danger", () => askPower(name, "off")]]);
+    [["↻ Restart", "", () => askPower(name, "reboot")], ["⏻ Shut down", "", () => askPower(name, "off")]]);
 }
 function askPower(name, action){ const a = ACTIONS[action]; modal(a.title(name), a.text, [[a.go, a.cls, () => power(name, action)]]); }
 async function power(name, action){
@@ -363,36 +353,46 @@ async function power(name, action){
   try {
     const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/power`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ action }) });
     const b = await r.json().catch(() => ({}));
-    toast(r.ok ? `${name}: ${b.how || a.done}` : `${name}: ${b.error || "failed (" + r.status + ")"}`);
-    if (!r.ok) delete busy[name];
-  } catch { delete busy[name]; toast(`${name}: hub not answering`); }
+    if (r.ok) { dmBanner("power:" + name, null); toast(`${name}: ${b.how || a.done}`); }
+    else { delete busy[name]; fail("power:" + name, `${name} didn't ${action === "on" ? "power on" : action === "off" ? "shut down" : "restart"}: ${b.error || "the hub answered " + r.status}.`, () => power(name, action)); }
+  } catch { delete busy[name]; fail("power:" + name, `${name} didn't ${action === "on" ? "power on" : action === "off" ? "shut down" : "restart"}: the hub isn't answering.`, () => power(name, action)); }
   clearTimeout(busyTimers[name]);
   busyTimers[name] = setTimeout(() => delete busy[name], 120000); // the tile shows the real state again within 2 min
   refresh();
 }
 function updateNow(name){
   modal(`Update DeviceMaster on ${name}?`, "It installs the newest release if there is one, then restarts DeviceMaster (fans and lighting blip).",
-    [["⇪ Update", "go", async () => {
-      busy[name + ":dm"] = true; render();
-      try {
-        const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/update`, { method:"POST" });
-        const b = await r.json().catch(() => ({}));
-        toast(r.ok ? `${name}: checking for updates — a newer release installs right away` : `${name}: ${b.error || "failed (" + r.status + ")"}`);
-      } catch { toast(`${name}: hub not answering`); }
-      delete busy[name + ":dm"]; refresh();
-    }]]);
+    [["⇪ Update", "go", () => sendUpdate(name)]]);
+}
+async function sendUpdate(name){
+  busy[name + ":dm"] = true; render();
+  let ok = false;
+  try {
+    const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/update`, { method:"POST" });
+    const b = await r.json().catch(() => ({}));
+    ok = r.ok;
+    if (ok) { dmBanner("update:" + name, null); toast(`${name}: checking for updates — a newer release installs right away`); }
+    else fail("update:" + name, `${name} didn't start its update: ${b.error || "the hub answered " + r.status}.`, () => sendUpdate(name));
+  } catch { fail("update:" + name, `${name} didn't start its update: the hub isn't answering.`, () => sendUpdate(name)); }
+  delete busy[name + ":dm"]; refresh();
+  return ok;
 }
 function osUpdate(name){
   modal(`Install ${name}'s OS updates?`, "It installs the waiting OS updates now. It does not restart by itself; restart it afterwards if it says a restart is pending.",
-    [["Install OS updates", "go", async () => {
-      busy[name + ":os"] = true; render();
-      try {
-        const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/os-update`, { method:"POST" });
-        const b = await r.json().catch(() => ({}));
-        toast(r.ok ? `${name}: installing OS updates (${b.how || "started"})` : `${name}: ${b.error || "failed (" + r.status + ")"}`);
-      } catch { toast(`${name}: hub not answering`); }
-      delete busy[name + ":os"]; refresh();
-    }]]);
+    [["Install OS updates", "go", () => sendOsUpdate(name)]]);
+}
+async function sendOsUpdate(name){
+  busy[name + ":os"] = true; render();
+  let ok = false;
+  try {
+    const r = await opWrite(`/api/fleet/machines/${encodeURIComponent(name)}/os-update`, { method:"POST" });
+    const b = await r.json().catch(() => ({}));
+    ok = r.ok;
+    if (ok) { dmBanner("os:" + name, null); toast(`${name}: installing OS updates (${b.how || "started"})`); }
+    else fail("os:" + name, `${name} didn't start its OS updates: ${b.error || "the hub answered " + r.status}.`, () => sendOsUpdate(name));
+  } catch { fail("os:" + name, `${name} didn't start its OS updates: the hub isn't answering.`, () => sendOsUpdate(name)); }
+  delete busy[name + ":os"]; refresh();
+  return ok;
 }
 
 /* ---------------- quick fleet lighting (top bar) ---------------- */
@@ -434,14 +434,16 @@ function setLights(patch){
   modal(patch.Blackout ? "Blackout every server?" : "Set every server's lighting?",
     "Each server keeps its own lighting now. This sets every server's lighting to the fleet's"
       + (patch.Blackout ? ": Blackout turns every server's lights and screens dark." : ".") + " Continue?",
-    [[patch.Blackout ? "Blackout" : "Continue", "go", () => sendFleetLights(patch)]]);
+    [[patch.Blackout ? "Blackout" : "Set lighting", "go", () => sendFleetLights(patch)]]);
 }
 async function sendFleetLights(patch){
   const p = fleetLight(), cur = p ? { RgbEnabled:p.RgbEnabled, RgbOff:p.RgbOff, RgbEffect:p.RgbEffect, RgbR:p.RgbR, RgbG:p.RgbG, RgbB:p.RgbB, RgbBrightness:p.RgbBrightness, RgbSpeed:p.RgbSpeed, Blackout:p.Blackout } : {};
   const body = Object.assign({ RgbEnabled:true, RgbOff:false, RgbEffect:"Static", RgbR:128, RgbG:0, RgbB:255, RgbBrightness:100, RgbSpeed:3, Blackout:false }, cur, patch, { managed:true });
-  const r = await opWrite("/api/fleet/settings/lighting", { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
-  toast(r.ok ? "Lighting set for every server" : ((await r.json().catch(() => ({}))).error || "Lighting not changed"));
+  const r = await opWrite("/api/fleet/settings/lighting", { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) }).catch(() => null);
+  if (r && r.ok) { dmBanner("lights", null); toast("Lighting set for every server"); }
+  else fail("lights", `Lighting not changed: ${(r && (await r.json().catch(() => ({}))).error) || (r ? "the hub answered " + r.status : "the hub isn't answering")}.`, () => sendFleetLights(patch));
   refresh();
+  return !!(r && r.ok);
 }
 function blackoutOn(){ const L = fleetLight() || {}; return fleetManaged() && !!L.Blackout; }
 /* the top bar's dropdown (#227): Blackout is its last option (lights and screens dark, #138); any effect turns it
@@ -605,11 +607,19 @@ function layout(){
   g.style.setProperty("--cols", cols); g.style.setProperty("--rows", Math.ceil(n / cols));
 }
 new ResizeObserver(layout).observe($("grid"));
+/* design guide, loading: nothing for 300 ms, then blocks in the shape of what is coming; after 10 s, say what it waits for */
+const started = Date.now();
+function waiting(shape){
+  const t = Date.now() - started;
+  return t < 300 ? "" : shape + (t > 10000 ? `<div class="note">Waiting for the hub to answer…</div>` : "");
+}
+setTimeout(() => { if (!loaded) render(); }, 320); setTimeout(() => { if (!loaded) render(); }, 10050);
 function renderDash(){
   fleetStatus(); lightsBar();
   const newest = newestVersion();
   $("grid").innerHTML = machines.length ? machines.map(m => tile(m, newest)).join("")
-    : `<div class="empty">${loaded ? "No servers in the fleet yet" : "Loading…"}</div>`;
+    : loaded ? `<div class="empty">Servers appear here once DeviceMaster on them reports to this hub.</div>`
+    : waiting(`<div class="dm-skel skel"></div><div class="dm-skel skel"></div>`);
   layout();
 }
 
@@ -712,7 +722,7 @@ function auditCard(n){
 function head(title, sub){
   return `<div class="phead"><button class="back" ${on(() => go("dash"))}>← All servers</button><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div></div>`;
 }
-function readOnly(){ if (!settings) return `<div class="card"><div class="note" style="margin:0">${loaded ? "The fleet settings aren't answering right now." : "Loading…"}</div></div>`;
+function readOnly(){ if (!settings) return loaded ? `<div class="card"><div class="note" style="margin:0">The fleet settings aren't answering right now.</div></div>` : waiting(`<div class="dm-skel skel"></div>`);
   return !settings.writable ? `<div class="card"><div class="note" style="margin:0">This hub is read-only (no fleet state file), so fleet settings can't be changed here.</div></div>` : ""; }
 function perMachine(cards, title){ const html = cards.filter(Boolean).join(""); return html ? `<h2>${title || "Each server"}</h2><div class="cards">${html}</div>` : ""; }
 function coolingPage(){
@@ -727,8 +737,9 @@ function lightingPage(){
 }
 // Android kiosk displays (#160): page, brightness, screen on/off and orientation; Blackout follows the fleet
 function putDisplay(name, body){ return put(`/api/fleet/displays/${encodeURIComponent(name)}`, body); }
-function changePage(name, current){
-  const url = prompt(`Page for ${name}:`, current || "https://");
+async function changePage(name, current){
+  const url = await dmDialog({ title: `Which page should ${name} show?`, text: "The display opens this address and keeps it after a restart.",
+    input: { type: "url", value: current || "https://", label: "Page address" }, actions: [{ label: "Show this page", go: true }] });
   if (url && url !== current) putDisplay(name, { url });
 }
 function displaysSection(){
@@ -781,7 +792,7 @@ const screensLink = name => "/screens" + kioskQ + "#" + encodeURIComponent(name)
 function seen(m){ return m.Online ? "online" : m.Health ? "frozen" : (m.SecondsSinceSeen == null ? "never seen" : `offline · seen ${ago(m.SecondsSinceSeen)}`); }
 function machinePage(name){
   const m = machines.find(x => x.Name === name);
-  if (!m) return head(esc(name), loaded ? "not in the fleet" : "loading…");
+  if (!m) return head(esc(name), loaded ? "not in the fleet" : "") + (loaded ? "" : waiting(`<div class="dm-skel skel"></div>`));
   const d = detail && detail.summary && detail.summary.Name === m.Name ? detail.status : null, mn = m.Name;
   const meta = [m.MachineName, m.Platform, dmVersion(m) && "DeviceMaster " + dmVersion(m)].filter(Boolean).join(" · ");
   const acts = m.Online
@@ -829,6 +840,7 @@ document.addEventListener("pointerup", () => setTimeout(() => editing = false, 4
 document.addEventListener("focusin", e => { if (e.target.type === "number") editing = true; });
 document.addEventListener("focusout", e => { if (e.target.type === "number") setTimeout(() => editing = false, 300); });
 const getJson = async url => { const r = await fetch(url, { cache:"no-store" }); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); };
+let lastSeen = 0;
 async function refresh(){
   try {
     const [home, st, sh, ds] = await Promise.all([getJson("/api/fleet/home"), getJson("/api/fleet/settings").catch(() => settings),
@@ -836,9 +848,16 @@ async function refresh(){
     machines = home.machines || []; settings = st; selfheal = sh || {};
     displays = (ds && ds.displays) || home.displays || []; fleetBlackout = ds ? ds.fleetBlackout : null;
     if (view.kind === "m") detail = await getJson("/api/fleet/machines/" + encodeURIComponent(view.name)).catch(() => null);
-    loaded = true; $("stale").style.display = "none";
+    loaded = true; lastSeen = Date.now(); dmBanner("offline", null);
     render();
-  } catch { $("stale").style.display = "block"; }
+    return true;
+  } catch {
+    // design guide, offline: the last data stays, with the time it is from
+    dmBanner("offline", { rank: 2, fix: refresh, text: lastSeen
+      ? `The hub isn't answering. Showing what it reported at ${new Date(lastSeen).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})}.`
+      : "The hub isn't answering yet." });
+    return false;
+  }
 }
 function tick(){ // the wall display's clock: date beside the time
   if (!kiosk) return;

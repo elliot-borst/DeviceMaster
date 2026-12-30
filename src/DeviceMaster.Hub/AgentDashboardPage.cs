@@ -150,11 +150,8 @@ tr:last-child td { border-bottom:0; }
 td.dim { color:var(--dim); }
 .pill { display:inline-block; padding:2px 9px; border-radius:10px; font-size:12px; border:1px solid var(--line2); color:var(--dim); }
 .pill.fan { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 45%,var(--card)); }
-/* toast */
-#toast { position:fixed; right:22px; bottom:22px; background:var(--raised); border:1px solid var(--line2); border-radius:10px;
-  padding:11px 16px; font-size:13px; color:var(--text); opacity:0; transform:translateY(8px); transition:.2s; pointer-events:none; }
-#toast.show { opacity:1; transform:none; }
-#toast.err { border-color:var(--bad); color:var(--bad); }
+#dm-banner { margin:0 22px 16px; }
+@media (max-width:760px){ #dm-banner { margin:0 14px 14px; } }
 /* a phone: the menu takes its own row, its tabs share the width */
 @media (max-width:760px){ .apphead{padding:12px 14px 14px} main{padding:0 0 18px 14px} .card,.stat{margin:0 14px 14px 0} .menu{order:3;width:100%} .navbtn{flex:1 1 0;padding:9px 4px}
   .minis{grid-template-columns:repeat(2,minmax(0,1fr))} .tiles{grid-template-columns:repeat(2,minmax(0,1fr))} .fangrid{grid-template-columns:minmax(0,1fr)} }
@@ -255,7 +252,6 @@ td.dim { color:var(--dim); }
   </section>
 
 </main>
-<div id="toast"></div>
 <script>
 """ + WebTheme.Script + """
 const $ = id => document.getElementById(id);
@@ -274,11 +270,6 @@ document.querySelectorAll(".navbtn").forEach(b => b.onclick = () => {
   if (b.dataset.page === "cooling") drawCurve();
 });
 
-/* ---- toast ---- */
-function toast(msg, err=false){
-  const t = $("toast"); t.textContent = msg; t.className = err ? "show err" : "show";
-  clearTimeout(t._h); t._h = setTimeout(() => t.className = "", 2600);
-}
 
 /* ---- config load / apply ---- */
 /* config.json stores enums by name ("Curve"); the controls work in numbers */
@@ -325,20 +316,17 @@ async function opWrite(url, opts){
   const send = () => fetch(url, Object.assign({}, opts, { credentials: "same-origin" }));
   let r = await send();
   if (r.status === 403) { const j = await r.clone().json().catch(() => null);
-    if (j && j.needToken) { const t = (prompt("Hub operator token (in the hub's operator-token file / startup log):", "") || "").trim();
-      // #244: the token goes to the server once, for an HttpOnly session cookie; the page never keeps it
-      if (t) { const s = await fetch("/api/session", { method:"POST", credentials:"same-origin",
-          headers:{ "Authorization": "Bearer " + t, "Content-Type":"application/json" }, body:"{}" }).catch(() => null);
-        if (s && s.ok) r = await send(); } } } // refused: the caller shows the 403's error
+    // #244: the token goes to the server once, for an HttpOnly session cookie; the page never keeps it
+    if (j && j.needToken && await dmSignIn()) r = await send(); } // refused: the caller shows the 403's error
   return r;
 }
 try { sessionStorage.removeItem("dm-op-token"); } catch (e) {} // a token kept there before #244
 function apply(patch){
-  if (!cfg) return;
+  if (!cfg) return Promise.resolve(false);
   // one POST per user action (sliders fire on release, colours are a single batched patch) —
   // no debounce: a dropped POST would leave the UI showing a value the server never got
-  opWrite("config.json", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(patch) })
-    .then(r => r.json()).then(j => {
+  return opWrite("config.json", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(patch) })
+    .then(r => r.json().catch(() => ({ error: `the machine answered ${r.status}` }))).then(j => {
       if (!j.ok) throw new Error(j.error || "rejected");
       // re-sync the local copy from the server's CLAMPED values (rgbBrightness=150 -> 100 etc.),
       // so the controls reflect what the machine actually runs
@@ -361,9 +349,16 @@ function apply(patch){
       });
       syncControls();
       const parts = (j.applied||[]).map(a => a.replace("="," = "));
-      toast(parts.length ? "Applied: " + parts.join(", ") : "No change");
+      dmBanner("save", null);
+      dmToast(parts.length ? "Applied: " + parts.join(", ") : "No change");
+      return true;
     })
-    .catch(e => toast("Failed: " + e.message, true));
+    .catch(e => { // design guide: an error isn't a toast; it stays, says what to do and offers Try again
+      dmBanner("save", { rank: 1, text: `Not changed: ${e.message === "Failed to fetch" ? "this machine isn't answering" : e.message}. The controls show what it runs now.`,
+        fix: () => apply(patch) });
+      pullConfig();
+      return false;
+    });
 }
 
 /* ---- controls wiring (fires on release / selection, not on every drag tick) ---- */
@@ -517,8 +512,10 @@ const endCurveDrag = () => { if (!curveDrag) return; curveDrag = null; apply({cu
 $("curveSvg").addEventListener("pointerup", endCurveDrag);
 $("curveSvg").addEventListener("pointercancel", endCurveDrag);
 window.addEventListener("resize", () => { if (!curveDrag) drawCurve(); });
+let lastSeen = 0;
 function tick(){
-  fetch("status.json").then(r => r.json()).then(s => {
+  return fetch("status.json").then(r => r.json()).then(s => {
+    lastSeen = Date.now(); dmBanner("offline", null);
     if (s.Capabilities) $("asideBuild").textContent = [s.Capabilities.MachineName, s.Capabilities.Platform, s.Version ? "v" + s.Version.split("+")[0].split(".")[0] : ""].filter(Boolean).join(" · ").toLowerCase();
     $("dot").className = "dot " + (s.Running ? "ok" : "bad");
     $("foot").textContent = s.Running ? "loop running" : "loop down";
@@ -575,7 +572,12 @@ function tick(){
 
     $("devCount2").textContent = deviceCounts(s);
     $("devices2").innerHTML = deviceRows(s, true);
-  }).catch(() => { $("dot").className = "dot bad"; $("foot").textContent = "dashboard offline"; });
+    return true;
+  }).catch(() => { $("dot").className = "dot bad"; $("foot").textContent = "dashboard offline";
+    // design guide, offline: the last data stays, with the time it is from
+    dmBanner("offline", { rank: 2, text: lastSeen ? `This machine isn't answering. Showing what it reported at ${new Date(lastSeen).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})}.`
+      : "This machine isn't answering yet.", fix: tick });
+    return false; });
 }
 tick(); setInterval(tick, 2000);
 const pullConfig = () => fetch("config.json").then(r => r.json()).then(c => { cfg = normalize(c); syncControls(); }).catch(() => {});

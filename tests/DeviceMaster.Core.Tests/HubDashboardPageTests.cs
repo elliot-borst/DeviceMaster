@@ -154,8 +154,10 @@ public class HubDashboardPageTests
     [Fact]
     public void WritesStillAskForTheOperatorToken()
     {
-        // #145: every write goes through opWrite, which asks for the token once when the hub says it's needed
-        Assert.Contains("if (j && j.needToken)", Page);
+        // #145: every write goes through opWrite, which asks for the token once when the hub says it's needed,
+        // in the design guide's dialog (dmSignIn, #278), never the browser's prompt
+        Assert.Contains("if (j && j.needToken && await dmSignIn())", Page);
+        Assert.DoesNotContain("prompt(", Page);
         Assert.Contains("fetch(\"/api/session\"", Page); // #244: traded for an HttpOnly cookie ...
         Assert.DoesNotContain("sessionStorage.setItem", Page); // ... never kept where script can read it
         OnlyTheThemeIsKeptInLocalStorage(Page);
