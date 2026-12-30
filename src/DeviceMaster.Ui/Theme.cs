@@ -254,11 +254,11 @@ public static class Theme
         var content = new FrameworkElementFactory(typeof(ContentPresenter));
         border.AppendChild(content);
         var style = new Style(typeof(ToolTip));
-        style.Setters.Add(new Setter(Control.ForegroundProperty, Text));
-        style.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
+        style.Setters.Add(new Setter(System.Windows.Controls.Control.ForegroundProperty, Text));
+        style.Setters.Add(new Setter(System.Windows.Controls.Control.FontSizeProperty, 12.0));
         style.Setters.Add(new Setter(ToolTip.HasDropShadowProperty, false));
-        style.Setters.Add(new Setter(Control.OverridesDefaultStyleProperty, true));
-        style.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate(typeof(ToolTip)) { VisualTree = border }));
+        style.Setters.Add(new Setter(System.Windows.Controls.Control.OverridesDefaultStyleProperty, true));
+        style.Setters.Add(new Setter(System.Windows.Controls.Control.TemplateProperty, new ControlTemplate(typeof(ToolTip)) { VisualTree = border }));
         return style;
     }
 
