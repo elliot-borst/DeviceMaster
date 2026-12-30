@@ -160,12 +160,13 @@ td.dim { color:var(--dim); }
 /* on a phone each row is a block: the device and its speed, then the rest in secondary text */
 @media (max-width:600px){
   table.blocks thead { display:none; }
-  table.blocks tr { display:grid; grid-template-columns:1fr auto; padding:8px 0; border-bottom:1px solid var(--line); }
+  table.blocks tr { display:flex; flex-wrap:wrap; align-items:center; column-gap:12px; row-gap:2px; padding:8px 0; border-bottom:1px solid var(--line); }
   table.blocks tr:last-child { border-bottom:0; }
-  table.blocks td { height:auto; padding:0 2px; border:0; }
-  table.blocks td.lead { grid-row:1; grid-column:1; font-weight:600; }
-  table.blocks td.main { grid-row:1; grid-column:2; text-align:right; font-weight:600; }
-  table.blocks td.rest { grid-column:1 / -1; color:var(--dim); font-size:12px; }
+  table.blocks td { height:auto; padding:0; border:0; }
+  table.blocks td.lead { order:0; flex:1 0 55%; font-weight:600; }
+  table.blocks td.main { order:1; text-align:right; font-weight:600; }
+  table.blocks td.rest { order:2; text-align:left; color:var(--dim); font-size:12px; }
+  table.blocks td.rest .pill { font-size:11px; padding:0 6px; }
   table.blocks td.rest::before { content:attr(data-k) " "; }
   table.blocks .unit-sm { display:inline; }
 }
