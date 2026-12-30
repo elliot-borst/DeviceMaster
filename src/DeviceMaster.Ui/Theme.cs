@@ -159,6 +159,10 @@ public static class Theme
 
     private static void Set(SolidColorBrush brush, string hex) => brush.Color = Parse(hex);
 
+    /// <summary>A binding to one of the shared brushes, for templates and style setters. Sealing a template or style
+    /// freezes any brush put in directly, and a frozen shared brush makes the next <see cref="Apply"/> throw (#290).</summary>
+    private static System.Windows.Data.Binding Live(Brush brush) => new() { Source = brush };
+
     public static Color Parse(string hex)
     {
         hex = hex.TrimStart('#');
@@ -256,8 +260,8 @@ public static class Theme
     public static Style ToolTipStyle()
     {
         var border = new FrameworkElementFactory(typeof(Border));
-        border.SetValue(Border.BackgroundProperty, Raised);
-        border.SetValue(Border.BorderBrushProperty, Line2);
+        border.SetBinding(Border.BackgroundProperty, Live(Raised));
+        border.SetBinding(Border.BorderBrushProperty, Live(Line2));
         border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
         border.SetValue(Border.PaddingProperty, new Thickness(8, 4, 8, 5));
@@ -266,7 +270,7 @@ public static class Theme
         var content = new FrameworkElementFactory(typeof(ContentPresenter));
         border.AppendChild(content);
         var style = new Style(typeof(ToolTip));
-        style.Setters.Add(new Setter(System.Windows.Controls.Control.ForegroundProperty, Text));
+        style.Setters.Add(new Setter(System.Windows.Controls.Control.ForegroundProperty, Live(Text)));
         style.Setters.Add(new Setter(System.Windows.Controls.Control.FontSizeProperty, 12.0));
         style.Setters.Add(new Setter(ToolTip.HasDropShadowProperty, false));
         style.Setters.Add(new Setter(System.Windows.Controls.Control.OverridesDefaultStyleProperty, true));
@@ -303,7 +307,7 @@ public static class Theme
         ring.SetValue(FrameworkElement.MarginProperty, new Thickness(-4));
         ring.SetValue(Border.BorderThicknessProperty, new Thickness(2));
         ring.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius + 4));
-        ring.SetValue(Border.BorderBrushProperty, Accent);
+        ring.SetBinding(Border.BorderBrushProperty, Live(Accent));
         var style = new Style(typeof(System.Windows.Controls.Control));
         style.Setters.Add(new Setter(System.Windows.Controls.Control.TemplateProperty, new ControlTemplate(typeof(System.Windows.Controls.Control)) { VisualTree = ring }));
         style.Seal();
