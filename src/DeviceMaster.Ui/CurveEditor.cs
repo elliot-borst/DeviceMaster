@@ -106,17 +106,17 @@ public sealed class CurveEditor : Canvas
             return;
         }
 
-        // grid: duty every 10%, temperature every 10 °C (the web dashboard draws the same grid)
-        for (var duty = 0; duty <= 100; duty += 10)
+        // grid (design guide): five duty lines, every 25%, and temperature labels every 10 °C without lines
+        // (the web dashboard draws the same grid)
+        for (var duty = 0; duty <= 100; duty += 25)
         {
-            Add(new Line { X1 = PadLeft, X2 = PadLeft + PlotWidth, Y1 = Y(duty), Y2 = Y(duty), Stroke = Theme.Line, StrokeThickness = 1, Opacity = duty % 50 == 0 ? 1 : 0.55 });
+            Add(new Line { X1 = PadLeft, X2 = PadLeft + PlotWidth, Y1 = Y(duty), Y2 = Y(duty), Stroke = Theme.Line, StrokeThickness = 1 });
             AddText($"{duty}%", 0, Y(duty) - 8, 38, TextAlignment.Right);
         }
 
         const int step = 10;
         for (var t = Math.Ceiling(_range.Min / step) * step; t <= _range.Max; t += step)
         {
-            Add(new Line { X1 = X(t), X2 = X(t), Y1 = PadTop, Y2 = PadTop + PlotHeight, Stroke = Theme.Line, StrokeThickness = 1, Opacity = 0.6 });
             AddText($"{t:0}°", X(t) - 20, PadTop + PlotHeight + 6, 40, TextAlignment.Center);
         }
 
@@ -180,8 +180,9 @@ public sealed class CurveEditor : Canvas
         }
     }
 
-    internal static readonly Brush CpuBrush = Theme.Warn; // amber, shared with TemperatureChart
-    internal static readonly Brush GpuBrush = Theme.Good; // teal
+    // chart 1 and 2 (design guide), shared with TemperatureChart so CPU and GPU keep their colours on both
+    internal static readonly Brush CpuBrush = Theme.Chart1;
+    internal static readonly Brush GpuBrush = Theme.Chart2;
 
     private void AddSensor(string name, double? temperatureC, Brush brush, int row)
     {
@@ -197,7 +198,7 @@ public sealed class CurveEditor : Canvas
         var top = PadTop + PlotHeight - 18 - row * 16;
         var left = x + 6 + 66 > PadLeft + PlotWidth ? x - 6 - 66 : x + 6;
         var align = left < x ? TextAlignment.Right : TextAlignment.Left;
-        AddText($"{name} {t:0}°", left, top, 66, align, brush);
+        AddText($"{name} {t:0}°", left, top, 66, align, Theme.Text); // chart colours are never text
     }
 
     /// <summary>The duty the drawn curve gives at a temperature (flat outside its ends).</summary>
@@ -265,5 +266,5 @@ public sealed class CurveEditor : Canvas
     }
 
     private void AddText(string text, double left, double top, double width, TextAlignment align, Brush? brush = null) =>
-        Place(new TextBlock { Text = text, Width = width, TextAlignment = align, FontSize = Theme.NoteSize, Foreground = brush ?? Theme.Faint }, left, top);
+        Place(new TextBlock { Text = text, Width = width, TextAlignment = align, FontSize = Theme.NoteSize, Foreground = brush ?? Theme.Dim }, left, top);
 }

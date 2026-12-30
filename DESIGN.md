@@ -21,3 +21,9 @@ Only what DeviceMaster does differently, each with its reason; everything else l
 - **A fifth state colour, violet, for a frozen machine** (self-heal is restarting it), always with the word "Frozen":
   it is neither running nor off.
 - **The installer is Inno Setup's standard wizard**, which can't be themed.
+- **The fan curve is a control, not a data series.** On the Cooling page and the web page it is drawn in the accent
+  gradient with accent handles, because it is the thing you drag; the CPU and GPU markers on it are chart 1 and 2,
+  as in the temperature history.
+- **The Turzx screen's sparklines keep the brand gradient, with no axes or tooltip.** They sit under the big FPS or
+  tokens-per-second number on a small display read at a glance across the desk, where nothing can point or tap; the
+  number is the value.
