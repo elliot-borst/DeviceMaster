@@ -27,3 +27,6 @@ Only what DeviceMaster does differently, each with its reason; everything else l
 - **The Turzx screen's sparklines keep the brand gradient, with no axes or tooltip.** They sit under the big FPS or
   tokens-per-second number on a small display read at a glance across the desk, where nothing can point or tap; the
   number is the value.
+- **On the fleet dashboard the banner floats over the top of the screen** instead of pushing the page down: the wall
+  display fits without scrolling, and the same banner (hub not answering, a change that didn't go through) has to
+  show on every view of the page.

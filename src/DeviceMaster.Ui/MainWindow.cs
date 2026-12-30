@@ -346,7 +346,7 @@ public sealed class MainWindow : Window
         WindowChrome.SetIsHitTestVisibleInChrome(button, true);
         button.MouseEnter += (_, _) =>
         {
-            button.Background = isClose ? Theme.CloseHover : Theme.Hover;
+            button.Background = isClose ? Theme.SolidRed : Theme.Hover;
             icon.Foreground = isClose ? Brushes.White : Theme.Text;
         };
         button.MouseLeave += (_, _) =>
@@ -1897,7 +1897,7 @@ public sealed class MainWindow : Window
 
             if (pills.Count == 0)
             {
-                _hardwareRows.Children.Add(new TextBlock { Text = "No supported devices found.", Foreground = Theme.Dim, FontSize = Theme.BodySize });
+                _hardwareRows.Children.Add(new TextBlock { Text = "Supported fan hubs, lighting and screens show up here once they are plugged in. Plug one in, then press Rescan.", Foreground = Theme.Dim, FontSize = Theme.BodySize, TextWrapping = TextWrapping.Wrap });
             }
 
             if (conflicts.Count > 0)
