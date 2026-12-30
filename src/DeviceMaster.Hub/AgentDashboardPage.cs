@@ -28,7 +28,7 @@ body { background:var(--bg); color:var(--text); font:14px/1.45 var(--font); }
 .apphead { display:flex; align-items:center; flex-wrap:wrap; gap:12px 18px; padding:16px 24px 18px; }
 .fleetback { display:none; align-items:center; min-height:36px; padding:0 14px; border-radius:10px; background:var(--raised); border:1px solid var(--line2);
   color:var(--text); text-decoration:none; font-size:14px; white-space:nowrap; }
-.fleetback:hover { border-color:var(--accent); }
+.fleetback:hover { background:var(--hover); } .fleetback:active { background:var(--pressed); }
 .brandrow { display:flex; align-items:center; gap:11px; min-width:0; }
 .brandrow svg { width:38px; height:38px; flex:none; }
 .brand { font-size:18px; font-weight:700; line-height:1.2; color:var(--accent); }
@@ -36,7 +36,7 @@ body { background:var(--bg); color:var(--text); font:14px/1.45 var(--font); }
 .menu { display:flex; gap:2px; padding:3px; background:var(--card); border:1px solid var(--line); border-radius:12px; }
 .navbtn { display:flex; align-items:center; justify-content:center; background:transparent; border:0; color:var(--dim);
   font:13px var(--font); padding:7px 16px; border-radius:9px; cursor:pointer; white-space:nowrap; }
-.navbtn:hover { background:var(--raised); color:var(--text); }
+.navbtn:hover { background:var(--hover); color:var(--text); } .navbtn:active { background:var(--pressed); }
 .navbtn.active { background:var(--grad); color:var(--ongrad); font-weight:600; }
 .navbtn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .headright { margin-left:auto; display:flex; align-items:center; gap:18px; }
@@ -130,7 +130,7 @@ input[type=color] { padding:3px 5px; width:52px; height:36px; cursor:pointer; }
 .toggle input:focus-visible + .tk { outline:2px solid var(--accent); outline-offset:2px; }
 .togglerow { display:flex; align-items:center; gap:10px; font-size:14px; cursor:pointer; white-space:nowrap; }
 .btn { background:var(--raised); border:1px solid var(--line2); color:var(--text); border-radius:10px; min-height:28px; padding:4px 12px; font:14px var(--font); cursor:pointer; }
-.btn:hover { border-color:var(--accent); }
+.btn:hover { background:var(--hover); } .btn:active { background:var(--pressed); }
 .note { font-size:12px; color:var(--faint); margin-top:8px; line-height:1.5; }
 /* swatches: the real LED colours, not theme colours */
 .swatches { display:flex; gap:8px; flex-wrap:wrap; }

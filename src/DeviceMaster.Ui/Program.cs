@@ -37,6 +37,7 @@ public static class Program
         // Closing the window hides to the system tray, so app lifetime is explicit
         // (tray menu Exit or the updater hand-off end it).
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources[typeof(System.Windows.Controls.ToolTip)] = Theme.ToolTipStyle();   // the guide's tooltip, everywhere
         var window = new MainWindow();
         app.MainWindow = window;
 

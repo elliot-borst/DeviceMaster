@@ -355,6 +355,11 @@ public sealed class MainWindow : Window
             icon.Foreground = Theme.Text;
         };
         button.MouseLeftButtonUp += (_, _) => click();
+        if (!isClose)
+        {
+            Theme.HoverPress(button, () => Brushes.Transparent, Theme.Hover, Theme.Pressed);
+        }
+
         return button;
     }
 
@@ -462,6 +467,7 @@ public sealed class MainWindow : Window
         capsule.MouseLeftButtonUp += (_, _) => SelectPage("settings");
         capsule.MouseEnter += (_, _) => { if (_activePage != "settings") capsule.Background = Theme.Hover; };
         capsule.MouseLeave += (_, _) => RefreshNavStyles();
+        capsule.MouseLeftButtonDown += (_, _) => { if (_activePage != "settings") capsule.Background = Theme.Pressed; };
         return capsule;
     }
 
@@ -504,6 +510,7 @@ public sealed class MainWindow : Window
         button.MouseLeftButtonUp += (_, _) => SelectPage(key);
         button.MouseEnter += (_, _) => { if (key != _activePage) button.Background = Theme.Hover; };
         button.MouseLeave += (_, _) => { if (key != _activePage) button.Background = Brushes.Transparent; };
+        button.MouseLeftButtonDown += (_, _) => { if (key != _activePage) button.Background = Theme.Pressed; };
         return button;
     }
 
