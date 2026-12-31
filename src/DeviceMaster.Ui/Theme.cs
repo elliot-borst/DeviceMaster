@@ -438,9 +438,12 @@ public static class Theme
         Margin = new Thickness(0, 0, 10, 0),
     };
 
+    private static readonly object SettingRowTag = new();
+
     /// <summary>
-    /// A setting: the label (and a note under it, when the label can't say it all) on the left, the control on the
-    /// right; with <paramref name="below"/> the control goes under the label at full width (a wide pick-one bar).
+    /// A setting, as a plain row (design guide, Settings): the label at 14 with the note under it at 12 in secondary
+    /// text, the control at the right edge; 12 above and below, and a 1 px line between rows. With
+    /// <paramref name="below"/> the control goes under the label at full width (a control that needs the width).
     /// </summary>
     public static Border SettingRow(string label, string? note, UIElement control, bool below = false)
     {
@@ -448,9 +451,10 @@ public static class Theme
         text.Children.Add(new TextBlock { Text = label, FontSize = BodySize, Foreground = Text, TextWrapping = TextWrapping.Wrap });
         if (note is { Length: > 0 })
         {
-            text.Children.Add(new TextBlock { Text = note, FontSize = NoteSize, Foreground = Faint, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+            text.Children.Add(new TextBlock { Text = note, FontSize = NoteSize, Foreground = Dim, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
         }
 
+        UIElement content;
         if (below)
         {
             if (control is FrameworkElement wide)
@@ -460,24 +464,32 @@ public static class Theme
             }
 
             text.Children.Add(control);
-            var stacked = InsetRow(text);
-            stacked.Padding = new Thickness(14, 12, 14, 14);
-            return stacked;
+            content = text;
         }
-
-        var row = new DockPanel { LastChildFill = true };
-        if (control is FrameworkElement fe)
+        else
         {
-            fe.VerticalAlignment = VerticalAlignment.Center;
-            fe.Margin = new Thickness(16, 0, 0, 0);
+            var row = new DockPanel { LastChildFill = true };
+            if (control is FrameworkElement fe)
+            {
+                fe.VerticalAlignment = VerticalAlignment.Center;
+                fe.Margin = new Thickness(16, 0, 0, 0);
+            }
+
+            DockPanel.SetDock(control, Dock.Right);
+            row.Children.Add(control);
+            row.Children.Add(text);
+            content = row;
         }
 
-        DockPanel.SetDock(control, Dock.Right);
-        row.Children.Add(control);
-        row.Children.Add(text);
-        var inset = InsetRow(row);
-        inset.MinHeight = 52;
-        return inset;
+        var border = new Border { Padding = new Thickness(0, 12, 0, 12), BorderBrush = Line, Tag = SettingRowTag, Child = content };
+        // the line goes between rows: on a row that follows another setting row
+        border.Loaded += (_, _) =>
+        {
+            var follows = border.Parent is Panel panel && panel.Children.IndexOf(border) is > 0 and var i
+                && panel.Children[i - 1] is Border { Tag: var tag } && ReferenceEquals(tag, SettingRowTag);
+            border.BorderThickness = new Thickness(0, follows ? 1 : 0, 0, 0);
+        };
+        return border;
     }
 
     /// <summary>A text link in the accent colour.</summary>
@@ -511,7 +523,7 @@ public static class Theme
         return row;
     }
 
-    /// <summary>A switch: 40 × 22, the gradient when on.</summary>
+    /// <summary>A switch: 40 × 22 with a white 16 px knob; the gradient when on, the strong line's colour when off, no edge.</summary>
     public static Border Toggle(bool initial, Action<bool> changed)
     {
         var state = initial;
@@ -525,7 +537,6 @@ public static class Theme
             Width = 40,
             Height = 22,
             CornerRadius = new CornerRadius(11),
-            BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand,
             VerticalAlignment = VerticalAlignment.Center,
             Child = knob,
@@ -533,13 +544,12 @@ public static class Theme
 
         void Render()
         {
-            track.Background = state ? Grad : Inset;
-            track.BorderBrush = state ? Brushes.Transparent : Line2;
-            knob.Width = knob.Height = state ? 16 : 12;
-            knob.CornerRadius = new CornerRadius(state ? 8 : 6);
-            knob.Background = state ? Brushes.White : Dim;
+            track.Background = state ? Grad : Line2;
+            knob.Width = knob.Height = 16;
+            knob.CornerRadius = new CornerRadius(8);
+            knob.Background = Brushes.White;
             knob.HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-            knob.Margin = new Thickness(state ? 0 : 4, 0, state ? 2 : 0, 0);
+            knob.Margin = new Thickness(3, 0, 3, 0);
         }
 
         Render();

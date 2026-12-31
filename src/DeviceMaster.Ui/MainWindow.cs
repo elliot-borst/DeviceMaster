@@ -323,26 +323,26 @@ public sealed class MainWindow : Window
             bar.Children.Add(button);
         }
 
-        var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        if (LoadAppIcon(32) is { } frame)
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        if (LoadAppIcon(36) is { } frame)
         {
-            var icon = new Image { Source = frame, Width = 16, Height = 16, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            var icon = new Image { Source = frame, Width = 18, Height = 18, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
             RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
             left.Children.Add(icon);
         }
 
-        left.Children.Add(new TextBlock { Text = "DeviceMaster", FontSize = Theme.NoteSize, Foreground = Theme.Dim, VerticalAlignment = VerticalAlignment.Center });
-        left.Children.Add(new TextBlock { Text = $"version {AppVersion}", FontSize = Theme.NoteSize, Foreground = Theme.Faint, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        left.Children.Add(new TextBlock { Text = $"DeviceMaster v{AppVersion}", FontSize = Theme.NoteSize, Foreground = Theme.Dim, VerticalAlignment = VerticalAlignment.Center });
         DockPanel.SetDock(left, Dock.Left);
         bar.Children.Add(left);
         StateChanged += (_, _) => UpdateMaximizedLayout();
-        return bar;
+        // the title bar (design guide): on the background colour with a 1 px line below
+        return new Border { Background = Theme.Bg, BorderBrush = Theme.Line, BorderThickness = new Thickness(0, 0, 0, 1), Child = bar };
     }
 
     private Border CaptionButton(string glyph, string tip, Action click, bool isClose = false)
     {
         var icon = Theme.Icon(glyph, 10, Theme.Text);
-        var button = new Border { Width = 46, Height = TitleBarHeight, Background = Brushes.Transparent, Child = icon, ToolTip = tip };
+        var button = new Border { Width = 46, Height = TitleBarHeight - 1, Background = Brushes.Transparent, Child = icon, ToolTip = tip };
         WindowChrome.SetIsHitTestVisibleInChrome(button, true);
         button.MouseEnter += (_, _) =>
         {
@@ -383,8 +383,9 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>
-    /// The header: the 38 px logo, the name with the version under it, then the menu as tabs in one rounded bar; on the
-    /// far right what the app is connected to and its state, and Settings in a capsule of its own.
+    /// The header: the 38 px logo, the name with "Version N · date" under it, then the menu as tabs in one bar; on the far
+    /// right the state bar (what the app is connected to, a dot and a word each), then Settings. The menu, the state and
+    /// Settings are all bars 38 high with radius 12, the card colour and a 1 px line; a tab inside is 32 high, radius 9.
     /// </summary>
     private UIElement BuildHeader()
     {
@@ -411,32 +412,27 @@ public sealed class MainWindow : Window
             tabs.Children.Add(button);
         }
 
-        var menu = new Border
-        {
-            Margin = new Thickness(32, 0, 0, 0),
-            Padding = new Thickness(3),
-            CornerRadius = new CornerRadius(12),
-            Background = Theme.Card,
-            BorderBrush = Theme.Line,
-            BorderThickness = new Thickness(1),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = tabs,
-        };
+        var menu = HeaderBar(tabs, new Thickness(2));
+        menu.Margin = new Thickness(32, 0, 0, 0);
         Grid.SetColumn(menu, 1);
         grid.Children.Add(menu);
 
-        // what the app is connected to, each as a dot and a word
-        var state = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24, 0, 0, 0) };
+        // an update that is installing: a note in the header, outside the state bar
+        var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24, 0, 0, 0) };
         _updateState = Theme.StatusBadge("", Theme.Accent, out _, out _updateWord);
-        _updateState.Margin = new Thickness(0, 0, 22, 0);
+        _updateState.Margin = new Thickness(0, 0, 20, 0);
         _updateState.Visibility = Visibility.Collapsed;
-        state.Children.Add(_updateState);
+        right.Children.Add(_updateState);
+
+        // what the app is connected to, in one bar: a dot, its name and its state
+        var state = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var hub = Theme.StatusBadge("Fleet hub", Theme.Faint, out _hubDot, out _hubWord);
-        hub.Margin = new Thickness(0, 0, 22, 0);
+        hub.Margin = new Thickness(0, 0, 20, 0);
         state.Children.Add(hub);
         state.Children.Add(Theme.StatusBadge("Fan control", Theme.Faint, out _fanDot, out _fanBadge));
-        Grid.SetColumn(state, 3);
-        grid.Children.Add(state);
+        right.Children.Add(HeaderBar(state, new Thickness(14, 0, 16, 0)));
+        Grid.SetColumn(right, 3);
+        grid.Children.Add(right);
 
         _settingsButton = SettingsCapsule();
         Grid.SetColumn(_settingsButton, 4);
@@ -447,6 +443,21 @@ public sealed class MainWindow : Window
         return new FitPanel { Horizontal = true, Child = grid };
     }
 
+    private const double HeaderBarHeight = 38;
+
+    /// <summary>A header bar: 38 high, radius 12, the card colour and a 1 px line.</summary>
+    private static Border HeaderBar(UIElement child, Thickness padding) => new()
+    {
+        Height = HeaderBarHeight,
+        Padding = padding,
+        CornerRadius = new CornerRadius(12),
+        Background = Theme.Card,
+        BorderBrush = Theme.Line,
+        BorderThickness = new Thickness(1),
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = child,
+    };
+
     private Border SettingsCapsule()
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -454,18 +465,18 @@ public sealed class MainWindow : Window
         row.Children.Add(new TextBlock { Text = "Settings", FontSize = Theme.DetailSize, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
         var capsule = new Border
         {
-            Height = 34,
+            Height = HeaderBarHeight,
             Padding = new Thickness(14, 0, 16, 0),
-            Margin = new Thickness(20, 0, 0, 0),
-            CornerRadius = new CornerRadius(17),
+            Margin = new Thickness(12, 0, 0, 0),
+            CornerRadius = new CornerRadius(12),
             BorderThickness = new Thickness(1),
             Cursor = System.Windows.Input.Cursors.Hand,
             VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = "Ctrl+8",
+            ToolTip = "Ctrl+, or Ctrl+8",
             Child = row,
         };
         capsule.MouseLeftButtonUp += (_, _) => SelectPage("settings");
-        Theme.Keyboard(capsule, () => SelectPage("settings"), 17);
+        Theme.Keyboard(capsule, () => SelectPage("settings"), 12);
         capsule.MouseEnter += (_, _) => { if (_activePage != "settings") capsule.Background = Theme.Hover; };
         capsule.MouseLeave += (_, _) => RefreshNavStyles();
         capsule.MouseLeftButtonDown += (_, _) => { if (_activePage != "settings") capsule.Background = Theme.Pressed; };
@@ -540,8 +551,8 @@ public sealed class MainWindow : Window
         }
 
         var settings = _activePage == "settings";
-        _settingsButton.Background = settings ? Theme.Grad : Theme.Raised;
-        _settingsButton.BorderBrush = settings ? Brushes.Transparent : Theme.Line2;
+        _settingsButton.Background = settings ? Theme.Grad : Theme.Card;
+        _settingsButton.BorderBrush = settings ? Brushes.Transparent : Theme.Line;
         var row = (StackPanel)_settingsButton.Child;
         ((TextBlock)row.Children[0]).Foreground = settings ? Theme.Ink : Theme.Accent;
         ((TextBlock)row.Children[1]).Foreground = settings ? Theme.Ink : Theme.Text;
@@ -880,9 +891,6 @@ public sealed class MainWindow : Window
             _controlSettings.StartHidden = on;
             TrySaveSettings();
         })));
-        // movie mode: every LED and screen dark with one flick, restored on the way back
-        generalBody.Children.Add(Theme.SettingRow("Blackout", "Every LED and screen dark. Switch it off to bring them back.",
-            Theme.Toggle(_controlSettings.BlackoutActive, SetBlackout)));
         AddColumn(page, general, 0);
 
         var appearance = Theme.CardShell(Glyph.Personalize, "Appearance", "light, dark or the same as Windows", out var appearanceBody, out _);
@@ -911,7 +919,21 @@ public sealed class MainWindow : Window
         _checkButton.HorizontalAlignment = HorizontalAlignment.Left;
         _checkLabel = Theme.ButtonLabel(_checkButton);
         updatesBody.Children.Add(_checkButton);
-        AddColumn(page, updates, 2);
+
+        // DeviceMaster's own settings come after General, Appearance and Updates (design guide): under Updates, so
+        // three columns keep the width the theme bar needs on a narrow window
+        var lighting = Theme.CardShell(Glyph.Lighting, "Lights and screens", "every LED and screen at once", out var lightingBody, out _);
+        // movie mode: every LED and screen dark with one flick, restored on the way back
+        lightingBody.Children.Add(Theme.SettingRow("Blackout", "Every LED and screen dark. Switch it off to bring them back.",
+            Theme.Toggle(_controlSettings.BlackoutActive, SetBlackout)));
+        var third = new Grid();
+        third.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        third.RowDefinitions.Add(new RowDefinition { Height = new GridLength(18) });
+        third.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        third.Children.Add(updates);
+        Grid.SetRow(lighting, 2);
+        third.Children.Add(lighting);
+        AddColumn(page, third, 2);
         return page;
     }
 
@@ -1519,11 +1541,15 @@ public sealed class MainWindow : Window
                 ShowFromTray();
             }
         };
-        var menu = new WinForms.ContextMenuStrip();
-        var open = menu.Items.Add("Open DeviceMaster", null, (_, _) => ShowFromTray());
-        open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
+        // the tray menu (design guide): drawn like the app's other menus, at 14; "Open DeviceMaster", Settings, then Exit,
+        // with a line between the groups
+        var menu = new WinForms.ContextMenuStrip { Renderer = new TrayMenuRenderer(), Padding = new WinForms.Padding(4), ShowImageMargin = false };
+        menu.Items.Add("Open DeviceMaster", null, (_, _) => ShowFromTray());
+        menu.Items.Add(new WinForms.ToolStripSeparator());
+        menu.Items.Add("Settings", null, (_, _) => { ShowFromTray(); SelectPage("settings"); });
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitApplication());
+        menu.Opening += (_, _) => TrayMenuRenderer.Style(menu);
         _trayIcon.ContextMenuStrip = menu;
     }
 
