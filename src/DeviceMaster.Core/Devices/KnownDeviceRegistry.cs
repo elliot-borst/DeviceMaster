@@ -60,6 +60,11 @@ public static class KnownDeviceRegistry
         Entry(0x231D, 0x0201, DeviceKind.PeripheralLights, "VKB Gladiator NXT EVO (left)", supportPlanned: true,
             "HID feature report 0x59 (129 B) LED overrides — pyvkb vkb/led.py protocol."),
 
+        // ---- Elgato Wave Neo (mic light; through Elgato's USB audio driver API) ----
+        Entry(0x0FD9, 0x0098, DeviceKind.PeripheralLights, "Elgato Wave Neo", supportPlanned: true,
+            "USB audio class, Elgato (Thesycon) driver. Light level: GET_MEM/SET_MEM 0x85/0x05 to entity 0x33, "
+            + "19-byte block, bytes 16-17 = LED level (captured from Wave Link, #76). Never vendor requests (DFU)."),
+
         // ---- MSI Mystic Light (motherboard RGB) ----
         // 0076 is shared by several Mystic Light generations: MysticLightController only drives
         // the 761-byte protocol, gated on the report descriptor and a tested board name too.
@@ -77,6 +82,7 @@ public static class KnownDeviceRegistry
         [0x0B05] = "ASUS",
         [0x0DB0] = "MSI",
         [0x231D] = "VKB",
+        [0x0FD9] = "Elgato",
     };
 
     public static KnownDevice? Identify(UsbId id) => Entries.GetValueOrDefault(id);

@@ -9,6 +9,7 @@ using DeviceMaster.Devices.EneRgb;
 using DeviceMaster.Devices.LianLi;
 using DeviceMaster.Devices.MsiMysticLight;
 using DeviceMaster.Devices.Nvidia;
+using DeviceMaster.Devices.Elgato;
 using DeviceMaster.Devices.Vkb;
 using DeviceMaster.Devices.Turzx;
 using DeviceMaster.Sensors;
@@ -153,6 +154,15 @@ public sealed class ControlLoop : IDisposable
     private long _vkbScanDue;
     private string? _appliedVkbRgb;
     private long _vkbRefreshDue;
+
+    // Elgato Wave Neo (#76): its white/red light follows the lighting's strength (Off = dark).
+    // Checked every 30 s; written only when the level differs (Wave Link may have moved it).
+    private const int NeoRefreshMs = 30_000;
+    private WaveNeoController? _neo;
+    private long _neoScanDue;
+    private string? _appliedNeoKey;
+    private long _neoRefreshDue;
+    private string? _neoOpenError;
     private long _msiOpenRetryAt; // a board we won't drive (or a failed open) is retried once a minute, not every tick
     private string? _msiOpenError;
     private LhmSensorSource? _lhm;
@@ -977,6 +987,30 @@ public sealed class ControlLoop : IDisposable
             }
         }
 
+        if (_neo is null && Environment.TickCount64 >= _neoScanDue)
+        {
+            _neoScanDue = Environment.TickCount64 + 30_000; // the mic gets plugged in and out
+            try
+            {
+                _neo = WaveNeoController.TryOpen();
+                _neoOpenError = null;
+                if (_neo is not null)
+                {
+                    _appliedNeoKey = null; // set its light now
+                    _log?.Invoke($"control: opened {_neo.Name} — its light follows the lighting");
+                }
+            }
+            catch (Exception ex) when (_neoOpenError != ex.Message)
+            {
+                _neoOpenError = ex.Message; // logged once, not every 30 s
+                _log?.Invoke($"control: Wave Neo not opened: {ex.Message}");
+            }
+            catch
+            {
+                // same failure as last time
+            }
+        }
+
         if (_msi is null && Environment.TickCount64 >= _msiOpenRetryAt
             && MysticLightController.FindDevices().FirstOrDefault() is { } msiDevice)
         {
@@ -1097,6 +1131,8 @@ public sealed class ControlLoop : IDisposable
         }
 
         _vkb.Clear();
+        _neo?.Dispose(); // the light keeps its level until something else changes it
+        _neo = null;
         _msi = null;
 
         _ramScanner?.Dispose(); // ENE colors are saved to the controllers' flash
@@ -1303,6 +1339,30 @@ public sealed class ControlLoop : IDisposable
 
             _appliedVkbRgb = key;
             _vkbRefreshDue = Environment.TickCount64 + VkbRefreshMs;
+        }
+
+        if (_neo is not null && (_appliedNeoKey != key || Environment.TickCount64 >= _neoRefreshDue))
+        {
+            // one white light: a moving effect holds it at the effect's brightness
+            var level = animated
+                ? (byte)(settings.RgbOff ? 0 : bright * 255 / 100)
+                : WaveNeoLight.LevelFor(r, g, b);
+            try
+            {
+                if (_neo.SetLevel(level) && _appliedNeoKey != key)
+                {
+                    _log?.Invoke($"RGB applied on {_neo.Name} (light {level * 100 / 255} %)");
+                }
+
+                _appliedNeoKey = key;
+                _neoRefreshDue = Environment.TickCount64 + NeoRefreshMs;
+            }
+            catch (Exception ex)
+            {
+                _log?.Invoke($"{_neo.Name} unplugged or failed: {ex.Message}");
+                _neo.Dispose();
+                _neo = null; // looked for again in 30 s
+            }
         }
 
         if (_msi is not null && (animated || _appliedMsiRgb != key || Environment.TickCount64 >= _msiRefreshDue))

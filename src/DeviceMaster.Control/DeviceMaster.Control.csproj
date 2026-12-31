@@ -17,6 +17,7 @@
     <ProjectReference Include="..\DeviceMaster.Devices.MsiMysticLight\DeviceMaster.Devices.MsiMysticLight.csproj" />
     <ProjectReference Include="..\DeviceMaster.Devices.Nvidia\DeviceMaster.Devices.Nvidia.csproj" />
     <ProjectReference Include="..\DeviceMaster.Devices.Vkb\DeviceMaster.Devices.Vkb.csproj" />
+    <ProjectReference Include="..\DeviceMaster.Devices.Elgato\DeviceMaster.Devices.Elgato.csproj" />
   </ItemGroup>
 
 </Project>

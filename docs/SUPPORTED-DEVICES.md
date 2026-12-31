@@ -132,6 +132,24 @@ is strictly by USB VID/PID (`KnownDeviceRegistry`) — unrecognized devices are 
   need all three: registry entry, the board's DMI name on the tested 761 list, and a report
   descriptor with the 761 layout (and no legacy-size `0x52` report). Anything else is skipped.
 
+## Elgato Wave Neo microphone light (#76) — Windows, needs Wave Link's driver
+
+| Device | VID:PID | Transport |
+|---|---|---|
+| Wave Neo | `0FD9:0098` | USB audio class, Elgato's (Thesycon) USB audio driver, through its `ElgatoUsbAudioapi_x64.dll` |
+
+- Decoded from a USBPcap capture of Wave Link's light slider. Wave Link reads a 19-byte settings block with
+  `GET_MEM` (`0xA1`/`0x85`) and writes it with `SET_MEM` (`0x21`/`0x05`), both to entity `0x33` on interface 0
+  (`wValue 0`, `wIndex 0x3300`). The block starts `00 1B`; byte 4 is mute; bytes 16 and 17 are the LED levels
+  (`0x00`–`0xFF`, always written equal; which is white and which red is unconfirmed).
+- DeviceMaster reads the block, changes only bytes 16–17 and writes it back (nothing when the level already
+  matches), so mute and gain are never touched. The light follows the lighting's strength: the colour's
+  brightest channel, Off/Blackout = dark. Checked every 30 s, so a Wave Link slider move is undone within 30 s.
+- The driver API is loaded from the folder of the Wave Link driver's registered ASIO server (else
+  `Program Files\Elgato\WaveLinkDriver\DriverSetup\drivers`). Only the get/set audio-control functions are
+  bound; **never vendor requests or the DFU functions** (they can put the mic into firmware-update mode).
+- No Wave Link driver, or no Neo plugged in: nothing happens.
+
 ## RGB DRAM (ENE controllers — Klevv/Essencore, GSkill, Geil, …)
 
 - ENE (Aura-compatible) controllers found by SMBus probing, not brand: unconfigured chips
