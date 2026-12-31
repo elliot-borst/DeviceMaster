@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using DesignMaster;
 
 namespace DeviceMaster.Ui;
 
@@ -53,22 +54,22 @@ public static class Theme
     public static readonly SolidColorBrush Chart2 = new();
 
     /// <summary>Solid red: the close button on hover and the destroy button in a dialog (design guide).</summary>
-    public static readonly SolidColorBrush SolidRed = Frozen(0xC4, 0x2B, 0x1C);
+    public static readonly SolidColorBrush SolidRed = Frozen(DesignColours.Dark.SolidRed);
     /// <summary>Text on solid red.</summary>
-    public static readonly SolidColorBrush OnSolidRed = Frozen(0xFF, 0xFF, 0xFF);
+    public static readonly SolidColorBrush OnSolidRed = Frozen(DesignColours.Dark.TextOnSolidRed);
 
-    private static readonly GradientStop GradFrom = new(Color.FromRgb(0x22, 0xD3, 0xEE), 0);
-    private static readonly GradientStop GradTo = new(Color.FromRgb(0xA8, 0x55, 0xF7), 1);
+    private static readonly GradientStop GradFrom = new(Rgb(DesignColours.Dark.GradientStart), 0);
+    private static readonly GradientStop GradTo = new(Rgb(DesignColours.Dark.GradientEnd), 1);
 
     /// <summary>The one gradient, left to right: what is picked, switched on or the main action.</summary>
     public static readonly LinearGradientBrush Grad = new(new GradientStopCollection { GradFrom, GradTo }, 0);
 
     public static LinearGradientBrush AccentGrad() => Grad;
 
-    private static readonly GradientStop GradHoverFrom = new(Color.FromRgb(0x41, 0xD9, 0xF0), 0);
-    private static readonly GradientStop GradHoverTo = new(Color.FromRgb(0xB4, 0x6D, 0xF8), 1);
-    private static readonly GradientStop GradPressedFrom = new(Color.FromRgb(0x60, 0xDF, 0xF3), 0);
-    private static readonly GradientStop GradPressedTo = new(Color.FromRgb(0xC0, 0x85, 0xF9), 1);
+    private static readonly GradientStop GradHoverFrom = new(Rgb(DesignColours.Dark.GradientHoverStart), 0);
+    private static readonly GradientStop GradHoverTo = new(Rgb(DesignColours.Dark.GradientHoverEnd), 1);
+    private static readonly GradientStop GradPressedFrom = new(Rgb(DesignColours.Dark.GradientPressedStart), 0);
+    private static readonly GradientStop GradPressedTo = new(Rgb(DesignColours.Dark.GradientPressedEnd), 1);
 
     /// <summary>The gradient while the pointer is over it (design guide).</summary>
     public static readonly LinearGradientBrush GradHover = new(new GradientStopCollection { GradHoverFrom, GradHoverTo }, 0);
@@ -108,33 +109,11 @@ public static class Theme
         }
         else if (dark)
         {
-            Set(Bg, "#0B0E16"); Set(Card, "#141A2B"); Set(Raised, "#171D33"); Set(Inset, "#0F1322");
-            Set(Line, "#232A45"); Set(Line2, "#5667A1"); Set(Text, "#E6ECFB"); Set(Dim, "#94A0C2");
-            Set(Faint, "#7985AA"); Set(Accent, "#79B0FF"); Set(Hover, "#24304E"); Set(Ink, "#0A1228");
-            Set(Pressed, "#1D263F"); Set(IconTile, "#1F2943");
-            Set(Good, "#21CC6B"); Set(Warn, "#FFB83D"); Set(Orange, "#FF7A4D"); Set(Danger, "#FF5C5C");
-            Set(Chart1, "#275AF7"); Set(Chart2, "#C72B78");
-            GradFrom.Color = Color.FromRgb(0x22, 0xD3, 0xEE);
-            GradTo.Color = Color.FromRgb(0xA8, 0x55, 0xF7);
+            Use(DarkPalette);
         }
         else
         {
-            Set(Bg, "#E9EDF7"); Set(Card, "#FFFFFF"); Set(Raised, "#F1F4FC"); Set(Inset, "#F4F6FC");
-            Set(Line, "#D6DDEE"); Set(Line2, "#7286B9"); Set(Text, "#141A2B"); Set(Dim, "#4A5573");
-            Set(Faint, "#5F6A8A"); Set(Accent, "#2F5FC4"); Set(Hover, "#D8E1F5"); Set(Ink, "#0A1228");
-            Set(Pressed, "#E5EBF9"); Set(IconTile, "#E1E8F8");
-            Set(Good, "#0F6B38"); Set(Warn, "#735400"); Set(Orange, "#9A4000"); Set(Danger, "#B01E2C");
-            Set(Chart1, "#1A41BE"); Set(Chart2, "#920864");
-            GradFrom.Color = Color.FromRgb(0x22, 0xD3, 0xEE);
-            GradTo.Color = Color.FromRgb(0xA8, 0x55, 0xF7);
-        }
-
-        if (!SystemParameters.HighContrast)
-        {
-            GradHoverFrom.Color = Color.FromRgb(0x41, 0xD9, 0xF0);
-            GradHoverTo.Color = Color.FromRgb(0xB4, 0x6D, 0xF8);
-            GradPressedFrom.Color = Color.FromRgb(0x60, 0xDF, 0xF3);
-            GradPressedTo.Color = Color.FromRgb(0xC0, 0x85, 0xF9);
+            Use(LightPalette);
         }
 
         Changed?.Invoke();
@@ -157,21 +136,53 @@ public static class Theme
         Chart2.Color = SystemColors.HotTrackColor;
     }
 
-    private static void Set(SolidColorBrush brush, string hex) => brush.Color = Parse(hex);
+    /// <summary>One side of the shared guide's colours, from DesignMaster's generated <see cref="DesignColours"/>.</summary>
+    private sealed record Palette(uint Background, uint Card, uint Raised, uint Inset, uint IconTile, uint Line, uint StrongLine,
+        uint Text, uint TextSecondary, uint TextFaint, uint Accent, uint GradientStart, uint GradientEnd, uint TextOnGradient,
+        uint Good, uint Attention, uint Warning, uint Problem, uint Hover, uint Pressed,
+        uint GradientHoverStart, uint GradientHoverEnd, uint GradientPressedStart, uint GradientPressedEnd, uint Chart1, uint Chart2);
+
+    private static readonly Palette DarkPalette = new(
+        DesignColours.Dark.Background, DesignColours.Dark.Card, DesignColours.Dark.Raised, DesignColours.Dark.Inset,
+        DesignColours.Dark.IconTile, DesignColours.Dark.Line, DesignColours.Dark.StrongLine, DesignColours.Dark.Text,
+        DesignColours.Dark.TextSecondary, DesignColours.Dark.TextFaint, DesignColours.Dark.Accent,
+        DesignColours.Dark.GradientStart, DesignColours.Dark.GradientEnd, DesignColours.Dark.TextOnGradient,
+        DesignColours.Dark.Good, DesignColours.Dark.Attention, DesignColours.Dark.Warning, DesignColours.Dark.Problem,
+        DesignColours.Dark.Hover, DesignColours.Dark.Pressed, DesignColours.Dark.GradientHoverStart, DesignColours.Dark.GradientHoverEnd,
+        DesignColours.Dark.GradientPressedStart, DesignColours.Dark.GradientPressedEnd, DesignColours.Dark.Chart1, DesignColours.Dark.Chart2);
+
+    private static readonly Palette LightPalette = new(
+        DesignColours.Light.Background, DesignColours.Light.Card, DesignColours.Light.Raised, DesignColours.Light.Inset,
+        DesignColours.Light.IconTile, DesignColours.Light.Line, DesignColours.Light.StrongLine, DesignColours.Light.Text,
+        DesignColours.Light.TextSecondary, DesignColours.Light.TextFaint, DesignColours.Light.Accent,
+        DesignColours.Light.GradientStart, DesignColours.Light.GradientEnd, DesignColours.Light.TextOnGradient,
+        DesignColours.Light.Good, DesignColours.Light.Attention, DesignColours.Light.Warning, DesignColours.Light.Problem,
+        DesignColours.Light.Hover, DesignColours.Light.Pressed, DesignColours.Light.GradientHoverStart, DesignColours.Light.GradientHoverEnd,
+        DesignColours.Light.GradientPressedStart, DesignColours.Light.GradientPressedEnd, DesignColours.Light.Chart1, DesignColours.Light.Chart2);
+
+    private static void Use(Palette p)
+    {
+        Bg.Color = Rgb(p.Background); Card.Color = Rgb(p.Card); Raised.Color = Rgb(p.Raised); Inset.Color = Rgb(p.Inset);
+        IconTile.Color = Rgb(p.IconTile); Line.Color = Rgb(p.Line); Line2.Color = Rgb(p.StrongLine);
+        Text.Color = Rgb(p.Text); Dim.Color = Rgb(p.TextSecondary); Faint.Color = Rgb(p.TextFaint); Accent.Color = Rgb(p.Accent);
+        Ink.Color = Rgb(p.TextOnGradient); Hover.Color = Rgb(p.Hover); Pressed.Color = Rgb(p.Pressed);
+        Good.Color = Rgb(p.Good); Warn.Color = Rgb(p.Attention); Orange.Color = Rgb(p.Warning); Danger.Color = Rgb(p.Problem);
+        Chart1.Color = Rgb(p.Chart1); Chart2.Color = Rgb(p.Chart2);
+        GradFrom.Color = Rgb(p.GradientStart); GradTo.Color = Rgb(p.GradientEnd);
+        GradHoverFrom.Color = Rgb(p.GradientHoverStart); GradHoverTo.Color = Rgb(p.GradientHoverEnd);
+        GradPressedFrom.Color = Rgb(p.GradientPressedStart); GradPressedTo.Color = Rgb(p.GradientPressedEnd);
+    }
+
+    /// <summary>A guide colour (0xRRGGBB) as a WPF colour.</summary>
+    public static Color Rgb(uint rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
     /// <summary>A binding to one of the shared brushes, for templates and style setters. Sealing a template or style
     /// freezes any brush put in directly, and a frozen shared brush makes the next <see cref="Apply"/> throw (#290).</summary>
     private static System.Windows.Data.Binding Live(Brush brush) => new() { Source = brush };
 
-    public static Color Parse(string hex)
+    private static SolidColorBrush Frozen(uint rgb)
     {
-        hex = hex.TrimStart('#');
-        return Color.FromRgb(Convert.ToByte(hex[..2], 16), Convert.ToByte(hex.Substring(2, 2), 16), Convert.ToByte(hex.Substring(4, 2), 16));
-    }
-
-    private static SolidColorBrush Frozen(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        var brush = new SolidColorBrush(Rgb(rgb));
         brush.Freeze();
         return brush;
     }
